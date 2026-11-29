@@ -161,6 +161,11 @@ func editFile(path string, lines []diffLine) fileDiff {
 			f.deleted++
 		}
 	}
+	for _, l := range lines {
+		if (l.kind == '+' || l.kind == '-') && len(f.changed) < changeLimits.fileLines {
+			f.changed = append(f.changed, l)
+		}
+	}
 	keep := min(len(lines), inlineDiffMax+1)
 	f.lines, f.more = lines[:keep:keep], len(lines)-keep
 	return f
@@ -251,7 +256,7 @@ func codexChangeDiffs(changes []any) []fileDiff {
 		case "delete":
 			lines = allLines('-', diff, true)
 		default:
-			files := parsePatch(strings.NewReader("diff --git a/f b/f\n"+diff), diffLimits{fileLines: 4 * inlineDiffMax, totalLines: 4 * inlineDiffMax, lineBytes: changeLimits.lineBytes})
+			files := parsePatch(strings.NewReader("diff --git a/f b/f\n"+diff), changeLimits)
 			if len(files) == 0 || len(files[0].lines) == 0 {
 				continue
 			}

@@ -14,21 +14,50 @@ const (
 	diffCharW = diffFont * 0.6
 	diffPadL  = 8.0
 	diffBarW  = 6.0
+	diffSeam  = 1.0
 )
 
 type diffRow struct {
 	box, oldCell, newCell, old, new, sign, text *caution.Node
+	mark, note, act                             *caution.Node
+}
+
+type noteSpot struct {
+	id, text    string
+	from, after int
+}
+
+type rowAction struct {
+	label string
+	run   func()
+}
+
+type rowRef struct {
+	src, spot int
+	first     bool
 }
 
 type diffView struct {
 	node, rowsBox, thumb *caution.Node
 	glass                *caution.Node
 	rows                 []diffRow
+	src                  []diffLine
 	lines                []diffLine
+	refs                 []rowRef
+	spots                []noteSpot
+	marked               []bool
+	wrapW                float64
+	sel                  [2]int
+	dragging, grow       bool
+	focus                string
+	hunkNotes            map[int]int
 	foot                 string
 	numW, w, h, top      float64
 	col, widest          int
 	measure              func() (float64, float64)
+	actions              func(src int) []rowAction
+	onDismiss            func(id string)
+	onSelect             func(lines []diffLine)
 	laid                 [2]float64
 }
 
@@ -36,16 +65,28 @@ func newDiffView() *diffView {
 	d := &diffView{}
 	d.rowsBox = caution.Panel().Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
 	d.thumb = caution.Panel().W(diffBarW).Radius(3).Bg("$edge")
-	d.glass = caution.Glass().Anchor(fill()).OnWheel(func(_, _, dx, dy float64) { d.scrollBy(dx, dy) })
+	d.glass = d.pointer(caution.Glass().Anchor(fill()).OnWheel(func(_, _, dx, dy float64) { d.scrollBy(dx, dy) }))
 	d.node = caution.Panel().Bg("$codeBg").Clips().Kids(d.rowsBox, d.glass, d.thumb)
+	d.sel = [2]int{-1, -1}
 	return d
 }
 
-func (d *diffView) still() { d.glass.Remove() }
+func (d *diffView) pointer(g *caution.Node) *caution.Node {
+	return g.OnPick(func(x, y float64, _ *caution.Node) { d.press(x, y) }).
+		OnDragTo(func(_, y float64) { d.drag(y) }).
+		OnDrop(func(_, y float64) { d.drop(y) })
+}
+
+func (d *diffView) still() {
+	d.glass.Remove()
+	d.glass = d.pointer(caution.Glass().Anchor(fill()))
+	d.node.Add(d.glass)
+}
 
 func (d *diffView) setLines(lines []diffLine, foot string) {
-	d.lines, d.foot = lines, foot
+	d.src, d.foot, d.spots, d.focus = lines, foot, nil, ""
 	d.top, d.col = 0, 0
+	d.sel, d.dragging = [2]int{-1, -1}, false
 	most := 0
 	d.widest = 0
 	for _, l := range lines {
@@ -56,12 +97,68 @@ func (d *diffView) setLines(lines []diffLine, foot string) {
 	if most == 0 {
 		d.numW = 0
 	}
+	d.expand()
 	d.bind()
+}
+
+func (d *diffView) setNotes(spots []noteSpot) {
+	d.spots = spots
+	d.sel, d.dragging = [2]int{-1, -1}, false
+	d.expand()
+	d.bind()
+}
+
+func (d *diffView) noteW() float64 {
+	w := d.w
+	if w <= 0 && d.measure != nil {
+		w, _ = d.measure()
+	}
+	return max(120, w-2*d.numW-diffPadL-textW("Dismiss", 12, false)-40)
+}
+
+func (d *diffView) expand() {
+	d.wrapW = d.noteW()
+	d.marked = make([]bool, len(d.src))
+	after := map[int][]int{}
+	for k, sp := range d.spots {
+		for i := max(sp.from, 0); i <= sp.after && i < len(d.src); i++ {
+			d.marked[i] = true
+		}
+		after[sp.after] = append(after[sp.after], k)
+	}
+	d.hunkNotes = map[int]int{}
+	head := -1
+	for i, l := range d.src {
+		if l.kind == '@' {
+			head = i
+		}
+		if head >= 0 {
+			d.hunkNotes[head] += len(after[i])
+		}
+	}
+	d.lines = make([]diffLine, 0, len(d.src)+2*len(d.spots))
+	d.refs = make([]rowRef, 0, cap(d.lines))
+	for i, l := range d.src {
+		d.lines = append(d.lines, l)
+		d.refs = append(d.refs, rowRef{src: i, spot: -1})
+		for _, k := range after[i] {
+			for j, t := range wrapLines(d.spots[k].text, diffFont, d.wrapW) {
+				d.lines = append(d.lines, diffLine{kind: 'n', text: t})
+				d.refs = append(d.refs, rowRef{src: -1, spot: k, first: j == 0})
+			}
+		}
+	}
 }
 
 func (d *diffView) fit() {
 	if d.measure != nil {
 		d.w, d.h = d.measure()
+	}
+	if len(d.spots) > 0 && d.noteW() != d.wrapW {
+		d.expand()
+		if d.grow {
+			d.node.H(d.contentH())
+		}
 	}
 	d.ensureRows()
 	d.clampTop()
@@ -88,10 +185,13 @@ func (d *diffView) ensureRows() {
 			new:  caution.Label("").FontSize(diffFont).Mono(),
 			sign: caution.Label("").FontSize(diffFont).Mono(),
 			text: caution.Label("").FontSize(diffFont).Mono(),
+			note: caution.Label("").FontSize(diffFont).Color("$ink"),
+			act:  caution.RichText().FontSize(12),
+			mark: caution.Panel().W(0).Bg("$accent"),
 		}
-		r.oldCell = caution.Panel().Kids(r.old.Anchor(caution.A{Right: px(6), CenterY: px(0)}))
-		r.newCell = caution.Panel().Kids(r.new.Anchor(caution.A{Right: px(6), CenterY: px(0)}))
-		r.box = caution.Panel().H(diffRowH).Clips().Kids(r.oldCell, r.newCell, r.sign, r.text)
+		r.oldCell = caution.Panel().Kids(r.old.Anchor(caution.A{Right: px(6), CenterY: px(-diffSeam / 2)}))
+		r.newCell = caution.Panel().Kids(r.new.Anchor(caution.A{Right: px(6), CenterY: px(-diffSeam / 2)}))
+		r.box = caution.Panel().H(diffRowH+diffSeam).Clips().Kids(r.oldCell, r.newCell, r.sign, r.text, r.note, r.act, r.mark)
 		d.rows = append(d.rows, r)
 		d.rowsBox.Add(r.box)
 	}
@@ -107,8 +207,11 @@ func (d *diffView) ensureRows() {
 		r.box.Anchor(caution.A{Left: px(0), Right: px(0), Top: px(float64(i) * diffRowH)})
 		r.oldCell.Anchor(caution.A{Left: px(0), Top: px(0), Bottom: px(0)}).W(d.numW)
 		r.newCell.Anchor(caution.A{Left: px(d.numW), Top: px(0), Bottom: px(0)}).W(d.numW)
-		r.sign.Anchor(caution.A{Left: px(2*d.numW + diffPadL), CenterY: px(0)})
-		r.text.Anchor(caution.A{Left: px(2*d.numW + diffPadL + 2*diffCharW), CenterY: px(0)})
+		r.sign.Anchor(caution.A{Left: px(2*d.numW + diffPadL), CenterY: px(-diffSeam / 2)})
+		r.text.Anchor(caution.A{Left: px(2*d.numW + diffPadL + 2*diffCharW), CenterY: px(-diffSeam / 2)})
+		r.note.Anchor(caution.A{Left: px(2*d.numW + diffPadL + 2*diffCharW), CenterY: px(-diffSeam / 2)})
+		r.act.Anchor(caution.A{Right: px(diffBarW + 8), CenterY: px(-diffSeam / 2)})
+		r.mark.Anchor(caution.A{Left: px(0), Top: px(0), Bottom: px(0)})
 	}
 	d.rowsBox.H(float64(len(d.rows)) * diffRowH)
 }
@@ -146,10 +249,13 @@ func (d *diffView) bind() {
 		switch {
 		case n < len(d.lines):
 			d.paint(r, d.lines[n], cols)
+			d.decorate(r, n)
 		case n == len(d.lines) && d.foot != "":
 			d.paint(r, diffLine{kind: '~', text: d.foot}, cols)
+			d.decorate(r, -1)
 		default:
 			d.paint(r, diffLine{kind: 0}, cols)
+			d.decorate(r, -1)
 		}
 	}
 	d.placeThumb()
@@ -183,6 +289,8 @@ func diffStyle(kind byte) (bg, gutter, ink string) {
 		return "$panelAlt", "$inkFaint", "$inkFaint"
 	case '\\', '~':
 		return "$codeBg", "$inkFaint", "$inkFaint"
+	case 'n':
+		return "$panelInset", "$accent", "$ink"
 	}
 	return "$codeBg", "$inkFaint", "$ink"
 }
@@ -197,7 +305,7 @@ func (d *diffView) paint(r diffRow, l diffLine, cols int) {
 		sign = string(l.kind)
 	case '@', '~':
 		old, nw = "", ""
-	case 0:
+	case 0, 'n':
 		old, nw, text = "", "", ""
 	}
 	r.old.SetText(old).SetColor(gutter)
@@ -224,4 +332,170 @@ func sliceCols(s string, from, n int) string {
 
 func diffStat(added, deleted int) string {
 	return fmt.Sprintf("+%d −%d", added, deleted)
+}
+
+func (d *diffView) decorate(r diffRow, n int) {
+	note, mark, acts := "", false, ""
+	var marker []caution.Span
+	if n >= 0 {
+		ref := d.refs[n]
+		switch {
+		case ref.spot >= 0:
+			note, mark = d.lines[n].text, true
+			if d.spots[ref.spot].id == d.focus {
+				r.box.Bg("$control")
+			}
+		case d.marked[ref.src]:
+			mark = true
+		}
+		if ref.src >= 0 && d.lines[n].kind == '@' {
+			marker = noteSpans(d.hunkNotes[ref.src])
+		}
+		if d.selected(n) {
+			r.box.Bg("$control")
+		}
+		for i, a := range d.rowActions(n) {
+			if i > 0 {
+				acts += actGap
+			}
+			acts += a.label
+		}
+	}
+	r.note.SetText(note)
+	if acts != "" && len(marker) > 0 {
+		marker = append(marker, caution.Span{Text: actGap})
+	}
+	if acts != "" {
+		marker = append(marker, caution.Span{Text: acts, Color: "$accent"})
+	}
+	r.act.SetSpans(marker...)
+	if mark {
+		r.mark.W(3)
+	} else {
+		r.mark.W(0)
+	}
+}
+
+const actGap = "    "
+
+func (d *diffView) rowActions(n int) []rowAction {
+	if n < 0 || n >= len(d.refs) {
+		return nil
+	}
+	ref := d.refs[n]
+	if ref.spot >= 0 {
+		if !ref.first || d.onDismiss == nil {
+			return nil
+		}
+		id := d.spots[ref.spot].id
+		return []rowAction{{"Dismiss", func() { d.onDismiss(id) }}}
+	}
+	if d.actions == nil {
+		return nil
+	}
+	return d.actions(ref.src)
+}
+
+func (d *diffView) rowAt(y float64) int { return int((d.top + y) / diffRowH) }
+
+func (d *diffView) hitAction(n int, x float64) func() {
+	acts := d.rowActions(n)
+	label := ""
+	for i, a := range acts {
+		if i > 0 {
+			label += actGap
+		}
+		label += a.label
+	}
+	left := d.w - diffBarW - 8 - textW(label, 12, false)
+	for _, a := range acts {
+		w := textW(a.label, 12, false)
+		if x >= left-4 && x <= left+w+4 {
+			return a.run
+		}
+		left += w + textW(actGap, 12, false)
+	}
+	return nil
+}
+
+func isCode(l diffLine) bool { return l.kind == '+' || l.kind == '-' || l.kind == ' ' }
+
+func (d *diffView) press(x, y float64) {
+	n := d.rowAt(y)
+	if run := d.hitAction(n, x); run != nil {
+		run()
+		return
+	}
+	if n < len(d.lines) && isCode(d.lines[n]) {
+		d.sel, d.dragging = [2]int{n, n}, true
+	} else {
+		d.sel, d.dragging = [2]int{-1, -1}, false
+	}
+	d.bind()
+	if !d.dragging && d.onSelect != nil {
+		d.onSelect(nil)
+	}
+}
+
+func (d *diffView) drag(y float64) {
+	if !d.dragging {
+		return
+	}
+	n := min(max(d.rowAt(y), 0), len(d.lines)-1)
+	if n != d.sel[1] {
+		d.sel[1] = n
+		d.bind()
+	}
+}
+
+func (d *diffView) drop(y float64) {
+	if !d.dragging {
+		return
+	}
+	d.drag(y)
+	d.dragging = false
+	if d.onSelect != nil {
+		d.onSelect(d.selection())
+	}
+}
+
+func (d *diffView) selected(n int) bool {
+	lo, hi := min(d.sel[0], d.sel[1]), max(d.sel[0], d.sel[1])
+	return lo >= 0 && n >= lo && n <= hi && isCode(d.lines[n])
+}
+
+func (d *diffView) selection() []diffLine {
+	var out []diffLine
+	for n := range d.lines {
+		if d.selected(n) {
+			out = append(out, d.lines[n])
+		}
+	}
+	return out
+}
+
+func (d *diffView) clearSelection() {
+	d.sel, d.dragging = [2]int{-1, -1}, false
+	d.bind()
+}
+
+func (d *diffView) reveal(id string) {
+	d.focus = id
+	d.fit()
+	first, last := -1, -1
+	for n, ref := range d.refs {
+		if ref.spot >= 0 && d.spots[ref.spot].id == id {
+			if first < 0 {
+				first = n
+			}
+			last = n
+		}
+	}
+	if first >= 0 {
+		top, bottom := float64(first)*diffRowH, float64(last+1)*diffRowH
+		if top < d.top || bottom > d.top+d.h {
+			d.top = top - d.h/3
+		}
+	}
+	d.bind()
 }

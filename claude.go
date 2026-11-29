@@ -13,12 +13,9 @@ import (
 
 type claudeDriver struct{}
 
-func (claudeDriver) launch(a *Agent) (*proc, error) {
+func claudeArgs(m Meta, extra []string) []string {
 	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--permission-prompt-tool", "stdio"}
-	a.mu.Lock()
-	m := a.Meta
-	a.mu.Unlock()
 	if m.Mode != "" {
 		args = append(args, "--permission-mode", m.Mode)
 	}
@@ -28,16 +25,27 @@ func (claudeDriver) launch(a *Agent) (*proc, error) {
 	if m.Effort != "" {
 		args = append(args, "--effort", m.Effort)
 	}
-	if a.extraArgs != nil {
-		args = append(args, a.extraArgs()...)
-	} else {
-		args = append(args, a.hub.sessionMCPArgs(a)...)
+	args = append(args, extra...)
+	if m.About != nil {
+		args = append(args, "--strict-mcp-config", "--disallowedTools", talkBlocked)
 	}
 	if m.Launched {
-		args = append(args, "--resume", m.ID)
-	} else {
-		args = append(args, "--session-id", m.ID)
+		return append(args, "--resume", m.ID)
 	}
+	return append(args, "--session-id", m.ID)
+}
+
+func (claudeDriver) launch(a *Agent) (*proc, error) {
+	a.mu.Lock()
+	m := a.Meta
+	a.mu.Unlock()
+	var extra []string
+	if a.extraArgs != nil {
+		extra = a.extraArgs()
+	} else {
+		extra = a.hub.sessionMCPArgs(a)
+	}
+	args := claudeArgs(m, extra)
 	var p *proc
 	p, err := startProc(a, a.hub.bin("claude"), args, func(line []byte) {
 		var msg map[string]any

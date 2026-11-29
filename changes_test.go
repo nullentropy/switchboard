@@ -229,7 +229,7 @@ func TestTheDiffViewOnlyBuildsRowsForTheVisibleWindow(t *testing.T) {
 		t.Fatalf("%d rows for a 600px window, want at most %d", rows, want)
 	}
 	nodes := countNodes(d.node)
-	if nodes > rows*8+5 {
+	if nodes > rows*10+5 {
 		t.Fatalf("%d nodes for 5000 lines", nodes)
 	}
 	t.Logf("5000 lines: %d rows, %d nodes, setLines %v", rows, nodes, took)

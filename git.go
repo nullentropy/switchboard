@@ -27,6 +27,14 @@ func git(dir string, env []string, args ...string) (string, error) {
 	return strings.TrimSpace(out.String()), nil
 }
 
+func gitRaw(dir string, args ...string) (string, error) {
+	out, err := platform.Command("git", append([]string{"-C", dir}, args...)...).Output()
+	if err != nil {
+		return "", fmt.Errorf("git %s: %w", args[0], err)
+	}
+	return string(out), nil
+}
+
 func repoRoot(dir string) string {
 	common, err := git(dir, nil, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {

@@ -103,16 +103,28 @@ func (m *mcpServer) scope(path string) (*Agent, bool) {
 	return a, ok
 }
 
-func (h *Hub) sessionMCPArgs(a *Agent) []string {
+func (h *Hub) sessionMCPURL(a *Agent) string {
 	h.mu.Lock()
 	m := h.mcp
 	h.mu.Unlock()
 	if m == nil {
+		return ""
+	}
+	return m.sessionURL(a)
+}
+
+func (h *Hub) sessionMCPArgs(a *Agent) []string {
+	url := h.sessionMCPURL(a)
+	if url == "" {
 		return nil
 	}
+	return h.sessionMCPArgsFor(a, url)
+}
+
+func (h *Hub) sessionMCPArgsFor(a *Agent, url string) []string {
 	cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		"switchboard": map[string]any{"type": "http", "url": m.sessionURL(a)}}})
-	return []string{"--mcp-config", string(cfg), "--allowedTools", widgetToolFull,
+		"switchboard": map[string]any{"type": "http", "url": url}}})
+	return []string{"--mcp-config", string(cfg), "--allowedTools", widgetToolFull + "," + annotateToolFull,
 		"--append-system-prompt", sessionPrompt}
 }
 
@@ -172,7 +184,7 @@ func (m *mcpServer) dispatch(session *Agent, req rpcReq) (any, error) {
 		return map[string]any{}, nil
 	case "tools/list":
 		if session != nil {
-			return map[string]any{"tools": []map[string]any{widgetToolDef}}, nil
+			return map[string]any{"tools": []map[string]any{widgetToolDef, annotateToolDef}}, nil
 		}
 		return map[string]any{"tools": append(append(append(append(append([]map[string]any(nil), toolDefs...), themeToolDefs...), spriteToolDefs...), uiToolDefs...), widgetToolDef)}, nil
 	case "tools/call":
@@ -190,6 +202,8 @@ func (m *mcpServer) dispatch(session *Agent, req rpcReq) (any, error) {
 			text, err = m.call(p.Name, p.Arguments)
 		case p.Name == widgetTool:
 			text, err = session.ShowWidget(p.Arguments)
+		case p.Name == annotateTool:
+			text, err = session.Annotate(p.Arguments)
 		default:
 			err = fmt.Errorf("unknown tool %s", p.Name)
 		}

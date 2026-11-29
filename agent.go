@@ -154,6 +154,10 @@ type Meta struct {
 	Launched    bool              `json:"launched"`
 	Last        string            `json:"last,omitempty"`
 	ResumeAt    time.Time         `json:"resumeAt,omitzero"`
+	Notes       []Note            `json:"notes,omitempty"`
+	Dismissed   []Note            `json:"dismissed,omitempty"`
+	NotesHidden bool              `json:"notesHidden,omitempty"`
+	About       *About            `json:"about,omitempty"`
 	Cost        *float64          `json:"cost,omitempty"`
 	TurnBy      string            `json:"turnBy,omitempty"`
 	Touched     map[string]string `json:"touched,omitempty"`
@@ -782,6 +786,10 @@ func (a *Agent) release() {
 
 func (a *Agent) SetMode(mode string) {
 	a.mu.Lock()
+	if a.Meta.About != nil && mode != "plan" {
+		a.mu.Unlock()
+		return
+	}
 	a.Meta.Mode = mode
 	a.mu.Unlock()
 	go a.hub.save()
@@ -899,6 +907,10 @@ func (a *Agent) setDiff(id string, d []fileDiff) {
 }
 
 func (a *Agent) ask(p *Pending) {
+	if a.Meta.About != nil && len(p.Questions) == 0 {
+		go a.drv.answer(a, p, false, false, nil, "This conversation is read-only. Switchboard refused this without asking the user. Do not try to change files or run commands; answer from what you can read.")
+		return
+	}
 	a.Pending = append(a.Pending, p)
 	go a.hub.alert(a)
 }

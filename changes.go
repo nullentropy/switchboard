@@ -26,10 +26,14 @@ type fileDiff struct {
 	tooLarge       bool
 	more           int
 	lines          []diffLine
+	changed        []diffLine
 }
 
 type changes struct {
 	files          []fileDiff
+	top, base      string
+	tree           string
+	notes          []placedNote
 	added, deleted int
 	noGit          bool
 	err            string
@@ -95,7 +99,7 @@ func computeChanges(dir string, checkpoints []string, lim diffLimits) changes {
 	if werr != nil {
 		return changes{err: "git diff: " + werr.Error()}
 	}
-	c := changes{files: files, took: time.Since(start)}
+	c := changes{files: files, top: top, base: firstCheckpoint(checkpoints), tree: tree, took: time.Since(start)}
 	for _, f := range files {
 		c.added += f.added
 		c.deleted += f.deleted
@@ -289,13 +293,21 @@ func sessionBase(a *Agent) string {
 }
 
 func (h *Hub) changesOf(a *Agent) (changes, bool) {
-	base := sessionBase(a)
+	a.mu.Lock()
+	base, notes := firstCheckpoint(a.Meta.Checkpoints), a.Meta.Notes
+	a.mu.Unlock()
 	changeMu.Lock()
-	defer changeMu.Unlock()
-	if st := changeStore[a]; st != nil && st.have && st.base == base {
-		return st.c, true
+	st := changeStore[a]
+	if st == nil || !st.have || st.base != base {
+		changeMu.Unlock()
+		return changes{}, false
 	}
-	return changes{}, false
+	c := st.c
+	changeMu.Unlock()
+	c.notes = slices.DeleteFunc(slices.Clone(c.notes), func(p placedNote) bool {
+		return !slices.ContainsFunc(notes, func(n Note) bool { return n.ID == p.ID })
+	})
+	return c, true
 }
 
 func (h *Hub) ensureChanges(a *Agent) {
@@ -328,14 +340,9 @@ func (h *Hub) refreshChanges(a *Agent) {
 	changeMu.Unlock()
 	go func() {
 		for {
-			a.mu.Lock()
-			dir, cps := a.Meta.Cwd, slices.Clone(a.Meta.Checkpoints)
-			a.mu.Unlock()
-			changeSlots <- struct{}{}
-			c := computeChanges(dir, cps, changeLimits)
-			<-changeSlots
+			c := h.computeFor(a)
 			changeMu.Lock()
-			st.c, st.have, st.base = c, true, firstCheckpoint(cps)
+			st.c, st.have, st.base = c, true, c.base
 			again := st.again
 			st.again, st.running = false, again
 			changeMu.Unlock()
@@ -345,6 +352,19 @@ func (h *Hub) refreshChanges(a *Agent) {
 			}
 		}
 	}()
+}
+
+func (h *Hub) computeFor(a *Agent) changes {
+	a.mu.Lock()
+	dir, cps, notes := a.Meta.Cwd, slices.Clone(a.Meta.Checkpoints), a.Meta.Notes
+	a.mu.Unlock()
+	changeSlots <- struct{}{}
+	c := computeChanges(dir, cps, changeLimits)
+	<-changeSlots
+	c.base = firstCheckpoint(cps)
+	c = h.settleNotes(a, notes, c)
+	h.settleTalks(a, c)
+	return c
 }
 
 func (h *Hub) forgetChanges(a *Agent) {

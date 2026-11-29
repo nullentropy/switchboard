@@ -30,6 +30,13 @@ func geminiMode(mode string) string {
 	return "default"
 }
 
+func geminiServers(url string, http bool) []any {
+	if url == "" || !http {
+		return []any{}
+	}
+	return []any{map[string]any{"type": "http", "name": "switchboard", "url": url, "headers": []any{}}}
+}
+
 func (d *geminiDriver) launch(a *Agent) (*proc, error) {
 	a.mu.Lock()
 	m := a.Meta
@@ -52,10 +59,20 @@ func (d *geminiDriver) launch(a *Agent) (*proc, error) {
 		p.stop()
 		return nil, err
 	}
-	if _, err := p.call("initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{},
-		"clientInfo": map[string]any{"name": "switchboard", "version": "0.1"}}, 60*time.Second); err != nil {
+	raw, err := p.call("initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "switchboard", "version": "0.1"}}, 60*time.Second)
+	if err != nil {
 		return fail(err)
 	}
+	var caps struct {
+		Agent struct {
+			MCP struct {
+				HTTP bool `json:"http"`
+			} `json:"mcpCapabilities"`
+		} `json:"agentCapabilities"`
+	}
+	_ = json.Unmarshal(raw, &caps)
+	servers := geminiServers(a.hub.sessionMCPURL(a), caps.Agent.MCP.HTTP)
 	session := m.Thread
 	if session != "" {
 		a.mu.Lock()
@@ -64,7 +81,7 @@ func (d *geminiDriver) launch(a *Agent) (*proc, error) {
 		a.replaying = true
 		d.loading = true
 		a.mu.Unlock()
-		_, err := p.call("session/load", map[string]any{"sessionId": session, "cwd": m.Cwd, "mcpServers": []any{}}, 120*time.Second)
+		_, err := p.call("session/load", map[string]any{"sessionId": session, "cwd": m.Cwd, "mcpServers": servers}, 120*time.Second)
 		a.mu.Lock()
 		d.flush(a)
 		d.loading = false
@@ -81,7 +98,7 @@ func (d *geminiDriver) launch(a *Agent) (*proc, error) {
 		}
 	}
 	if session == "" {
-		raw, err := p.call("session/new", map[string]any{"cwd": m.Cwd, "mcpServers": []any{}}, 120*time.Second)
+		raw, err := p.call("session/new", map[string]any{"cwd": m.Cwd, "mcpServers": servers}, 120*time.Second)
 		if err != nil {
 			if strings.Contains(err.Error(), "missing or not configured") || strings.Contains(err.Error(), "auth") {
 				return fail(errors.New("Gemini is not logged in. Run `gemini` in a terminal once to log in, or set GEMINI_API_KEY, then send again."))
@@ -103,6 +120,9 @@ func (d *geminiDriver) launch(a *Agent) (*proc, error) {
 	go a.hub.save()
 	if mode := geminiMode(m.Mode); mode != "default" {
 		if _, err := p.call("session/set_mode", map[string]any{"sessionId": session, "modeId": mode}, 30*time.Second); err != nil {
+			if m.About != nil {
+				return fail(errors.New("Gemini would not switch to plan mode, so this conversation could edit files. It was not started."))
+			}
 			a.event(func() bool {
 				a.addEntry(Entry{Kind: EntryError, Text: "Gemini would not switch to " + mode + " here, so it asks first. Gemini only allows that mode in a folder you have trusted in the gemini CLI."})
 				return true

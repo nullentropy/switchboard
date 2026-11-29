@@ -586,6 +586,8 @@ func (v *View) bindKeys() {
 		}
 	})
 	s.OnKey("c", v.toggleChanges)
+	s.OnKey("n", func() { v.nextNote(1) })
+	s.OnKey("shift+n", func() { v.nextNote(-1) })
 	s.OnKey(platform.ModKey+"+shift+c", v.toggleChanges)
 	s.OnKey("/", v.openPalette)
 	s.OnKey("shift+/", v.openShortcuts)
@@ -924,10 +926,10 @@ func (v *View) openShortcuts() {
 		{"A  " + platform.ModLabel + "Y", "Allow what the selected or first waiting session asks"}, {platform.ShiftLabel + "A  " + platform.ShiftLabel + platform.ModLabel + "Y", "Always allow it for that session"},
 		{"D  " + platform.ShiftLabel + platform.ModLabel + "D", "Deny it"}, {platform.ModLabel + "J", "Jump to the next session that needs you"}, {".", "Interrupt the turn"},
 		{platform.ModLabel + "E", "Edit the newest pending message"}, {platform.ShiftLabel + platform.ModLabel + "E", "Interrupt and send pending messages now"},
-		{"C  " + platform.ShiftLabel + platform.ModLabel + "C", "Show what the session changed in its folder"}, {"R", "Rename"}, {platform.ModLabel + platform.BackspaceLabel, "Remove"}, {"Esc", "Leave the message box, then back to all sessions"}, {platform.ModLabel + ",", "Settings"},
+		{"C  " + platform.ShiftLabel + platform.ModLabel + "C", "Show what the session changed in its folder"}, {"N  " + platform.ShiftLabel + "N", "In Changes, go to the next note, or the previous one"}, {"R", "Rename"}, {platform.ModLabel + platform.BackspaceLabel, "Remove"}, {"Esc", "Leave the message box, then back to all sessions"}, {platform.ModLabel + ",", "Settings"},
 	} {
 		rows.Add(caution.HStack().Kids(kbd(h[0])))
 		rows.Add(caution.Label(h[1]).FontSize(13).Color("$inkDim"))
 	}
-	v.showDialog(caution.Dialog("Keyboard shortcuts").CardSize(520, 620).Kids(rows))
+	v.showDialog(caution.Dialog("Keyboard shortcuts").CardSize(520, 650).Kids(rows))
 }

@@ -206,9 +206,10 @@ func (f *focusView) build() {
 			f.sub,
 		),
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Right: px(14), CenterY: px(0)}).Kids(
-			f.chg.chip,
-			f.effortBox,
-			f.modeSel.W(150),
+			append(f.talkHeader(snap),
+				f.chg.chip,
+				f.effortBox,
+				f.modeSel.W(modeW(snap)))...).Kids(
 			iconButton(icPause, "Interrupt the turn ("+platform.ModLabel+".)", a.Interrupt),
 			iconButton(icPower, "End session…", func() { f.v.confirmEnd(a) }),
 		),
@@ -892,21 +893,29 @@ func (f *focusView) showStat(sh *shown, e Entry) {
 		return
 	}
 	added, deleted := diffTotals(e.Diff)
-	w := textW(diffStat(added, deleted), 11, true) + 4
-	sh.stat.SetSpans(statSpans(added, deleted)...).W(w)
+	notes := f.editNoteCount(e.Diff)
+	w := textW(diffStat(added, deleted), 11, true) + noteSpansW(notes, 11) + 4
+	sh.stat.SetSpans(append(statSpans(added, deleted), noteSpans(notes)...)...).W(w)
 	sh.sum.Anchor(caution.A{Left: px(84), Right: px(60 + w + 10), CenterY: px(0)})
 	sh.hit.Tip("Show the change")
 }
 
-func (f *focusView) showDiff(sh *shown, e Entry) {
-	lines, more := inlineLines(e.Diff)
-	h := float64(len(lines)) * diffRowH
+func (f *focusView) showDiff(sh *shown, e Entry) *diffView {
+	if f.a != f.v.hub.Dispatcher {
+		f.v.hub.ensureChanges(f.a)
+	}
+	lines, spots, more := inlineSpots(e.Diff, f.inlineNotes(e.Diff))
 	dv := newDiffView()
 	dv.still()
-	dv.measure = func() (float64, float64) { return f.inlineW(), h }
-	dv.node.H(h).Radius(6)
+	dv.measure = func() (float64, float64) { return f.inlineW(), 1e6 }
+	dv.onDismiss, dv.grow = f.dismissNote, true
 	dv.setLines(lines, "")
+	dv.setNotes(spots)
+	dv.node.H(dv.contentH()).Radius(6)
 	box := caution.VStack().Gap(4).Align("stretch").Fill(1).Kids(dv.node)
+	if len(e.Diff) > 0 && f.chg != nil && f.a != f.v.hub.Dispatcher {
+		box.Add(f.inlineTalks(e, dv))
+	}
 	if more && f.chg != nil {
 		path := e.Diff[0].path
 		box.Add(caution.HStack().Kids(
@@ -919,6 +928,19 @@ func (f *focusView) showDiff(sh *shown, e Entry) {
 	sh.detail = caution.HStack().Kids(caution.Panel().W(76), box)
 	sh.body.Add(sh.detail)
 	sh.open, sh.isDiff = true, true
+	return dv
+}
+
+func modeW(s Snapshot) float64 {
+	if s.Meta.About != nil {
+		return 0
+	}
+	return 150
+}
+
+func (f *focusView) dismissNote(id string) {
+	f.a.DismissNote(id)
+	f.v.changesReady(f.a)
 }
 
 func (f *focusView) inlineW() float64 {

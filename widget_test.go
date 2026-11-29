@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -142,7 +143,7 @@ func toolNames(r map[string]any) []string {
 	return out
 }
 
-func TestEachSessionsToolServerOffersOnlyShowWidgetForThatSession(t *testing.T) {
+func TestEachSessionsToolServerOffersOnlyShowWidgetAndAnnotateForThatSession(t *testing.T) {
 	h := newHub(nil, "")
 	arthur := wallSession(t, h, Meta{Title: "Arthur", Cwd: t.TempDir()})
 	ford := wallSession(t, h, Meta{Title: "Ford", Cwd: t.TempDir()})
@@ -150,7 +151,7 @@ func TestEachSessionsToolServerOffersOnlyShowWidgetForThatSession(t *testing.T) 
 	h.mcp = m
 	path := strings.TrimPrefix(m.sessionURL(arthur), "http://x")
 
-	if got := toolNames(rpc(t, m, path, "tools/list", nil)); len(got) != 1 || got[0] != widgetTool {
+	if got := toolNames(rpc(t, m, path, "tools/list", nil)); !slices.Equal(got, []string{widgetTool, annotateTool}) {
 		t.Fatalf("a session's server lists %q", got)
 	}
 	if got := toolNames(rpc(t, m, "/mcp/disp", "tools/list", nil)); len(got) < 2 || got[len(got)-1] != widgetTool {
@@ -168,7 +169,7 @@ func TestEachSessionsToolServerOffersOnlyShowWidgetForThatSession(t *testing.T) 
 		t.Fatalf("an unknown path answered: %v", r)
 	}
 	args := strings.Join(h.sessionMCPArgs(arthur), " ")
-	if !strings.Contains(args, m.sessionURL(arthur)) || !strings.Contains(args, "--allowedTools "+widgetToolFull) {
+	if !strings.Contains(args, m.sessionURL(arthur)) || !strings.Contains(args, "--allowedTools "+widgetToolFull+","+annotateToolFull) {
 		t.Fatalf("session launch args: %s", args)
 	}
 	h.Remove(arthur, false)
@@ -204,7 +205,7 @@ func TestWidgetsAndAnswersComeBackFromTheClaudeTranscript(t *testing.T) {
 		b.Write(j)
 		b.WriteByte('\n')
 	}
-	dir := filepath.Join(home, ".claude", "projects", slugRE.ReplaceAllString(a.Meta.Cwd, "-"))
+	dir := claudeProjectDir(a.Meta.Cwd)
 	_ = os.MkdirAll(dir, 0o755)
 	if err := os.WriteFile(filepath.Join(dir, a.Meta.ID+".jsonl"), b.Bytes(), 0o644); err != nil {
 		t.Fatal(err)

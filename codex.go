@@ -36,6 +36,37 @@ func codexWorkspace() map[string]any {
 		"excludeTmpdirEnvVar": false, "excludeSlashTmp": false}
 }
 
+func codexPolicyFor(m Meta) (string, map[string]any) {
+	if m.About != nil {
+		return "never", map[string]any{"type": "readOnly", "networkAccess": false}
+	}
+	approval, _, sandbox := codexPolicy(m.Mode)
+	return approval, sandbox
+}
+
+func codexStartParams(m Meta, mcpURL string) map[string]any {
+	approval, sandbox, _ := codexPolicy(m.Mode)
+	if m.About != nil {
+		approval, sandbox = "never", "read-only"
+	}
+	params := map[string]any{"cwd": m.Cwd, "approvalPolicy": approval, "sandbox": sandbox}
+	if m.Model != "" {
+		params["model"] = m.Model
+	}
+	cfg := map[string]any{}
+	if m.Effort != "" {
+		cfg["model_reasoning_effort"] = m.Effort
+	}
+	if mcpURL != "" {
+		cfg["mcp_servers"] = map[string]any{"switchboard": map[string]any{"url": mcpURL}}
+		cfg["developer_instructions"] = notesPrompt
+	}
+	if len(cfg) > 0 {
+		params["config"] = cfg
+	}
+	return params
+}
+
 func (d *codexDriver) launch(a *Agent) (*proc, error) {
 	a.mu.Lock()
 	m := a.Meta
@@ -72,14 +103,7 @@ func (d *codexDriver) launch(a *Agent) (*proc, error) {
 			codexLimits(a.hub, raw)
 		}
 	}()
-	approval, sandbox, _ := codexPolicy(m.Mode)
-	params := map[string]any{"cwd": m.Cwd, "approvalPolicy": approval, "sandbox": sandbox}
-	if m.Model != "" {
-		params["model"] = m.Model
-	}
-	if m.Effort != "" {
-		params["config"] = map[string]any{"model_reasoning_effort": m.Effort}
-	}
+	params := codexStartParams(m, a.hub.sessionMCPURL(a))
 	method := "thread/start"
 	if m.Thread != "" {
 		method = "thread/resume"
@@ -124,9 +148,10 @@ func (d *codexDriver) launch(a *Agent) (*proc, error) {
 
 func (d *codexDriver) send(a *Agent, text string, imgs []Image) error {
 	a.mu.Lock()
-	thread, mode, effort, p := a.Meta.Thread, a.Meta.Mode, a.Meta.Effort, a.p
+	m, effort, p := a.Meta, a.Meta.Effort, a.p
+	thread := m.Thread
 	a.mu.Unlock()
-	approval, _, sandbox := codexPolicy(mode)
+	approval, sandbox := codexPolicyFor(m)
 	input, err := codexInput(text, imgs, imageDir())
 	if err != nil {
 		return err
