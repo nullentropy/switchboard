@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,7 +17,7 @@ func TestTheDispatcherSavesACustomSpriteThatSurvivesARestart(t *testing.T) {
 	h := newHub(map[string]string{}, path)
 	m := &mcpServer{hub: h}
 
-	if _, err := m.call("save_sprite", map[string]any{"name": "towel", "frames": []any{[]any{"#"}}}); err == nil {
+	if _, err := m.call("save_sprite", map[string]any{"name": "rocket", "frames": []any{[]any{"#"}}}); err == nil {
 		t.Fatal("overwrote a built-in sprite")
 	}
 	bad := map[string]any{"name": "Marvin", "still": float64(3), "frames": []any{
@@ -84,24 +85,24 @@ func TestGetSpriteListsSpritesAndReturnsFramesThatRedraw(t *testing.T) {
 	for _, s := range list.Sprites {
 		got[s.Name] = [2]bool{s.Builtin, s.On}
 	}
-	if got["Heart of Gold"] != [2]bool{false, true} || got["teacup"] != [2]bool{true, false} || got["towel"] != [2]bool{true, true} {
+	if got["Heart of Gold"] != [2]bool{false, true} || got["teacup"] != [2]bool{true, false} || got["gears"] != [2]bool{true, true} {
 		t.Fatalf("sprites: %v", got)
 	}
 
-	out, err = m.call("get_sprite", map[string]any{"name": "babel fish"})
+	out, err = m.call("get_sprite", map[string]any{"name": "signal"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var fish struct {
+	var signal struct {
 		Still  int
 		Frames [][]string
 	}
-	json.Unmarshal([]byte(out), &fish)
-	b, _ := builtinSprite("babel fish")
-	if len(fish.Frames) != b.frames || fish.Still != b.still {
-		t.Fatalf("babel fish: %d frames, still %d", len(fish.Frames), fish.Still)
+	json.Unmarshal([]byte(out), &signal)
+	b, _ := builtinSprite("signal")
+	if len(signal.Frames) != b.frames || signal.Still != b.still {
+		t.Fatalf("signal: %d frames, still %d", len(signal.Frames), signal.Still)
 	}
-	redrawn := customSprite("copy", SpriteDef{Frames: fish.Frames})
+	redrawn := customSprite("copy", SpriteDef{Frames: signal.Frames})
 	for i := range b.frames {
 		var want, have canvas
 		b.paint(&want, i)
@@ -115,6 +116,28 @@ func TestGetSpriteListsSpritesAndReturnsFramesThatRedraw(t *testing.T) {
 	}
 }
 
+func TestSavedSpritesLoadWhenTheBuiltInsChange(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	os.WriteFile(path, []byte(`{"settings": {"theme": "Paper",
+		"spritesOff": ["towel", "42", "rocket", "Heart of Gold"],
+		"sprites": {"Heart of Gold": {"frames": [["aa"]]}, "rocket": {"frames": [["nn"], ["ff"]]}, "my rocket": {"frames": [["rr"]]}}}}`), 0o644)
+	set := newHub(map[string]string{}, path).Settings()
+
+	var want []string
+	for _, s := range sprites {
+		want = append(want, s.name)
+	}
+	if got := spriteNames(set); !slices.Equal(got, append(want, "Heart of Gold", "my rocket", "my rocket 2")) {
+		t.Fatalf("names: %v", got)
+	}
+	if got := spritesOn(set); !slices.Equal(got, append(want, "my rocket")) {
+		t.Fatalf("on: %v", got)
+	}
+	if sp, ok := spriteNamed(set, "my rocket 2"); !ok || sp.frames != 2 {
+		t.Fatalf("the custom rocket did not survive: %v %d", ok, sp.frames)
+	}
+}
+
 func TestDeleteSpriteRemovesOnlyCustomSprites(t *testing.T) {
 	h := newHub(map[string]string{}, "")
 	m := &mcpServer{hub: h}
@@ -122,7 +145,7 @@ func TestDeleteSpriteRemovesOnlyCustomSprites(t *testing.T) {
 		s.Sprites = map[string]SpriteDef{"Arthur": {Frames: [][]string{{"#"}}}}
 		s.SpritesOff = []string{"Arthur"}
 	})
-	if _, err := m.call("delete_sprite", map[string]any{"name": "mice"}); err == nil {
+	if _, err := m.call("delete_sprite", map[string]any{"name": "gears"}); err == nil {
 		t.Fatal("deleted a built-in sprite")
 	}
 	if _, err := m.call("delete_sprite", map[string]any{"name": "Ford"}); err == nil {

@@ -94,7 +94,7 @@ func newHub(bins map[string]string, path string) *Hub {
 		if err := json.Unmarshal(b, &s); err != nil {
 			log.Printf("read %s: %v", path, err)
 		} else {
-			h.settings = s.Settings
+			h.settings = keepCustomSprites(s.Settings)
 			h.uiStarts = s.UIStarts
 			h.drafts = map[*Agent]Draft{}
 			h.barDraft = Draft{Text: s.BarDraft}

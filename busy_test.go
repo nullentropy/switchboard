@@ -35,8 +35,8 @@ func TestEverySpriteHasAVisibleStillFrameAndMoves(t *testing.T) {
 }
 
 func TestSpriteFramesFollowTheTheme(t *testing.T) {
-	dark := spriteFrame(Settings{Theme: "Graphite"}, "towel", 0)
-	light := spriteFrame(Settings{Theme: "Paper"}, "towel", 0)
+	dark := spriteFrame(Settings{Theme: "Graphite"}, "rocket", 0)
+	light := spriteFrame(Settings{Theme: "Paper"}, "rocket", 0)
 	if dark == light {
 		t.Fatal("Graphite and Paper render the same frame")
 	}
