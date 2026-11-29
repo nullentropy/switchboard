@@ -9,3 +9,5 @@ func ShiftHeld() bool {
 	r, _, _ := procGetAsyncKeyState.Call(vkShift)
 	return r&0x8000 != 0
 }
+
+const ShiftAtStart = true

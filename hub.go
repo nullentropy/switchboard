@@ -21,23 +21,24 @@ import (
 )
 
 type Settings struct {
-	Theme      string                       `json:"theme"`
-	Sounds     bool                         `json:"sounds"`
-	Mode       string                       `json:"mode"`
-	Model      string                       `json:"model"`
-	Effort     string                       `json:"effort,omitempty"`
-	Provider   string                       `json:"provider,omitempty"`
-	WindowW    int                          `json:"windowW,omitempty"`
-	WindowH    int                          `json:"windowH,omitempty"`
-	Maximized  bool                         `json:"maximized,omitempty"`
-	SidebarW   int                          `json:"sidebarW,omitempty"`
-	LastCwd    string                       `json:"lastCwd"`
-	Themes     map[string]map[string]string `json:"themes,omitempty"`
-	UpdatesOff bool                         `json:"updatesOff,omitempty"`
-	Sprites    map[string]SpriteDef         `json:"sprites,omitempty"`
-	SpritesOff []string                     `json:"spritesOff,omitempty"`
-	Interfaces map[string]json.RawMessage   `json:"interfaces,omitempty"`
-	Interface  string                       `json:"interface,omitempty"`
+	Theme       string                       `json:"theme"`
+	Sounds      bool                         `json:"sounds"`
+	Mode        string                       `json:"mode"`
+	Model       string                       `json:"model"`
+	Effort      string                       `json:"effort,omitempty"`
+	Provider    string                       `json:"provider,omitempty"`
+	WindowW     int                          `json:"windowW,omitempty"`
+	WindowH     int                          `json:"windowH,omitempty"`
+	Maximized   bool                         `json:"maximized,omitempty"`
+	SidebarW    int                          `json:"sidebarW,omitempty"`
+	LastCwd     string                       `json:"lastCwd"`
+	Themes      map[string]map[string]string `json:"themes,omitempty"`
+	UpdatesOff  bool                         `json:"updatesOff,omitempty"`
+	Sprites     map[string]SpriteDef         `json:"sprites,omitempty"`
+	SpritesOff  []string                     `json:"spritesOff,omitempty"`
+	Interfaces  map[string]json.RawMessage   `json:"interfaces,omitempty"`
+	Interface   string                       `json:"interface,omitempty"`
+	SettingsTab string                       `json:"settingsTab,omitempty"`
 }
 
 type saved struct {

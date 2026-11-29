@@ -14,7 +14,6 @@ import (
 	caution "github.com/nullentropy/caution"
 
 	"switchboard/platform"
-	"switchboard/uiscript"
 )
 
 var px = caution.Px
@@ -72,6 +71,7 @@ type View struct {
 	updateBox                  *caution.Node
 	rows                       map[*Agent]*railRow
 	dialog                     *caution.Node
+	settings                   *settingsView
 	askSend                    func()
 	cols                       int
 	set                        Settings
@@ -241,6 +241,9 @@ func (v *View) build() *caution.Node {
 
 	s.OnResize(func(w, h float64) {
 		v.fitHeader()
+		if v.settings != nil {
+			v.settings.fit()
+		}
 		v.fitConsole(w, h)
 		if len(v.goals.Children()) > 0 {
 			v.layoutGoals()
@@ -628,6 +631,9 @@ func (v *View) settingsChanged() {
 				}
 			}
 		}
+		if v.settings != nil {
+			v.settings.refresh(set)
+		}
 		if v.loadUI() {
 			v.applyUI()
 		} else {
@@ -692,6 +698,9 @@ func (v *View) tick() {
 
 func (v *View) closeDialog() {
 	v.askSend = nil
+	if v.settings != nil {
+		v.settings.close()
+	}
 	if v.dialog != nil {
 		v.dialog.Remove()
 		v.dialog = nil
@@ -892,74 +901,6 @@ func (v *View) openRename(a *Agent) {
 	field.OnInput(func(string) {})
 	v.showDialog(d)
 	field.Focus()
-}
-
-const spriteCheckH = 24
-
-func (v *View) spriteChecks(set Settings) (*caution.Node, float64) {
-	names, on := spriteNames(set), spritesOn(set)
-	var checks []*caution.Node
-	for _, name := range names {
-		var cb *caution.Node
-		cb = caution.Checkbox(name, slices.Contains(on, name)).H(spriteCheckH).OnToggle(func(b bool) {
-			kept := true
-			v.hub.UpdateSettings(func(s *Settings) { kept = setSpriteOn(s, name, b) })
-			if !kept {
-				cb.SetChecked(true)
-			}
-		})
-		checks = append(checks, cb)
-	}
-	h := float64(min((len(names)+1)/2, 5) * spriteCheckH)
-	grid := caution.Grid([]caution.GridCol{{Weight: 1}, {Weight: 1}}).ColGap(8).
-		Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).Kids(checks...)
-	return caution.Scroll().H(h).Kids(grid), h
-}
-
-func (v *View) openSettings() {
-	set := v.hub.Settings()
-	names := themeNames(set)
-	theme := caution.Select(names, indexOf(names, set.Theme)).OnSelect(func(i int) {
-		v.hub.UpdateSettings(func(s *Settings) { s.Theme = names[i] })
-	})
-	snd := caution.Checkbox("A soft tone when a session needs you", set.Sounds).OnToggle(func(b bool) {
-		v.hub.UpdateSettings(func(s *Settings) { s.Sounds = b })
-	})
-	models, cur := v.hub.dispatcherModelChoices()
-	dmodel := caution.Select(models, cur).OnSelect(func(i int) {
-		model := ""
-		if i > 0 {
-			model = models[i]
-		}
-		v.hub.SetDispatcherModel(model)
-	})
-	upd := caution.Checkbox("Update automatically", !set.UpdatesOff).OnToggle(func(b bool) {
-		v.hub.UpdateSettings(func(s *Settings) { s.UpdatesOff = !b })
-	})
-	uiNames := append([]string{uiscript.DefaultName}, v.uiNames()...)
-	curUI, _ := v.hub.ActiveUI()
-	pickUI := caution.Select(uiNames, max(0, indexOf(uiNames, curUI))).Tip("The interface every window shows").OnSelect(func(i int) {
-		name := ""
-		if i > 0 {
-			name = uiNames[i]
-		}
-		v.useUI(name)
-	})
-	lbl := func(s string) *caution.Node { return caution.Label(s).FontSize(13).Color("$inkDim") }
-	spr, sprH := v.spriteChecks(set)
-	d := caution.Dialog("Settings").CardSize(480, 332+sprH).Kids(
-		caution.Grid([]caution.GridCol{{Px: 120}, {Weight: 1, Align: "stretch"}}).ColGap(12).RowGap(12).
-			Anchor(caution.A{Left: px(20), Right: px(20), Top: px(18)}).Kids(
-			lbl("Theme"), theme,
-			lbl("Interface"), pickUI,
-			lbl("Sound"), snd,
-			lbl("Dispatcher model"), dmodel,
-			lbl("Updates"), upd,
-			lbl("Sprites"), spr,
-		),
-		caution.Button("Done").Primary().Anchor(caution.A{Right: px(20), Bottom: px(20)}).OnClick(v.closeDialog),
-	)
-	v.showDialog(d)
 }
 
 func valueOf(n *caution.Node) string {

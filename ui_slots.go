@@ -244,9 +244,11 @@ func (v *View) limitsMoved() bool {
 	return true
 }
 
-func (v *View) uiNames() []string {
-	names := make([]string, 0, len(v.set.Interfaces))
-	for k := range v.set.Interfaces {
+func (v *View) uiNames() []string { return uiNamesIn(v.set) }
+
+func uiNamesIn(set Settings) []string {
+	names := make([]string, 0, len(set.Interfaces))
+	for k := range set.Interfaces {
 		names = append(names, k)
 	}
 	sort.Strings(names)

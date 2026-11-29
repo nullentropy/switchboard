@@ -6,11 +6,11 @@ w=${2:-1440}
 h=${3:-900}
 theme=${THEME:-Graphite}
 case $theme in
-Graphite) ty=380 ;;
-Paper) ty=402 ;;
-Phosphor) ty=424 ;;
-Amber) ty=446 ;;
-Gruvbox) ty=468 ;;
+Graphite) tx=570 ty=399 ;;
+Paper) tx=731 ty=399 ;;
+Phosphor) tx=892 ty=399 ;;
+Amber) tx=1053 ty=399 ;;
+Gruvbox) tx=570 ty=513 ;;
 *) echo "unknown THEME $theme" >&2; exit 2 ;;
 esac
 cd "$(dirname "$0")/.."
@@ -27,11 +27,11 @@ trap 'kill $pid 2>/dev/null; rm -rf "$bin"' EXIT
 sleep 1
 url="ws://127.0.0.1:$port/ws"
 shot() { name=$1; shift; "$bin/term" -url "$url" -shot "$out/$name.png" -w "$w" -h "$h" "$@" >/dev/null; }
-# -demo ignores -state, so pick the theme in Settings through the in-window menu bar.
+# -demo ignores -state, so pick the theme card on Settings' Appearance tab.
 # The server keeps the theme, so every later shot against it uses it.
 settheme() {
-	"$bin/term" -menubar -url "$url" -shot "$bin/theme.png" -w 1440 -h 900 -settle 3600 \
-		-clicks "30,12@1200;55,61@1700;785,346@2400;785,$ty@2900;913,672@3300" >/dev/null
+	"$bin/term" -url "$url" -shot "$bin/theme.png" -w 1440 -h 900 -settle 3000 \
+		-clicks "menu:2@1200;key:cmd+2@1600;$tx,$ty@2100;1113,773@2600" >/dev/null
 }
 settheme
 # The demo's timeline is seeded and runs from server start. From about 5.9s to 7.8s
@@ -46,8 +46,8 @@ shot new -settle 4500 -clicks "$((w - 90)),30@3200"
 shot dispatcher -settle 5000 -clicks "400,$((h - 75))@3200"
 shot session-waiting -settle 5000 -clicks "400,215@3200"
 shot goal-filter -settle 5000 -clicks "110,100@3200"
-"$bin/term" -menubar -url "$url" -shot "$bin/ui.png" -w 1440 -h 900 -settle 3600 \
-	-clicks "30,12@1200;55,61@1700;785,384@2400;785,440@2900;913,672@3300" >/dev/null
+"$bin/term" -url "$url" -shot "$bin/ui.png" -w 1440 -h 900 -settle 3600 \
+	-clicks "menu:2@1200;key:cmd+2@1600;1077,667@2100;943,723@2600;1113,773@3100" >/dev/null
 shot interface -settle 5500
 state=$(mktemp -d)
 printf '{"settings":{"theme":"%s","sounds":true,"mode":"default"},"sessions":[]}\n' "$theme" >"$state/state.json"

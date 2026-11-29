@@ -14,3 +14,5 @@ static int shiftHeld(void) {
 import "C"
 
 func ShiftHeld() bool { return C.shiftHeld() != 0 }
+
+const ShiftAtStart = true

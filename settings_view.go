@@ -1,0 +1,545 @@
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	caution "github.com/nullentropy/caution"
+
+	"switchboard/platform"
+	"switchboard/uiscript"
+)
+
+const (
+	setMinW, setMaxW = 520.0, 880.0
+	setMinH, setMaxH = 420.0, 640.0
+	setMargin        = 40.0
+	setEdge          = 8.0
+	setSideW         = 184.0
+	setSideSlim      = 56.0
+	setSlimBelow     = 640.0
+	setFootH         = 56.0
+	setPad           = 28.0
+	setCtrlW         = 220.0
+	setTitleH        = 38.0
+	themeCardH       = 76.0
+	themeCardMin     = 150.0
+	spriteCardH      = 92.0
+	spriteCardMin    = 176.0
+	cardGap          = 12.0
+)
+
+type settingsTab struct{ name, icon string }
+
+var settingsTabs = []settingsTab{
+	{"General", icSettings},
+	{"Appearance", icLayers},
+	{"Animations", icSparkles},
+	{"Agents", icBot},
+}
+
+func (p *settingsPane) build(tab string) {
+	switch tab {
+	case "General":
+		p.general()
+	case "Appearance":
+		p.appearance()
+	case "Animations":
+		p.animations()
+	case "Agents":
+		p.agents()
+	}
+}
+
+func paneShape(v *View, tab string, set Settings) string {
+	switch tab {
+	case "Appearance":
+		return appearanceShape(set)
+	case "Animations":
+		return strings.Join(spriteNames(set), ",")
+	case "Agents":
+		return agentsShape(v, set)
+	}
+	return ""
+}
+
+func settingsTabIndex(name string) int {
+	return max(0, slices.IndexFunc(settingsTabs, func(t settingsTab) bool { return t.name == name }))
+}
+
+type settingsView struct {
+	v          *View
+	dialog     *caution.Node
+	tab        int
+	w, h       float64
+	slim       bool
+	cols       int
+	pane       *settingsPane
+	rows       []*caution.Node
+	paneBox    *caution.Node
+	side       *caution.Node
+	shape      string
+	animGen    int
+	animFrames []func(int)
+}
+
+type settingsPane struct {
+	s     *settingsView
+	set   Settings
+	body  *caution.Node
+	syncs []func(Settings)
+}
+
+func settingsSize(vw, vh float64) (w, h float64) {
+	fit := func(view, lo, hi float64) float64 {
+		return max(min(hi, view-2*setMargin), min(lo, view-2*setEdge))
+	}
+	return fit(vw, setMinW, setMaxW), fit(vh, setMinH, setMaxH)
+}
+
+func (v *View) bodySize() (float64, float64) {
+	w, h := 1320.0, 860.0
+	if v.s != nil {
+		w, h = v.s.Viewport()
+	}
+	for _, n := range []*caution.Node{v.header, v.uiBar, v.rule} {
+		if n != nil && n.Parent() != nil {
+			above, _ := n.Prop("height").(float64)
+			h -= above
+		}
+	}
+	return w, h
+}
+
+func (v *View) openSettings() {
+	if v.settings != nil {
+		return
+	}
+	s := &settingsView{v: v, tab: settingsTabIndex(v.hub.Settings().SettingsTab)}
+	s.w, s.h = settingsSize(v.bodySize())
+	s.dialog = caution.Dialog("Settings").CardSize(s.w, s.h)
+	s.layout()
+	v.showDialog(s.dialog)
+	v.settings = s
+}
+
+func (s *settingsView) close() {
+	s.animGen++
+	s.v.settings = nil
+}
+
+func (s *settingsView) fit() {
+	w, h := settingsSize(s.v.bodySize())
+	if w == s.w && h == s.h {
+		return
+	}
+	s.w, s.h = w, h
+	s.dialog.CardSize(w, h)
+	if s.slim != (w < setSlimBelow) || s.cols != s.columns() {
+		s.layout()
+	}
+}
+
+func (s *settingsView) sideW() float64 {
+	if s.slim {
+		return setSideSlim
+	}
+	return setSideW
+}
+
+func (s *settingsView) columns() int {
+	card := themeCardMin
+	if settingsTabs[s.tab].name == "Animations" {
+		card = spriteCardMin
+	}
+	inner := s.w - s.sideW() - 2*setPad
+	return max(1, int((inner+cardGap)/(card+cardGap)))
+}
+
+func (s *settingsView) layout() {
+	s.slim = s.w < setSlimBelow
+	s.dialog.Clear()
+	side := s.sideW()
+	s.side = caution.VStack().Gap(2).Align("stretch").Anchor(caution.A{Left: px(8), Right: px(8), Top: px(10)})
+	s.rows = s.rows[:0]
+	for i, t := range settingsTabs {
+		row := s.sideRow(i, t)
+		s.rows = append(s.rows, row)
+		s.side.Add(row)
+	}
+	s.paneBox = caution.Panel().Anchor(caution.A{Left: px(side + 1), Right: px(0), Top: px(0), Bottom: px(setFootH)})
+	s.dialog.Kids(
+		caution.Panel().W(side).Bg("$panelAlt").RadiusCorners(0, 0, 0, 8).Anchor(caution.A{Left: px(0), Top: px(0), Bottom: px(0)}).Kids(s.side),
+		caution.Panel().W(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(side), Top: px(0), Bottom: px(0)}),
+		s.paneBox,
+		caution.Panel().H(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(side + 1), Right: px(0), Bottom: px(setFootH)}),
+		caution.Button("Done").Primary().Anchor(caution.A{Right: px(20), Bottom: px(14)}).OnClick(s.v.closeDialog),
+	)
+	s.show()
+}
+
+func (s *settingsView) sideRow(i int, t settingsTab) *caution.Node {
+	on := i == s.tab
+	ink, glyph, weight, bg := "$inkDim", "$inkFaint", 500, ""
+	if on {
+		ink, glyph, weight, bg = "$ink", "$accent", 600, "$control"
+	}
+	key := platform.ModLabel + fmt.Sprint(i+1)
+	row := caution.Panel().H(32).Radius(6)
+	if bg != "" {
+		row.Bg(bg)
+	}
+	if s.slim {
+		row.Kids(icon(t.icon, 16, glyph).Anchor(caution.A{CenterX: px(0), CenterY: px(0)}))
+	} else {
+		row.Kids(
+			icon(t.icon, 15, glyph).Anchor(caution.A{Left: px(10), CenterY: px(0)}),
+			caution.Label(t.name).FontSize(13).Weight(weight).Color(ink).Anchor(caution.A{Left: px(34), CenterY: px(0)}),
+			caution.Label(key).FontSize(11).Mono().Color("$inkFaint").Anchor(caution.A{Right: px(10), CenterY: px(0)}),
+		)
+	}
+	return row.Kids(caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(t.name + "  ·  " + key).
+		OnPick(func(_, _ float64, _ *caution.Node) { s.pick(i) }))
+}
+
+func (s *settingsView) pick(i int) {
+	if i < 0 || i >= len(settingsTabs) || i == s.tab {
+		return
+	}
+	s.tab = i
+	name := settingsTabs[i].name
+	go s.v.hub.UpdateSettings(func(set *Settings) { set.SettingsTab = name })
+	s.side.Clear()
+	s.rows = s.rows[:0]
+	for k, t := range settingsTabs {
+		row := s.sideRow(k, t)
+		s.rows = append(s.rows, row)
+		s.side.Add(row)
+	}
+	s.show()
+}
+
+func (s *settingsView) show() {
+	s.animGen++
+	s.animFrames = nil
+	s.cols = s.columns()
+	t := settingsTabs[s.tab]
+	set := s.v.hub.Settings()
+	s.shape = paneShape(s.v, t.name, set)
+	p := &settingsPane{s: s, set: set,
+		body: caution.VStack().Gap(0).Align("stretch").Anchor(caution.A{Left: px(setPad), Right: px(setPad), Top: px(22)})}
+	p.body.Add(caution.Label(t.name).FontSize(18).Weight(650).H(28))
+	p.build(t.name)
+	p.body.Add(caution.Panel().H(24))
+	s.pane = p
+	s.paneBox.Clear()
+	s.paneBox.Add(caution.Scroll().Anchor(fill()).Kids(p.body))
+	s.animate()
+}
+
+func (s *settingsView) refresh(set Settings) {
+	if paneShape(s.v, settingsTabs[s.tab].name, set) != s.shape {
+		s.show()
+		return
+	}
+	s.pane.set = set
+	for _, sync := range s.pane.syncs {
+		sync(set)
+	}
+}
+
+func (p *settingsPane) section(title, note string) {
+	p.body.Add(caution.Panel().H(22))
+	p.body.Add(caution.Label(title).FontSize(13).Weight(600).Color("$ink"))
+	if note != "" {
+		p.body.Add(caution.Panel().H(4))
+		p.body.Add(caution.Label(note).FontSize(12).Color("$inkFaint").Wrap())
+	}
+	p.body.Add(caution.Panel().H(8))
+}
+
+func (p *settingsPane) row(title, desc string, control *caution.Node) {
+	text := caution.VStack().Gap(3).Align("stretch").Kids(caution.Label(title).FontSize(13).Color("$ink").Wrap())
+	if desc != "" {
+		text.Add(caution.Label(desc).FontSize(12).Color("$inkFaint").Wrap())
+	}
+	col := caution.GridCol{Align: "end"}
+	if control.Type() == "select" {
+		col.Px = p.ctrlW()
+		control.W(col.Px)
+	}
+	p.body.Add(caution.Panel().H(1).Bg("$edgeSoft"))
+	p.body.Add(caution.VStack().Pad(12).Gap(0).Align("stretch").Kids(
+		caution.Grid([]caution.GridCol{{Weight: 1, Align: "stretch"}, col}).ColGap(16).Kids(text, control),
+	))
+}
+
+func (p *settingsPane) ctrlW() float64 {
+	return min(setCtrlW, (p.s.w-p.s.sideW()-2*setPad)/2)
+}
+
+func (p *settingsPane) toggle(title, desc string, on func(Settings) bool, flip func(*Settings, bool)) {
+	cb := caution.Checkbox("", on(p.set))
+	cb.OnToggle(func(b bool) { p.s.v.hub.UpdateSettings(func(s *Settings) { flip(s, b) }) })
+	p.syncs = append(p.syncs, func(set Settings) { syncChecked(cb, on(set)) })
+	p.row(title, desc, cb)
+}
+
+func syncChecked(cb *caution.Node, on bool) {
+	if b, _ := cb.Prop("checked").(bool); b != on {
+		cb.SetChecked(on)
+	}
+}
+
+func syncSelected(sel *caution.Node, i int) {
+	if cur, _ := sel.Prop("selected").(int); cur != i {
+		sel.SetProp("selected", i)
+	}
+}
+
+func (p *settingsPane) general() {
+	p.section("Sound", "")
+	p.toggle("Play a sound when a session needs you", "A soft tone when a session asks a question or waits for approval.",
+		func(s Settings) bool { return s.Sounds }, func(s *Settings, b bool) { s.Sounds = b })
+	p.section("Updates", "")
+	p.toggle("Update automatically", "Downloads new versions in the background. Switchboard offers a restart when one is ready.",
+		func(s Settings) bool { return !s.UpdatesOff }, func(s *Settings, b bool) { s.UpdatesOff = !b })
+	p.row("Version", "Switchboard "+strings.TrimPrefix(version, "v"),
+		caution.Button("Check now").OnClick(p.s.v.checkForUpdates))
+}
+
+func appearanceShape(set Settings) string {
+	return strings.Join(themeNames(set), ",") + "|" + strings.Join(uiNamesIn(set), ",") + "|" + fmt.Sprint(themeTokensSig(set))
+}
+
+func themeTokensSig(set Settings) []string {
+	var sig []string
+	for _, n := range themeNames(set) {
+		t := themeTokens(set, n)
+		sig = append(sig, t["bg"]+t["panel"]+t["accent"]+t["ink"])
+	}
+	return sig
+}
+
+func (p *settingsPane) appearance() {
+	v := p.s.v
+	names := themeNames(p.set)
+	theme := caution.Select(names, indexOf(names, p.set.Theme)).OnSelect(func(i int) {
+		v.hub.UpdateSettings(func(s *Settings) { s.Theme = names[i] })
+	})
+	p.syncs = append(p.syncs, func(set Settings) { syncSelected(theme, indexOf(names, set.Theme)) })
+	p.section("Theme", "")
+	p.row("Theme", "Colours for every window.", theme)
+	p.body.Add(caution.Panel().H(4))
+	p.themeGrid(names)
+
+	uiNames := append([]string{uiscript.DefaultName}, uiNamesIn(p.set)...)
+	uiIndex := func(set Settings) int { return max(0, indexOf(uiNames, set.Interface)) }
+	pickUI := caution.Select(uiNames, uiIndex(p.set)).OnSelect(func(i int) {
+		name := ""
+		if i > 0 {
+			name = uiNames[i]
+		}
+		v.useUI(name)
+	})
+	p.syncs = append(p.syncs, func(set Settings) { syncSelected(pickUI, uiIndex(set)) })
+	p.section("Interface", "")
+	p.row("Interface", interfaceHelp(), pickUI)
+}
+
+func interfaceHelp() string {
+	help := "The layout every window shows. Ask the dispatcher to draw a new one."
+	if platform.ShiftAtStart {
+		help += " Hold Shift while Switchboard starts to return to Default."
+	}
+	return help
+}
+
+func (p *settingsPane) themeGrid(names []string) {
+	v := p.s.v
+	cols := make([]caution.GridCol, p.s.cols)
+	for i := range cols {
+		cols[i] = caution.GridCol{Weight: 1, Align: "stretch"}
+	}
+	var cells []*caution.Node
+	for _, name := range names {
+		t := themeTokens(p.set, name)
+		frame := caution.Panel().H(themeCardH).Radius(8).Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
+		check := icon(icCheck, 13, "$accent").Anchor(caution.A{Right: px(2), Bottom: px(4)})
+		mark := func(set Settings) {
+			on := set.Theme == name
+			frame.Border(map[bool]string{true: "$accent", false: "$edge"}[on], map[bool]float64{true: 2, false: 1}[on])
+			check.SetColor(map[bool]string{true: "$accent", false: "#00000000"}[on])
+		}
+		mark(p.set)
+		p.syncs = append(p.syncs, mark)
+		cells = append(cells, caution.Panel().H(themeCardH+26).Kids(
+			themePreview(t).Anchor(caution.A{Left: px(3), Right: px(3), Top: px(3)}),
+			frame,
+			caution.Label(name).FontSize(12).Color("$inkDim").Anchor(caution.A{Left: px(2), Bottom: px(4)}),
+			check,
+			caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(name).
+				OnPick(func(_, _ float64, _ *caution.Node) { go v.hub.UpdateSettings(func(s *Settings) { s.Theme = name }) }),
+		))
+	}
+	p.body.Add(caution.VStack().Pad(4).Gap(0).Align("stretch").Kids(
+		caution.Grid(cols).ColGap(cardGap).RowGap(cardGap).Kids(cells...)))
+}
+
+func themePreview(t map[string]string) *caution.Node {
+	tile := func(dot string) *caution.Node {
+		return caution.Panel().Fill(1).Bg(t["panel"]).Radius(4).Border(t["edgeSoft"], 1).Kids(
+			caution.Panel().W(6).H(6).Radius(3).Bg(t[dot]).Anchor(caution.A{Left: px(7), Top: px(8)}),
+			caution.Panel().H(4).Radius(2).Bg(t["ink"]).Anchor(caution.A{Left: px(18), Right: px(12), Top: px(9)}),
+			caution.Panel().H(3).Radius(2).Bg(t["inkFaint"]).Anchor(caution.A{Left: px(7), Right: px(20), Top: px(21)}),
+			caution.Panel().H(3).Radius(2).Bg(t["inkFaint"]).Anchor(caution.A{Left: px(7), Right: px(30), Top: px(29)}),
+		)
+	}
+	return caution.Panel().H(themeCardH-6).Radius(6).Bg(t["bg"]).Clips().Kids(
+		caution.Panel().H(12).Bg(t["titlebar"]).Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}),
+		caution.Panel().W(18).H(4).Radius(2).Bg(t["accent"]).Anchor(caution.A{Right: px(8), Top: px(4)}),
+		caution.HStack().Gap(6).Align("stretch").Anchor(caution.A{Left: px(8), Right: px(8), Top: px(20), Bottom: px(8)}).Kids(
+			tile("stWork"), tile("stNeed"), tile("stReady")),
+	)
+}
+
+func (p *settingsPane) animations() {
+	v := p.s.v
+	p.section("While a session works", "One of these plays beside a working session, picked at random from the ones turned on. At least one stays on.")
+	names := spriteNames(p.set)
+	cols := make([]caution.GridCol, p.s.cols)
+	for i := range cols {
+		cols[i] = caution.GridCol{Weight: 1, Align: "stretch"}
+	}
+	still := reduceMotion()
+	var cells []*caution.Node
+	for _, name := range names {
+		sp, _ := spriteNamed(p.set, name)
+		img := caution.Image(spriteFrame(p.set, name, sp.still)).W(spriteW * 3).H(spriteH * 3).
+			Anchor(caution.A{CenterX: px(0), Top: px(16)})
+		if !still && sp.frames > 1 {
+			p.s.animFrames = append(p.s.animFrames, func(tick int) {
+				img.SetSrc(spriteFrame(p.s.v.set, name, tick%sp.frames))
+			})
+		}
+		var cb *caution.Node
+		cb = caution.Checkbox(name, slices.Contains(spritesOn(p.set), name)).OnToggle(func(b bool) {
+			kept := true
+			v.hub.UpdateSettings(func(s *Settings) { kept = setSpriteOn(s, name, b) })
+			if !kept {
+				cb.SetChecked(true)
+			}
+		})
+		p.syncs = append(p.syncs, func(set Settings) { syncChecked(cb, slices.Contains(spritesOn(set), name)) })
+		cells = append(cells, caution.Panel().H(spriteCardH).Radius(8).Bg("$panelInset").Border("$edgeSoft", 1).Clips().Kids(
+			img, cb.Anchor(caution.A{Left: px(12), Bottom: px(10)})))
+	}
+	p.body.Add(caution.VStack().Pad(4).Gap(0).Align("stretch").Kids(
+		caution.Grid(cols).ColGap(cardGap).RowGap(cardGap).Kids(cells...)))
+}
+
+func (s *settingsView) animate() {
+	if len(s.animFrames) == 0 || s.v.s == nil {
+		return
+	}
+	gen, sess := s.animGen, s.v.s
+	tick := 0
+	var step func()
+	step = func() {
+		time.AfterFunc(busyFrame, func() {
+			sess.Update(func() {
+				if gen != s.animGen {
+					return
+				}
+				if sess.Visible() {
+					tick++
+					for _, f := range s.animFrames {
+						f(tick)
+					}
+				}
+				step()
+			})
+		})
+	}
+	step()
+}
+
+func agentsShape(v *View, set Settings) string {
+	models, cur := v.hub.dispatcherModelChoices()
+	return fmt.Sprint(set.Provider, v.hub.models(set.Provider), v.hub.efforts(set.Provider, set.Model), models, cur)
+}
+
+func (p *settingsPane) agents() {
+	v := p.s.v
+	update := func(fn func(*Settings)) { v.hub.UpdateSettings(fn) }
+
+	models, cur := v.hub.dispatcherModelChoices()
+	dmodel := caution.Select(models, cur).OnSelect(func(i int) {
+		model := ""
+		if i > 0 {
+			model = models[i]
+		}
+		v.hub.SetDispatcherModel(model)
+	})
+	p.section("Dispatcher", "")
+	p.row("Model", "The Claude model the dispatcher runs on.", dmodel)
+
+	p.section("New sessions", "What New session starts with. Starting a session saves the choices you made there.")
+	labels := make([]string, len(providers))
+	for i, pr := range providers {
+		labels[i] = providerName(pr)
+	}
+	prov := caution.Select(labels, indexOf(providers, p.set.Provider)).OnSelect(func(i int) {
+		update(func(s *Settings) {
+			if providers[i] != s.Provider {
+				s.Model, s.Effort = "", ""
+			}
+			s.Provider = providers[i]
+		})
+	})
+	p.row("Agent", "The coding agent each new session runs.", prov)
+
+	mnames := append([]string{"Default"}, v.hub.models(p.set.Provider)...)
+	if m := p.set.Model; m != "" && !slices.Contains(mnames, m) {
+		mnames = append(mnames, m)
+	}
+	model := caution.Select(mnames, indexOf(mnames, p.set.Model)).OnSelect(func(i int) {
+		update(func(s *Settings) {
+			s.Model = ""
+			if i > 0 {
+				s.Model = mnames[i]
+			}
+			if !slices.Contains(v.hub.efforts(s.Provider, s.Model), s.Effort) {
+				s.Effort = ""
+			}
+		})
+	})
+	p.syncs = append(p.syncs, func(set Settings) { syncSelected(model, indexOf(mnames, set.Model)) })
+	p.row("Model", "Default lets the agent choose.", model)
+
+	if opts := v.hub.efforts(p.set.Provider, p.set.Model); opts != nil {
+		enames := append([]string{"Default"}, opts...)
+		effort := caution.Select(enames, max(0, slices.Index(enames, p.set.Effort))).OnSelect(func(i int) {
+			update(func(s *Settings) {
+				s.Effort = ""
+				if i > 0 {
+					s.Effort = enames[i]
+				}
+			})
+		})
+		p.syncs = append(p.syncs, func(set Settings) { syncSelected(effort, max(0, slices.Index(enames, set.Effort))) })
+		p.row("Effort", "How hard the model thinks before it answers.", effort)
+	} else {
+		p.row("Effort", providerName(p.set.Provider)+" has no effort setting.", caution.Panel().W(1).H(26))
+	}
+
+	modeIndex := func(set Settings) int { return indexOf(modes, cmp.Or(set.Mode, "default")) }
+	mode := caution.Select(modeLabels, modeIndex(p.set)).OnSelect(func(i int) {
+		update(func(s *Settings) { s.Mode = modes[i] })
+	})
+	p.syncs = append(p.syncs, func(set Settings) { syncSelected(mode, modeIndex(set)) })
+	p.row("Permissions", "What a session may do before it asks you.", mode)
+}

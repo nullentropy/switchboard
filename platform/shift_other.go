@@ -3,3 +3,5 @@
 package platform
 
 func ShiftHeld() bool { return false }
+
+const ShiftAtStart = false
