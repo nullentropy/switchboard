@@ -115,3 +115,30 @@ func TestAWorktreeKeepsTheSubfolderAndIsRemovedWithItsBranch(t *testing.T) {
 		t.Errorf("branch %s still there", branch)
 	}
 }
+
+func TestIgnoredFilesInAWorktreeAreLeftoversAndAreNamed(t *testing.T) {
+	dir := testRepo(t)
+	if err := os.WriteFile(filepath.Join(dir, ".git", "info", "exclude"), []byte(".env\nbabel-fish/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cwd, branch, err := addWorktree(dir, t.TempDir(), "deep-thought")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := Meta{Cwd: cwd, Repo: repoRoot(dir), Worktree: cwd, WorkBranch: branch}
+	os.WriteFile(filepath.Join(cwd, ".env"), []byte("ANSWER=42"), 0o600)
+	os.MkdirAll(filepath.Join(cwd, "babel-fish"), 0o755)
+	os.WriteFile(filepath.Join(cwd, "babel-fish", "ear.txt"), []byte("translate"), 0o644)
+	left, err := worktreeLeftovers(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"2 git-ignored files", ".env", "babel-fish/"} {
+		if !strings.Contains(left, want) {
+			t.Fatalf("leftovers %q, want %q in it", left, want)
+		}
+	}
+	if strings.Contains(left, "uncommitted") {
+		t.Fatalf("ignored files counted as uncommitted: %q", left)
+	}
+}

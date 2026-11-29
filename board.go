@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -45,6 +46,25 @@ func setKids(n *caution.Node, want []*caution.Node) {
 	}
 }
 
+var stateWords = map[string]string{
+	"need": "Needs you", "work": "Working", "bg": "Background work", "wait": "Waiting for limit",
+	"fail": "Failed", "int": "Interrupted", "done": "Done", "idle": "Ended",
+}
+
+var stateHelp = map[string]string{
+	"bg":   "Its turn is over, but helpers or commands it started are still running. Each one wakes it when it finishes.",
+	"wait": "A usage limit stopped its turn. Switchboard resumes it when the limit resets.",
+	"idle": "You or the dispatcher stopped it. A message picks it up again.",
+}
+
+var boardSections = func() []struct{ key, title string } {
+	var out []struct{ key, title string }
+	for _, k := range uiGroups {
+		out = append(out, struct{ key, title string }{k, stateWords[k]})
+	}
+	return out
+}()
+
 func groupOf(s State) string {
 	switch s {
 	case NeedsYou:
@@ -72,9 +92,7 @@ func (v *View) buildBoard() *caution.Node {
 	v.goalChips, v.goalLines = nil, nil
 	v.notesSlot, v.goalsSlot = newBoardSlot(), newBoardSlot()
 	v.sections = nil
-	for _, sc := range []struct{ key, title string }{
-		{"need", "Needs you"}, {"work", "Working"}, {"bg", "Background work"}, {"wait", "Waiting for limit"}, {"fail", "Failed"}, {"int", "Interrupted"}, {"done", "Done"}, {"idle", "Ended"},
-	} {
+	for _, sc := range boardSections {
 		s := &section{key: sc.key, title: sc.title, inbox: sc.key == "need", slot: newBoardSlot()}
 		s.count = caution.Label("").FontSize(11).Weight(600).Color("$inkFaint")
 		s.head = caution.HStack().Gap(8).Align("center").Kids(
@@ -82,6 +100,9 @@ func (v *View) buildBoard() *caution.Node {
 			s.count,
 			caution.Panel().Fill(1),
 		)
+		if help := stateHelp[sc.key]; help != "" {
+			s.head.Tip(help)
+		}
 		if s.inbox {
 			s.head.Add(hints([][2]string{{"A  " + platform.ModLabel + "Y", "allow"}, {"D  " + platform.ShiftLabel + platform.ModLabel + "D", "deny"}, {platform.ShiftLabel + "A  " + platform.ShiftLabel + platform.ModLabel + "Y", "always"}, {platform.ModLabel + "J", "next"}, {"Enter", "open"}}))
 		}
@@ -116,6 +137,9 @@ func (v *View) fillBoard(notes []*caution.Node) {
 	content := [][]*caution.Node{notes, nil}
 	if len(v.goals.Children()) > 0 {
 		content[1] = []*caution.Node{v.goals}
+	}
+	if b := v.goalBriefs(); b != nil {
+		content[1] = append(content[1], b)
 	}
 	for _, s := range v.sections {
 		slots = append(slots, s.slot)
@@ -263,6 +287,7 @@ type goalRow struct {
 	name   string
 	states []State
 	titles []string
+	cost   spend
 }
 
 func (v *View) goalRows() (open, done []*goalRow) {
@@ -281,6 +306,7 @@ func (v *View) goalRows() (open, done []*goalRow) {
 		}
 		g.states = append(g.states, t.state)
 		g.titles = append(g.titles, clip(t.snap.Meta.Title, 18))
+		g.cost.add(t.snap)
 	}
 	sort.Strings(names)
 	for _, name := range names {
@@ -294,12 +320,13 @@ func (v *View) goalRows() (open, done []*goalRow) {
 }
 
 type goalChip struct {
-	node, glass, row, count, hand *caution.Node
-	tip, text, border             string
-	w                             float64
+	node, glass, row, count, hand, cost *caution.Node
+	lead                                []*caution.Node
+	tip, text, border, costText         string
+	w                                   float64
 }
 
-func (c *goalChip) set(tip, count, border string, w float64, need bool) {
+func (c *goalChip) set(tip, count, cost, border string, w float64, need bool) {
 	if c.tip != tip {
 		c.glass.Tip(tip)
 		c.tip = tip
@@ -316,7 +343,18 @@ func (c *goalChip) set(tip, count, border string, w float64, need bool) {
 		c.node.W(w)
 		c.w = w
 	}
-	setKid(c.row, c.hand, need)
+	if c.costText != cost {
+		c.cost.SetText(cost)
+		c.costText = cost
+	}
+	kids := c.lead
+	if cost != "" {
+		kids = append(slices.Clip(kids), c.cost)
+	}
+	if need {
+		kids = append(slices.Clip(kids), c.hand)
+	}
+	setKids(c.row, kids)
 }
 
 func (v *View) layoutGoals() {
@@ -352,21 +390,29 @@ func (v *View) layoutGoals() {
 		if need > 0 {
 			tip += fmt.Sprintf("  ·  %d %s you", need, map[bool]string{true: "needs", false: "need"}[need == 1])
 		}
+		if note := v.hub.goalCapNote(name); note != "" {
+			tip += "  ·  " + note
+		}
 		tip += "  ·  Right-click for Goal done or Remove"
 		title := clip(name, 28)
 		count := fmt.Sprint(len(g.states))
+		cost := ""
+		if g.cost.known > 0 {
+			cost = g.cost.String()
+		}
 		w := 12 + 13 + 7 + textW(title, 13, false) + 7 + textW(count, 12, false) + 8
+		if cost != "" {
+			w += 7 + textW(cost, 12, true)
+		}
 		if need > 0 {
 			w += 7 + 12
 		}
 		add("open|"+name, w, func(c *goalChip) *caution.Node {
 			c.count = caution.Label("").FontSize(12).Color("$inkDim")
+			c.cost = caution.Label("").FontSize(12).Mono().Color("$inkFaint")
 			c.hand = icon(icHand, 12, "$stNeed")
-			c.row = caution.HStack().Gap(7).Align("center").Anchor(caution.A{Left: px(12), CenterY: px(0)}).Kids(
-				icon(icTarget, 13, "$accent"),
-				caution.Label(title).FontSize(13).Weight(620),
-				c.count,
-			)
+			c.lead = []*caution.Node{icon(icTarget, 13, "$accent"), caution.Label(title).FontSize(13).Weight(620), c.count}
+			c.row = caution.HStack().Gap(7).Align("center").Anchor(caution.A{Left: px(12), CenterY: px(0)}).Kids(c.lead...)
 			return caution.Panel().H(30).Bg("$panel").Radius(15).Clips().Kids(
 				c.glass.OnPick(func(_, _ float64, _ *caution.Node) { v.filterGoal(name) }),
 				c.row,
@@ -374,7 +420,7 @@ func (v *View) layoutGoals() {
 				caution.ContextItem{Title: "Goal done", OnPick: func() { v.markGoalDone(name) }},
 				caution.ContextItem{Title: "Remove", OnPick: func() { v.confirmRemoveGoal(name) }},
 			)
-		}).set(tip, count, border, w, need > 0)
+		}).set(tip, count, cost, border, w, need > 0)
 	}
 	if v.doneFilter && v.hub.GoalDone(v.goal) {
 		name := v.goal
@@ -590,7 +636,18 @@ func (v *View) answer(allow, always bool) {
 	if len(s.Pending) == 0 || len(s.Pending[0].Questions) > 0 || s.Pending[0].Tool == "ExitPlanMode" {
 		return
 	}
+	if allow && v.commandHidden(a) {
+		return
+	}
 	a.Answer(s.Pending[0].ReqID, allow, always && s.Pending[0].CanAlways, nil)
+}
+
+func (v *View) commandHidden(a *Agent) bool {
+	if v.focus != nil && v.focus.a == a {
+		return v.focus.cmdCut
+	}
+	t := v.tiles[a]
+	return t != nil && t.cmdHidden()
 }
 
 func (v *View) nextWaiting() {
@@ -1014,7 +1071,7 @@ func (v *View) buildEmpty() *caution.Node {
 			caution.Label("Start one yourself, or give the dispatcher a goal and it starts the sessions for you.").FontSize(13).Color("$inkDim"),
 		),
 		caution.HStack().Gap(8).Align("center").Kids(
-			caution.Button("New session").Primary().OnClick(v.openNew), kbd(platform.ModLabel+"N"),
+			caution.Button("New session").Primary().OnClick(v.openNew), kbd(platform.ModLabel+"N"), shortcutsHint(v.openShortcuts),
 		),
 		caution.Label("AGENTS").FontSize(11).Weight(650).Color("$inkFaint"),
 		agents,
@@ -1032,7 +1089,7 @@ func (v *View) openShortcuts() {
 		{"A  " + platform.ModLabel + "Y", "Allow what the selected or first waiting session asks"}, {platform.ShiftLabel + "A  " + platform.ShiftLabel + platform.ModLabel + "Y", "Always allow it for that session"},
 		{"D  " + platform.ShiftLabel + platform.ModLabel + "D", "Deny it"}, {platform.ModLabel + "J", "Jump to the next session that needs you"}, {".", "Interrupt the turn"},
 		{platform.ModLabel + "E", "Edit the newest pending message"}, {platform.ShiftLabel + platform.ModLabel + "E", "Interrupt and send pending messages now"},
-		{"C  " + platform.ShiftLabel + platform.ModLabel + "C", "Show what the session changed in its folder"}, {"N  " + platform.ShiftLabel + "N", "In Changes, go to the next note, or the previous one"}, {"R", "Rename"}, {platform.ModLabel + platform.BackspaceLabel, "Remove"}, {"Esc", "Leave the message box, then back to all sessions"}, {platform.ModLabel + ",", "Settings"},
+		{"C  " + platform.ShiftLabel + platform.ModLabel + "C", "Show what the session changed in its folder"}, {"↑  ↓  J  K", "In Changes, move between files"}, {"N  " + platform.ShiftLabel + "N", "In Changes, go to the next note, or the previous one"}, {"R", "Rename"}, {platform.ModLabel + platform.BackspaceLabel, "Remove"}, {"Esc", "Leave the message box, then back to all sessions"}, {platform.ModLabel + ",", "Settings"},
 	} {
 		rows.Add(caution.HStack().Kids(kbd(h[0])))
 		rows.Add(caution.Label(h[1]).FontSize(13).Color("$inkDim"))

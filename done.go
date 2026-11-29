@@ -172,7 +172,7 @@ func (v *View) drawDoneGoals() {
 				),
 				caution.Label(when).FontSize(12).Color("$inkDim").Tip(tip),
 				caution.Label(sessions).FontSize(12).Color("$inkFaint"),
-				caution.Label(g.cost.String()).FontSize(12).Mono().Color("$inkFaint"),
+				caution.Label(costLabel(g.cost)).FontSize(12).Mono().Color("$inkFaint").Tip(costTip(g.cost)),
 				caution.Button("Reopen").Tip("Put "+name+" back on the board").OnClick(func() { go v.hub.SetGoalDone(name, false, true) }),
 				caution.Button("Remove").OnClick(func() { v.confirmRemoveGoal(name) }),
 			),

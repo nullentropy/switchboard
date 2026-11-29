@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"testing"
 
 	caution "github.com/nullentropy/caution"
@@ -40,5 +41,16 @@ func TestTheQuestionDialogKeepsAnswerChoicesClearOfTheScrollbar(t *testing.T) {
 	gap := anchorAt(t, list, "right") - scrollThumbInset - scrollThumbW
 	if gap != padding {
 		t.Errorf("the answer choices end %vpx from the scrollbar, want %vpx to match the dialog's left padding", gap, padding)
+	}
+}
+
+func TestEffortWithNoLevelSetReadsDefault(t *testing.T) {
+	names, cur := effortChoices(claudeEfforts, "")
+	if names[cur] != "Default" {
+		t.Fatalf("with no level set the dropdown reads %q", names[cur])
+	}
+	names, cur = effortChoices(claudeEfforts, "high")
+	if names[cur] != "high" || slices.Contains(names, "Default") {
+		t.Fatalf("with high set the dropdown reads %q of %q", names[cur], names)
 	}
 }

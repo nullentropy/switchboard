@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -262,7 +263,10 @@ func (p *settingsPane) section(title, note string) {
 }
 
 func (p *settingsPane) row(title, desc string, control *caution.Node) {
-	text := caution.VStack().Gap(3).Align("stretch").Kids(caution.Label(title).FontSize(13).Color("$ink").Wrap())
+	text := caution.VStack().Gap(3).Align("stretch")
+	if title != "" {
+		text.Add(caution.Label(title).FontSize(13).Color("$ink").Wrap())
+	}
 	if desc != "" {
 		text.Add(caution.Label(desc).FontSize(12).Color("$inkFaint").Wrap())
 	}
@@ -331,7 +335,7 @@ func (p *settingsPane) appearance() {
 		v.hub.UpdateSettings(func(s *Settings) { s.Theme = names[i] })
 	})
 	p.syncs = append(p.syncs, func(set Settings) { syncSelected(theme, indexOf(names, set.Theme)) })
-	p.section("Theme", "")
+	p.body.Add(caution.Panel().H(14))
 	p.row("Theme", "Colours for every window.", theme)
 	p.body.Add(caution.Panel().H(4))
 	p.themeGrid(names)
@@ -346,8 +350,10 @@ func (p *settingsPane) appearance() {
 		v.useUI(name)
 	})
 	p.syncs = append(p.syncs, func(set Settings) { syncSelected(pickUI, uiIndex(set)) })
-	p.section("Interface", "")
+	p.body.Add(caution.Panel().H(22))
 	p.row("Interface", interfaceHelp(), pickUI)
+	p.row("", "Go back to the built-in layout. Your saved interfaces stay in the list.",
+		caution.Button("Reset to Default").OnClick(func() { v.useUI("") }))
 }
 
 func interfaceHelp() string {
@@ -542,4 +548,49 @@ func (p *settingsPane) agents() {
 	})
 	p.syncs = append(p.syncs, func(set Settings) { syncSelected(mode, modeIndex(set)) })
 	p.row("Permissions", "What a session may do before it asks you.", mode)
+
+	p.section("Limits", "Codex and Gemini sessions report no cost, so the goal spend cap cannot count them. A "+policyFile+" in a repo can lower these limits and the allowed permission modes for sessions there, never raise them.")
+	capName := func(set Settings) string {
+		if c := set.sessionCap(); c > 0 {
+			return fmt.Sprint(c)
+		}
+		return "No cap"
+	}
+	var capNames []string
+	for _, c := range sessionCapChoices {
+		capNames = append(capNames, fmt.Sprint(c))
+	}
+	if c := capName(p.set); !slices.Contains(capNames, c) && c != "No cap" {
+		capNames = append(capNames, c)
+	}
+	capNames = append(capNames, "No cap")
+	sessCap := caution.Select(capNames, indexOf(capNames, capName(p.set))).OnSelect(func(i int) {
+		update(func(s *Settings) {
+			n, err := strconv.Atoi(capNames[i])
+			s.NoSessionCap, s.SessionCap = err != nil, max(n, 0)
+		})
+	})
+	p.syncs = append(p.syncs, func(set Settings) { syncSelected(sessCap, indexOf(capNames, capName(set))) })
+	p.row("Running sessions", "The most sessions the dispatcher runs at once, counting those working or waiting on you. Past it, a new session waits and starts when one finishes. Sessions you start yourself are never held.", sessCap)
+
+	goalName := func(set Settings) string {
+		if set.GoalCapUSD > 0 {
+			return fmt.Sprintf("$%g", set.GoalCapUSD)
+		}
+		return "No cap"
+	}
+	goalNames := []string{"No cap"}
+	for _, c := range goalCapChoices {
+		goalNames = append(goalNames, fmt.Sprintf("$%g", c))
+	}
+	if g := goalName(p.set); !slices.Contains(goalNames, g) {
+		goalNames = append(goalNames, g)
+	}
+	goalCap := caution.Select(goalNames, indexOf(goalNames, goalName(p.set))).OnSelect(func(i int) {
+		update(func(s *Settings) {
+			s.GoalCapUSD, _ = strconv.ParseFloat(strings.TrimPrefix(goalNames[i], "$"), 64)
+		})
+	})
+	p.syncs = append(p.syncs, func(set Settings) { syncSelected(goalCap, indexOf(goalNames, goalName(set))) })
+	p.row("Goal spend cap", "When a goal's known cost reaches this, the dispatcher cannot start or message its sessions. Your own messages still go through.", goalCap)
 }

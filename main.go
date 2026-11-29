@@ -19,7 +19,7 @@ import (
 )
 
 func main() {
-	addr := flag.String("addr", "", `serve browsers on this address, such as ":8790", instead of opening a window`)
+	addr := flag.String("addr", "", `serve browsers on this address, such as ":8790" (127.0.0.1 unless a host is given), instead of opening a window`)
 	claudeBin := flag.String("claude", "", "path to the claude binary (default: from PATH)")
 	codexBin := flag.String("codex", "", "path to the codex binary (default: from PATH)")
 	geminiBin := flag.String("gemini", "", "path to the gemini binary (default: from PATH)")
@@ -44,7 +44,7 @@ func main() {
 	go hub.loadCodexModels()
 	go hub.loadClaudeModels()
 	if err := checkBin(hub, "claude"); err != nil && !*demo {
-		log.Fatal("claude is not on PATH; pass -claude /path/to/claude")
+		log.Print(err)
 	}
 	if *demo {
 		hub.runDemo(*demoN)
@@ -52,11 +52,10 @@ func main() {
 		go hub.watchLoad()
 		go hub.watchLimits()
 	}
-	mcpURL, err := hub.startMCP()
-	if err != nil {
+	if err := hub.startMCP(); err != nil {
 		log.Fatalf("start the dispatcher's tool server: %v", err)
 	}
-	hub.Dispatcher.extraArgs = func() []string { return dispatcherArgs(mcpURL) }
+	hub.Dispatcher.extraArgs = hub.dispatcherMCPArgs
 	hub.flushReports()
 	time.AfterFunc(uiStartGrace, hub.uiStarted)
 	defer hub.StopAll()
@@ -68,8 +67,8 @@ func main() {
 		os.Exit(0)
 	}()
 
-	caution.ServeClient()
 	if *addr == "" || native.InBundle() {
+		caution.ServeClient()
 		mount := mountView(hub, runtime.GOOS == "darwin")
 		saved := hub.Settings()
 		win := &windowSaver{hub: hub}
@@ -84,8 +83,12 @@ func main() {
 		return
 	}
 
-	log.Printf("switchboard listening on %s", *addr)
-	log.Fatal(caution.Serve(*addr, mountView(hub, false)))
+	b, err := newBrowserServer(*addr)
+	if err != nil {
+		log.Fatalf("-addr %s: %v", *addr, err)
+	}
+	log.Printf("switchboard listening; open %s", b.url())
+	log.Fatal(b.serve(mountView(hub, false)))
 }
 
 func defaultStatePath() string {

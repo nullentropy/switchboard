@@ -32,7 +32,10 @@ const (
 )
 
 func (s State) String() string {
-	return [...]string{"Stopped", "Starting", "Working", "Needs you", "Ready", "Failed", "Interrupted", "Waiting for limit", "Background"}[s]
+	if s == Starting {
+		return "Starting"
+	}
+	return stateWords[groupOf(s)]
 }
 
 // lastState is how a session is shown after a restart, when its process is
@@ -125,6 +128,7 @@ type Pending struct {
 	Questions   []Question
 	CanAlways   bool
 	raw         any
+	decide      func(allow bool)
 }
 
 type Queued struct {
@@ -162,6 +166,8 @@ type Meta struct {
 	TurnBy      string            `json:"turnBy,omitempty"`
 	Touched     map[string]string `json:"touched,omitempty"`
 	Tools       map[string]string `json:"tools,omitempty"`
+	Brief       string            `json:"brief,omitempty"`
+	Held        bool              `json:"held,omitempty"`
 }
 
 type driver interface {
@@ -217,6 +223,8 @@ type Agent struct {
 	resetting          bool
 	widgets            map[string]int
 	widgetUses         map[string]map[string]any
+	claimed            bool
+	conflicts          []string
 }
 
 type Mark struct {
@@ -288,6 +296,7 @@ type Snapshot struct {
 	CtxWindow      int
 	Cleared        int
 	ReportedEffort string
+	Conflicts      []string
 }
 
 func newID() string {
@@ -405,7 +414,7 @@ func (a *Agent) Snapshot() Snapshot {
 		Entries: append([]Entry(nil), a.Entries...), Pending: append([]*Pending(nil), a.Pending...),
 		Cost: a.Cost, CostUnknown: a.costUnknown, TurnFrom: a.TurnFrom, LastAt: a.lastAt, Err: a.Err, Station: a.station, Subs: a.subList(),
 		Marks: append([]Mark(nil), a.marks...), CtxUsed: a.ctxUsed, CtxWindow: a.ctxWindow,
-		Cleared: a.cleared, Queued: a.queued(), ReportedEffort: a.effortSeen,
+		Cleared: a.cleared, Queued: a.queued(), ReportedEffort: a.effortSeen, Conflicts: a.conflicts,
 	}
 }
 
@@ -610,6 +619,11 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 	text = strings.TrimSpace(text)
 	has := text != "" || len(imgs) > 0
 	a.mu.Lock()
+	goal := a.Meta.Goal
+	a.mu.Unlock()
+	capped, why := a.hub.goalCapped(goal)
+	a.mu.Lock()
+	a.claimed = false
 	if a.busy() || a.editing != 0 || (from == "dispatcher" && a.blockingPrompt(true) != nil) {
 		if has {
 			a.enqueueWith(text, from, imgs)
@@ -620,8 +634,7 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 		}
 		return
 	}
-	msgs := a.queue
-	a.queue = nil
+	msgs := slices.Clone(a.queue)
 	if has {
 		msgs = append(msgs, Queued{Text: text, From: from, Images: imgs})
 	}
@@ -629,6 +642,17 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 		a.mu.Unlock()
 		return
 	}
+	if capped && turnSource(msgs) == "dispatcher" {
+		if has {
+			a.enqueueWith(text, from, imgs)
+		}
+		a.mu.Unlock()
+		a.changed()
+		go a.hub.report(a, "did not start your message because "+why)
+		return
+	}
+	a.queue = nil
+	a.Meta.Held = false
 	var texts []string
 	var said []Queued
 	var sendImgs []Image
@@ -671,7 +695,6 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 	a.TurnFrom = time.Now()
 	a.Err = ""
 	a.Meta.ResumeAt = time.Time{}
-	goal := a.Meta.Goal
 	a.mu.Unlock()
 	if toolsMoved {
 		go a.hub.save()
@@ -708,8 +731,15 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 		}
 		a.mu.Unlock()
 	}
-	for _, p := range declined {
-		a.drv.answer(a, p, false, false, nil, "The user declined this. To tell you how to proceed, the user said:\n"+joined)
+	if len(declined) > 0 {
+		reason := declineReason(msgs)
+		for _, p := range declined {
+			if p.decide != nil {
+				p.decide(false)
+				continue
+			}
+			a.drv.answer(a, p, false, false, nil, reason)
+		}
 	}
 	a.mu.Lock()
 	a.State = Working
@@ -720,6 +750,29 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 	if err := a.drv.send(a, send, sendImgs); err != nil {
 		a.fail(err)
 	}
+}
+
+func declineReason(msgs []Queued) string {
+	var user, disp []string
+	for _, q := range msgs {
+		switch {
+		case q.Text == "":
+		case q.From == "dispatcher":
+			disp = append(disp, q.Text)
+		default:
+			user = append(user, q.Text)
+		}
+	}
+	var b strings.Builder
+	if len(user) > 0 {
+		b.WriteString("The user declined this. To tell you how to proceed, the user said:\n" + strings.Join(user, "\n\n"))
+	} else {
+		b.WriteString("Switchboard's dispatcher, an agent and not the user, declined this.")
+	}
+	if len(disp) > 0 {
+		b.WriteString("\n\nTo tell you how to proceed, the dispatcher said:\n" + strings.Join(disp, "\n\n"))
+	}
+	return b.String()
 }
 
 func (a *Agent) takeCheckpoint() string {
@@ -776,6 +829,7 @@ func (a *Agent) Stop() {
 	p := a.p
 	a.stopped = true
 	a.Meta.ResumeAt = time.Time{}
+	a.Meta.Held = false
 	idle := p == nil && a.State != Stopped
 	if idle {
 		a.State = Stopped
@@ -800,11 +854,17 @@ func (a *Agent) release() {
 	}
 }
 
-func (a *Agent) SetMode(mode string) {
+func (a *Agent) SetMode(mode string) error {
+	a.mu.Lock()
+	cwd := a.Meta.Cwd
+	a.mu.Unlock()
+	if err := a.hub.checkPolicyMode(cwd, mode); err != nil {
+		return err
+	}
 	a.mu.Lock()
 	if a.Meta.About != nil && mode != "plan" {
 		a.mu.Unlock()
-		return
+		return nil
 	}
 	a.Meta.Mode = mode
 	a.mu.Unlock()
@@ -813,6 +873,7 @@ func (a *Agent) SetMode(mode string) {
 		a.drv.setMode(a, mode)
 	}
 	a.changed()
+	return nil
 }
 
 func (a *Agent) Answer(reqID string, allow, always bool, answers map[string]string) {
@@ -835,6 +896,10 @@ func (a *Agent) Answer(reqID string, allow, always bool, answers map[string]stri
 	}
 	a.mu.Unlock()
 	a.changed()
+	if p.decide != nil {
+		p.decide(allow)
+		return
+	}
 	a.drv.answer(a, p, allow, always, answers, "")
 }
 
@@ -904,6 +969,9 @@ func (a *Agent) toolEnd(id, detail string, failed bool) bool {
 	a.Entries[i].Rev++
 	if a.State == Working {
 		a.Activity = "Thinking"
+	}
+	if !a.replaying {
+		a.hub.changesSoon(a)
 	}
 	return true
 }
@@ -1056,8 +1124,12 @@ func (a *Agent) refreshBranch() {
 	}
 	b := strings.TrimSpace(string(out))
 	a.mu.Lock()
-	same := a.Branch == b
-	a.Branch = b
+	meta := a.Meta
+	a.mu.Unlock()
+	conflicts, _ := mergeConflicts(meta)
+	a.mu.Lock()
+	same := a.Branch == b && slices.Equal(a.conflicts, conflicts)
+	a.Branch, a.conflicts = b, conflicts
 	a.mu.Unlock()
 	if !same {
 		a.changed()

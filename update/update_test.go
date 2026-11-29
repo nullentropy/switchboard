@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -42,6 +44,14 @@ func (f *fakeRelease) serve(t *testing.T) *httptest.Server {
 	}))
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+var releaseTestKey = ed25519.NewKeyFromSeed(bytes.Repeat([]byte{42}, ed25519.SeedSize))
+
+func signRelease(files map[string][]byte) {
+	delete(files, "SHA256SUMS.sig")
+	files["SHA256SUMS"] = sums(files)
+	files["SHA256SUMS.sig"] = ed25519.Sign(releaseTestKey, files["SHA256SUMS"])
 }
 
 func sums(files map[string][]byte) []byte {
@@ -82,12 +92,12 @@ func windowsZip(t *testing.T, exe string) []byte {
 
 func testUpdater(t *testing.T, srv *httptest.Server, version, goos string) Updater {
 	return Updater{Version: version, GOOS: goos, GOARCH: "amd64", Dir: filepath.Join(t.TempDir(), "update"),
-		API: srv.URL, DL: srv.URL, Client: srv.Client()}
+		API: srv.URL, DL: srv.URL, Client: srv.Client(), Key: releaseTestKey.Public().(ed25519.PublicKey)}
 }
 
 func linuxRelease(t *testing.T, tag, bin string) *fakeRelease {
 	files := map[string][]byte{"Switchboard-linux-amd64.tar.gz": linuxTarball(t, bin)}
-	files["SHA256SUMS"] = sums(files)
+	signRelease(files)
 	return &fakeRelease{tag: tag, files: files}
 }
 
@@ -144,7 +154,7 @@ func TestADownloadThatFailsItsChecksumIsNotStaged(t *testing.T) {
 
 func TestWindowsStagesTheExeFromItsZip(t *testing.T) {
 	files := map[string][]byte{"Switchboard-windows-amd64.zip": windowsZip(t, "new exe")}
-	files["SHA256SUMS"] = sums(files)
+	signRelease(files)
 	rel := &fakeRelease{tag: "v0.2.0", files: files}
 	u := testUpdater(t, rel.serve(t), "0.1.0", "windows")
 	if _, err := u.CheckAndStage(context.Background()); err != nil {
@@ -260,7 +270,7 @@ func TestMacOSStagesTheAppBundleAndSwapsItWhole(t *testing.T) {
 	}
 	z, _ := os.ReadFile(zipPath)
 	files := map[string][]byte{"Switchboard-macos-universal.zip": z}
-	files["SHA256SUMS"] = sums(files)
+	signRelease(files)
 	rel := &fakeRelease{tag: "v0.2.0", files: files}
 	u := testUpdater(t, rel.serve(t), "0.1.0", "darwin")
 	if _, err := u.CheckAndStage(context.Background()); err != nil {
@@ -276,5 +286,61 @@ func TestMacOSStagesTheAppBundleAndSwapsItWhole(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "Contents", "stale")); err == nil {
 		t.Fatal("a file from the old bundle survived the swap")
+	}
+}
+
+func TestAReleaseWithoutASignatureIsNotStaged(t *testing.T) {
+	rel := linuxRelease(t, "v0.2.0", "new")
+	delete(rel.files, "SHA256SUMS.sig")
+	u := testUpdater(t, rel.serve(t), "0.1.0", "linux")
+	if _, err := u.CheckAndStage(context.Background()); err == nil || !strings.Contains(err.Error(), "signature") {
+		t.Fatalf("an unsigned release gave %v, want a refusal naming the signature", err)
+	}
+	if _, err := u.readStaged(); err == nil {
+		t.Fatal("an unsigned release was staged")
+	}
+}
+
+func TestAReleaseSignedByAnotherKeyIsNotStaged(t *testing.T) {
+	rel := linuxRelease(t, "v0.2.0", "new")
+	vogon := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, ed25519.SeedSize))
+	rel.files["SHA256SUMS.sig"] = ed25519.Sign(vogon, rel.files["SHA256SUMS"])
+	u := testUpdater(t, rel.serve(t), "0.1.0", "linux")
+	if _, err := u.CheckAndStage(context.Background()); err == nil || !strings.Contains(err.Error(), "signature") {
+		t.Fatalf("a release signed by another key gave %v", err)
+	}
+	if _, err := u.readStaged(); err == nil {
+		t.Fatal("a release signed by another key was staged")
+	}
+}
+
+func TestATamperedReleaseWithMatchingChecksumsFailsItsSignature(t *testing.T) {
+	rel := linuxRelease(t, "v0.2.0", "new")
+	sig := rel.files["SHA256SUMS.sig"]
+	rel.files["Switchboard-linux-amd64.tar.gz"] = linuxTarball(t, "tampered")
+	signRelease(rel.files)
+	rel.files["SHA256SUMS.sig"] = sig
+	u := testUpdater(t, rel.serve(t), "0.1.0", "linux")
+	if _, err := u.CheckAndStage(context.Background()); err == nil || !strings.Contains(err.Error(), "signature") {
+		t.Fatalf("rewritten checksums with the old signature gave %v", err)
+	}
+}
+
+func TestABuildWithoutAReleaseKeyStagesNothing(t *testing.T) {
+	rel := linuxRelease(t, "v0.2.0", "new")
+	u := testUpdater(t, rel.serve(t), "0.1.0", "linux")
+	u.Key = nil
+	if _, err := u.CheckAndStage(context.Background()); err == nil || !strings.Contains(err.Error(), "key") {
+		t.Fatalf("a build with no release key gave %v", err)
+	}
+	if _, err := u.readStaged(); err == nil {
+		t.Fatal("a build with no release key staged a release")
+	}
+}
+
+func TestNewUsesTheBuiltInReleaseKey(t *testing.T) {
+	u := New("0.1.0", t.TempDir())
+	if !bytes.Equal(u.Key, releaseKey()) {
+		t.Fatalf("New has key %x, want the built-in release key", u.Key)
 	}
 }

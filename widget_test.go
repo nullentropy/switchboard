@@ -168,8 +168,11 @@ func TestEachSessionsToolServerOffersOnlyShowWidgetAndAnnotateForThatSession(t *
 	if r := rpc(t, m, "/mcp/guess", "tools/list", nil); r["status"] != http.StatusNotFound {
 		t.Fatalf("an unknown path answered: %v", r)
 	}
-	args := strings.Join(h.sessionMCPArgs(arthur), " ")
-	if !strings.Contains(args, m.sessionURL(arthur)) || !strings.Contains(args, "--allowedTools "+widgetToolFull+","+annotateToolFull) {
+	launch := cleanLaunch(t, h.sessionMCPArgs(arthur))
+	if _, url := mcpConfigFile(t, launch); url != m.sessionURL(arthur) {
+		t.Fatalf("the launch config has %q, want %q", url, m.sessionURL(arthur))
+	}
+	if args := strings.Join(launch, " "); !strings.Contains(args, "--allowedTools "+widgetToolFull+","+annotateToolFull) {
 		t.Fatalf("session launch args: %s", args)
 	}
 	h.Remove(arthur, false)

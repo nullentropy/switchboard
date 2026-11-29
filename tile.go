@@ -18,8 +18,9 @@ type tile struct {
 	icon, miniIcon                                                       *stateMark
 	node, title, agent, badge, status, trail, where, meta, action, pulse *caution.Node
 	card, row, fix, mini, miniTitle, miniAgent, miniLine                 *caution.Node
-	trailRow, miniBadge, miniMeta, diff                                  *caution.Node
+	trailRow, miniBadge, diff, glass, cardBadge                          *caution.Node
 	statusFX                                                             glint
+	flags                                                                *flagRow
 	targets                                                              []*caution.Node
 
 	snap     Snapshot
@@ -28,7 +29,10 @@ type tile struct {
 	trailKey string
 	selected bool
 	turnFrom time.Time
-	cost     string
+	key      int
+	cardCut  bool
+	rowCut   bool
+	expanded string
 }
 
 func icon(glyph string, size float64, color string) *caution.Node {
@@ -43,8 +47,10 @@ func textW(s string, size float64, mono bool) float64 {
 	return float64(len([]rune(expandTabs(s)))) * per
 }
 
+func kbdW(keys string) float64 { return textW(keys, 10, true) + 10 }
+
 func kbd(keys string) *caution.Node {
-	return caution.Panel().W(textW(keys, 10, true)+10).H(18).Bg("$panelAlt").Border("$edge", 1).Radius(4).Kids(
+	return caution.Panel().W(kbdW(keys)).H(18).Bg("$panelAlt").Border("$edge", 1).Radius(4).Kids(
 		caution.Label(keys).FontSize(10).Mono().Color("$inkDim").Anchor(caution.A{CenterX: px(0), CenterY: px(0)}))
 }
 
@@ -72,6 +78,7 @@ func (v *View) sessionMenu(a *Agent) []caution.ContextItem {
 	return []caution.ContextItem{
 		{Title: "Open", OnPick: func() { v.select_(a); v.openFocus(a) }},
 		{Title: "Rename…", OnPick: func() { v.openRename(a) }},
+		{Title: "Copy PR summary", OnPick: func() { go v.copySummary(a) }},
 		{Sep: true},
 		{Title: "Interrupt", OnPick: a.Interrupt},
 		{Title: "End session…", OnPick: func() { v.confirmEnd(a) }},
@@ -87,6 +94,7 @@ func newTile(v *View, a *Agent) *tile {
 	t.title = caution.Label("").FontSize(14).Weight(620)
 	t.agent = caution.HStack()
 	t.badge = caution.HStack()
+	t.flags = newFlagRow()
 	t.status = caution.Label("").FontSize(13).Clips().Fill(1)
 	t.statusFX.n = t.status
 	t.trail = caution.Label("").FontSize(12).Mono().Color("$inkFaint").Clips().Fill(1)
@@ -98,7 +106,7 @@ func newTile(v *View, a *Agent) *tile {
 	t.trailRow = caution.HStack().Align("center").H(18).Clips().Kids(t.trail)
 
 	content := caution.VStack().Gap(8).Pad(14).Align("stretch").Anchor(fill()).Kids(
-		caution.HStack().Gap(8).Align("center").Kids(t.icon.box, t.title, t.agent, caution.Panel().Fill(1), t.badge),
+		caution.HStack().Gap(8).Align("center").Kids(t.icon.box, t.title, t.agent, t.flags.box, caution.Panel().Fill(1), t.badge),
 		caution.HStack().Align("center").Kids(t.status),
 		t.fix,
 		t.trailRow,
@@ -106,19 +114,19 @@ func newTile(v *View, a *Agent) *tile {
 	)
 	ctx := v.sessionMenu(a)
 	t.pulse = caution.Panel()
-	t.node = caution.Panel().Radius(tileRadius).Clips().H(tileH).Context(ctx...).Kids(
-		t.pulse, caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { open() }), content)
+	t.glass = caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { open() })
+	t.node = caution.Panel().Radius(tileRadius).Clips().H(tileH).Context(ctx...).Kids(t.pulse, t.glass, content)
 
 	t.miniIcon = newMark(v.set, v.later(), "", 15, "$stReady")
 	t.miniTitle = caution.Label("").FontSize(13).Weight(600)
 	t.miniAgent = icon(icSparkles, 11, "$inkFaint")
 	t.miniLine = caution.Label("").FontSize(12).Color("$inkDim").Clips().Fill(1)
 	t.miniBadge = caution.HStack()
-	t.miniMeta = caution.Label("").FontSize(11).Mono().Color("$inkFaint")
+	t.cardBadge = caution.HStack()
 	t.mini = caution.Panel().H(64).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Clips().Kids(
 		caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { open() }),
 		caution.VStack().Gap(5).Anchor(caution.A{Left: px(12), Right: px(12), CenterY: px(0)}).Align("stretch").Kids(
-			caution.HStack().Gap(7).Align("center").Kids(t.miniIcon.box, t.miniTitle, t.miniAgent, caution.Panel().Fill(1), t.miniMeta, t.miniBadge),
+			caution.HStack().Gap(7).Align("center").Kids(t.miniIcon.box, t.miniTitle, t.miniAgent, caution.Panel().Fill(1), t.miniBadge),
 			caution.HStack().Kids(caution.Panel().W(19), t.miniLine),
 		),
 	).Context(ctx...)
@@ -132,7 +140,6 @@ func (t *tile) update(s Snapshot) {
 	stateChanged := s.State != t.state
 	t.state = s.State
 	t.turnFrom = s.TurnFrom
-	t.cost = shownCost(s)
 	tok := "$" + stateToken(s.State)
 	t.icon.set(t.v.set, stateIcon(s.State), tok)
 	t.title.SetText(clip(s.Meta.Title, 26))
@@ -151,6 +158,7 @@ func (t *tile) update(s Snapshot) {
 		where = s.Meta.Goal + "  ·  " + where
 	}
 	t.where.SetText(clip(where, 40))
+	t.flags.set(t.v.hub.sessionFlags(t.a, s, true))
 	t.updateTrail(s)
 
 	t.miniIcon.set(t.v.set, stateIcon(s.State), tok)
@@ -164,11 +172,13 @@ func (t *tile) update(s Snapshot) {
 	}
 	if stateChanged || key != t.pendKey {
 		t.pendKey = key
+		t.cardCut, t.rowCut = false, false
 		t.buildAction(s)
 		t.buildFix(s)
 		t.card, t.row, t.targets = nil, nil, nil
 		if s.State == NeedsYou && len(s.Pending) > 0 {
 			t.card, t.row = t.inboxCard(s), t.inboxRow(s)
+			t.rowCut = len([]rune(oneLine(pendingDetail(s.Pending[0])))) > rowCmdMax
 			t.targets = []*caution.Node{t.card, t.row}
 			t.setTarget(false)
 		}
@@ -207,12 +217,26 @@ func (t *tile) buildFix(s Snapshot) {
 }
 
 func (t *tile) setBadge(n int) {
-	keys := ""
-	if n >= 1 && n <= 9 {
-		keys = fmt.Sprintf("%s%d", platform.ModLabel, n)
+	t.key = n
+	t.drawBadge()
+}
+
+func (t *tile) drawBadge() {
+	keys, tip := "", "Open"
+	if t.key >= 1 && t.key <= 9 {
+		keys = fmt.Sprintf("%s%d", platform.ModLabel, t.key)
+		tip = "Open  " + keys
 	}
-	setKbd(t.badge, keys)
-	setKbd(t.miniBadge, keys)
+	shown := ""
+	if t.selected {
+		shown = keys
+	}
+	setKbd(t.badge, shown)
+	setKbd(t.miniBadge, shown)
+	setKbd(t.cardBadge, keys)
+	if t.glass.Prop("tip") != tip {
+		t.glass.Tip(tip)
+	}
 }
 
 func setKbd(box *caution.Node, keys string) {
@@ -231,6 +255,7 @@ func (t *tile) setSelected(on bool) {
 	if t.selected != on {
 		t.selected = on
 		t.restyle()
+		t.drawBadge()
 	}
 }
 
@@ -334,7 +359,7 @@ func statusText(s Snapshot) (string, string) {
 		}
 		return oneLine(s.Err), "$stFail"
 	case Waiting:
-		return "Waiting for usage limit, resumes " + resumeLabel(s.Meta.ResumeAt, clock()), "$stNeed"
+		return stateWords["wait"] + ", resumes " + resumeLabel(s.Meta.ResumeAt, clock()), "$stNeed"
 	case Working, Starting:
 		if h := helperLine(s.Subs); h != "" {
 			return h, "$ink"
@@ -346,6 +371,9 @@ func statusText(s Snapshot) (string, string) {
 	case Background:
 		return waitingOn(s.Subs), "$stBg"
 	}
+	if s.Meta.Held {
+		return "Waits for a free session slot", "$inkDim"
+	}
 	if s.State == Interrupted {
 		if s.Meta.Last == "background" {
 			return "Its background work stopped when Switchboard quit. A message picks it up again.", "$stNeed"
@@ -356,7 +384,7 @@ func statusText(s Snapshot) (string, string) {
 		return oneLine(plain(r)), "$inkDim"
 	}
 	if s.State == Stopped {
-		return "Ended. A message picks it up again.", "$inkFaint"
+		return stateWords["idle"] + ". A message picks it up again.", "$inkFaint"
 	}
 	return "Waiting for your first message", "$inkFaint"
 }
@@ -459,6 +487,8 @@ func (t *tile) inboxCard(s Snapshot) *caution.Node {
 	p := s.Pending[0]
 	var ask *caution.Node
 	var buttons []*caution.Node
+	var rule string
+	var buttonsW, extra float64
 	switch {
 	case len(p.Questions) > 0 || p.Tool == "ExitPlanMode":
 		text, _ := statusLine(s)
@@ -467,28 +497,55 @@ func (t *tile) inboxCard(s Snapshot) *caution.Node {
 			caution.Button("Answer  Enter").Primary().OnClick(func() { t.v.openFocus(a) }),
 		}
 	default:
-		detail := p.Summary
-		if c, ok := p.Input["command"].(string); ok {
-			detail = oneLine(c)
-		}
-		ask = caution.HStack().Gap(8).Align("center").Kids(
-			caution.Label("wants to "+plainTool(p.Tool, "")).FontSize(13).Color("$inkDim"),
-			codeChip(clip(detail, 80), 12),
-		)
 		buttons = []*caution.Node{
 			caution.Button("Deny  D").OnClick(func() { a.Answer(p.ReqID, false, false, nil) }),
 		}
+		labels := []string{"Deny  D", "Allow  A"}
 		if p.CanAlways {
-			buttons = append(buttons,
-				caution.Button("Always  "+platform.ShiftLabel+"A").Tip("Allow this for the rest of the session").OnClick(func() { a.Answer(p.ReqID, true, true, nil) }))
+			label := alwaysLabel
+			labels = append(labels, label)
+			rule = alwaysRule(s.Meta.Provider, p)
+			buttons = append(buttons, caution.Button(label).Tip(rule).OnClick(func() { a.Answer(p.ReqID, true, true, nil) }))
 		}
 		buttons = append(buttons, caution.Button("Allow  A").Primary().OnClick(func() { a.Answer(p.ReqID, true, false, nil) }))
+		buttonsW = float64(len(labels)-1) * 6
+		for _, l := range labels {
+			buttonsW += buttonW(l)
+		}
+		lead := caution.Label("wants to " + plainTool(p.Tool, "")).FontSize(13).Color("$inkDim")
+		room := t.v.boardW() - 18 - 16 - 18 - 14 - 14 - buttonsW
+		inline := room - textW(lead.Prop("text").(string), 13, false) - 8
+		stacked := inline < minInlineCmd
+		if stacked {
+			inline = room
+		}
+		cmd, h, cut := fitCommand(pendingDetail(p), inline, t.expanded == p.ReqID)
+		t.cardCut = cut
+		extra = h - 24
+		if cut {
+			cmd = caution.HStack().Gap(8).Align("start").Kids(cmd,
+				caution.Button("Show all").Tip(showAllTip).OnClick(t.expandCommand))
+		}
+		if stacked {
+			ask = caution.VStack().Gap(4).Align("start").Kids(lead, cmd)
+			extra += 21
+		} else {
+			ask = caution.HStack().Gap(8).Align("start").Kids(lead, cmd)
+		}
 	}
 	waited := ""
 	if !s.TurnFrom.IsZero() {
 		waited = elapsed(time.Since(s.TurnFrom))
 	}
-	return caution.Panel().Radius(12).Clips().H(76).Kids(
+	right := caution.VStack().Gap(6).Align("end").Kids(caution.HStack().Gap(6).Align("center").Kids(buttons...))
+	rightH := 28.0
+	if rule != "" {
+		lines, _ := wrapCommand(rule, max(12, int(buttonsW/(ruleFont*monoEm))), 0)
+		right.Add(caution.Label(strings.Join(lines, "\n")).FontSize(ruleFont).Mono().Color("$inkFaint").Wrap().W(buttonsW))
+		rightH += 6 + float64(len(lines))*ruleLineH
+	}
+	h := max(76+extra, rightH+28)
+	return caution.Panel().Radius(12).Clips().H(h).Kids(
 		caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { t.v.select_(a); t.v.openFocus(a) }),
 		caution.HStack().Gap(14).Align("center").Anchor(caution.A{Left: px(18), Right: px(16), Top: px(0), Bottom: px(0)}).Kids(
 			icon(icHand, 18, "$stNeed"),
@@ -498,13 +555,153 @@ func (t *tile) inboxCard(s Snapshot) *caution.Node {
 					chip(providerName(s.Meta.Provider), agentIcon(s.Meta.Provider)),
 					caution.Label(clip(filepath.Base(s.Meta.Cwd), 24)).FontSize(11).Color("$inkFaint"),
 					caution.Label(waited).FontSize(11).Mono().Color("$inkFaint"),
+					caution.Panel().Fill(1),
+					t.cardBadge,
 				),
 				ask,
 			),
-			caution.HStack().Gap(6).Align("center").Kids(buttons...),
+			right,
 		),
 	)
 }
+
+const (
+	cmdFont     = 12.0
+	cmdLineH    = 20.0
+	cmdMaxLines = 6
+	ruleFont    = 11.0
+	ruleLineH   = 19.0
+	monoEm      = 0.62
+)
+
+const minInlineCmd = 260.0
+
+var (
+	showAllW   = buttonW("Show all") + 8
+	showAllTip = "Show the whole command. A and " + platform.ShiftLabel + "A wait until you have seen it."
+)
+
+func fitCommand(cmd string, width float64, all bool) (*caution.Node, float64, bool) {
+	chip, h, cut := commandChip(cmd, width, all)
+	if cut {
+		chip, h, cut = commandChip(cmd, width-showAllW, all)
+	}
+	return chip, h, cut
+}
+
+func pendingDetail(p *Pending) string {
+	if c, ok := p.Input["command"].(string); ok {
+		return c
+	}
+	return p.Summary
+}
+
+func (t *tile) cmdHidden() bool {
+	if t.row != nil && t.row.Parent() != nil {
+		return t.rowCut
+	}
+	return t.cardCut
+}
+
+func (t *tile) expandCommand() {
+	if len(t.snap.Pending) == 0 {
+		return
+	}
+	t.expanded = t.snap.Pending[0].ReqID
+	t.pendKey = ""
+	t.update(t.snap)
+	if t.v.tiles != nil && t.v.tiles[t.a] == t && t.v.s != nil {
+		t.v.layoutBoard()
+	}
+}
+
+func (v *View) boardW() float64 {
+	w, _ := v.bodySize()
+	return w - 2*wallPad
+}
+
+func commandChip(cmd string, width float64, all bool) (*caution.Node, float64, bool) {
+	limit := cmdMaxLines
+	if all {
+		limit = 0
+	}
+	lines, cut := wrapCommand(cmd, max(20, int((width-14)/(cmdFont*monoEm))), limit)
+	longest := 0.0
+	for _, l := range lines {
+		longest = max(longest, textW(l, cmdFont, true))
+	}
+	h := float64(len(lines))*cmdLineH + 7
+	return caution.Panel().W(longest + 18).H(h).Bg("$codeBg").Radius(5).Kids(
+		caution.Label(strings.Join(lines, "\n")).FontSize(cmdFont).Mono().Color("$ink").Selectable().Wrap().
+			Anchor(caution.A{Left: px(7), Right: px(4), Top: px(3)})), h, cut
+}
+
+func wrapCommand(text string, cols, limit int) ([]string, bool) {
+	var lines []string
+	for _, para := range strings.Split(strings.TrimRight(expandTabs(text), "\n"), "\n") {
+		r := []rune(para)
+		for len(r) > cols {
+			cut := cols
+			for i := cols; i > cols/2; i-- {
+				if r[i] == ' ' {
+					cut = i + 1
+					break
+				}
+			}
+			lines = append(lines, strings.TrimRight(string(r[:cut]), " "))
+			r = r[cut:]
+		}
+		lines = append(lines, string(r))
+	}
+	if limit > 0 && len(lines) > limit {
+		lines = lines[:limit]
+		last := []rune(lines[limit-1])
+		if len(last) >= cols {
+			last = last[:cols-1]
+		}
+		lines[limit-1] = string(last) + "…"
+		return lines, true
+	}
+	return lines, false
+}
+
+func alwaysRule(provider string, p *Pending) string {
+	var parts []string
+	for _, sg := range p.Suggestions {
+		m, _ := sg.(map[string]any)
+		switch m["type"] {
+		case "addRules", "replaceRules":
+			rules, _ := m["rules"].([]any)
+			for _, r := range rules {
+				rm, _ := r.(map[string]any)
+				name, _ := rm["toolName"].(string)
+				if c, _ := rm["ruleContent"].(string); c != "" {
+					name += "(" + c + ")"
+				}
+				parts = append(parts, name)
+			}
+		case "addDirectories":
+			dirs, _ := m["directories"].([]any)
+			for _, d := range dirs {
+				if d, ok := d.(string); ok {
+					parts = append(parts, "files in "+d)
+				}
+			}
+		case "setMode":
+			mode, _ := m["mode"].(string)
+			if i := indexOf(modes, mode); i >= 0 {
+				mode = modeLabels[i]
+			}
+			parts = append(parts, mode+" mode")
+		}
+	}
+	if len(parts) > 0 {
+		return "Always allows " + strings.Join(parts, ", ") + " this session"
+	}
+	return providerName(provider) + " allows this again this session"
+}
+
+const rowCmdMax = 60
 
 func rowAsk(p *Pending) *caution.Node {
 	if len(p.Questions) > 0 {
@@ -519,7 +716,7 @@ func rowAsk(p *Pending) *caution.Node {
 	}
 	return caution.HStack().Gap(8).Align("center").Kids(
 		caution.Label("wants to "+plainTool(p.Tool, "")).FontSize(13).Color("$inkDim"),
-		codeChip(clip(detail, 60), 12))
+		codeChip(clip(detail, rowCmdMax), 12))
 }
 
 func (t *tile) inboxRow(s Snapshot) *caution.Node {
@@ -562,13 +759,7 @@ func (t *tile) tickClock() {
 	if c := ctxText(t.snap.CtxUsed, t.snap.CtxWindow); c != "" {
 		parts = append(parts, c)
 	}
-	if t.cost != "" {
-		parts = append(parts, t.cost)
-	}
 	t.meta.SetText(strings.Join(parts, " · "))
-	if t.cost != "" {
-		t.miniMeta.SetText(t.cost)
-	}
 }
 
 func elapsed(d time.Duration) string {

@@ -56,6 +56,8 @@ type View struct {
 	goals                      *caution.Node
 	goalChips                  map[string]*goalChip
 	goalLines                  []*caution.Node
+	briefs                     *caution.Node
+	briefKey                   string
 	notesSlot, goalsSlot       boardSlot
 	sections                   []*section
 	stats                      map[string]*caution.Node
@@ -104,6 +106,7 @@ type View struct {
 	headTitle, newBtn          *caution.Node
 	newLong, updateLabel       string
 	limitGroups                []*caution.Node
+	chipW                      float64
 	limitWs                    []float64
 	spentW, compactW           float64
 }
@@ -212,7 +215,7 @@ func (v *View) build() *caution.Node {
 	v.compact = caution.RichText().FontSize(12).Color("$inkDim")
 	v.spentStat = v.stat("spent", "Spent")
 	v.statsRow = caution.HStack().Gap(statGap).Align("center").Kids(
-		v.stat("need", "Need you"), v.stat("work", "Working"), v.stat("done", "Done"), v.spentStat,
+		v.stat("need", stateWords["need"]), v.stat("work", stateWords["work"]), v.stat("done", stateWords["done"]), v.spentStat,
 	)
 	v.headTitle = caution.Label(appName).FontSize(15).Weight(650)
 	v.headBrand = caution.HStack().Gap(brandGap).Align("center").Kids(icon(icLayers, brandIconW, "$accent"), v.headTitle)
@@ -367,7 +370,16 @@ func (v *View) buildConsole() *caution.Node {
 	return caution.Panel().Dock("bottom").H(consoleH).Bg("$titlebar").Clips().Kids(
 		caution.Panel().H(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}),
 		caution.HStack().Gap(10).Align("center").Anchor(caution.A{Left: px(16), Right: px(16), CenterY: px(0)}).Kids(
-			icon(icSparkles, 16, "$accent"), v.cmd.Fill(1), kbd(platform.ModLabel+"L"), v.dActions),
+			icon(icSparkles, 16, "$accent"), v.cmd.Fill(1), kbd(platform.ModLabel+"L"), v.dActions, shortcutsHint(v.openShortcuts)),
+	)
+}
+
+func shortcutsHint(open func()) *caution.Node {
+	return caution.Panel().W(textW("Shortcuts", 11, false)+kbdW("?")+22).H(24).Radius(6).Kids(
+		caution.HStack().Gap(5).Align("center").Anchor(caution.A{Left: px(6), CenterY: px(0)}).Kids(
+			kbd("?"), caution.Label("Shortcuts").FontSize(11).Color("$inkFaint")),
+		caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Every keyboard shortcut").
+			OnPick(func(_, _ float64, _ *caution.Node) { open() }),
 	)
 }
 
@@ -665,13 +677,32 @@ func (v *View) settingsChanged() {
 
 func (v *View) refreshSummary() {
 	count := v.showTotals()
-	title := "Switchboard"
-	if n := count["need"]; n > 0 {
-		title = fmt.Sprintf("Switchboard (%d need you)", n)
-	}
-	v.s.SetTitle(title)
+	v.s.SetTitle(windowTitle(count["need"]))
 	v.syncProjects()
 	v.fitHeader()
+}
+
+func windowTitle(need int) string {
+	if need == 0 {
+		return "Switchboard"
+	}
+	return fmt.Sprintf("Switchboard (%s: %d)", stateWords["need"], need)
+}
+
+const countGap = "     "
+
+func compactCounts(count map[string]int) []caution.Span {
+	var spans []caution.Span
+	for _, c := range []struct{ k, tok string }{{"need", "stNeed"}, {"work", "stWork"}, {"done", "stReady"}} {
+		if count[c.k] == 0 {
+			continue
+		}
+		if len(spans) > 0 {
+			spans = append(spans, caution.Span{Text: countGap})
+		}
+		spans = append(spans, caution.Span{Text: "● ", Color: "$" + c.tok}, caution.Span{Text: fmt.Sprintf("%s %d", stateWords[c.k], count[c.k])})
+	}
+	return spans
 }
 
 func (v *View) showTotals() map[string]int {
@@ -696,20 +727,11 @@ func (v *View) showTotals() map[string]int {
 	v.spentW = textW(spent, 22, false)
 	v.stats["spent"].SetText(spent).SetColor(map[bool]string{true: "$ink", false: "$inkFaint"}[cost.known > 0])
 	setKid(v.statsRow, v.spentStat, !cost.unknown())
-	var spans []caution.Span
-	gap := func() {
-		if len(spans) > 0 {
-			spans = append(spans, caution.Span{Text: "     "})
-		}
-	}
-	for _, c := range []struct{ k, label, tok string }{{"need", "need you", "stNeed"}, {"work", "working", "stWork"}, {"done", "done", "stReady"}} {
-		if count[c.k] > 0 {
-			gap()
-			spans = append(spans, caution.Span{Text: "● ", Color: "$" + c.tok}, caution.Span{Text: fmt.Sprintf("%d %s", count[c.k], c.label)})
-		}
-	}
+	spans := compactCounts(count)
 	if !cost.unknown() {
-		gap()
+		if len(spans) > 0 {
+			spans = append(spans, caution.Span{Text: countGap})
+		}
 		spans = append(spans, caution.Span{Text: spent, Color: "$inkFaint"})
 	}
 	v.compactW = 0

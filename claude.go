@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -36,6 +37,9 @@ func claudeArgs(m Meta, extra []string) []string {
 }
 
 func (claudeDriver) launch(a *Agent) (*proc, error) {
+	if err := checkBin(a.hub, "claude"); err != nil {
+		return nil, err
+	}
 	a.mu.Lock()
 	m := a.Meta
 	a.mu.Unlock()
@@ -54,6 +58,14 @@ func (claudeDriver) launch(a *Agent) (*proc, error) {
 		}
 		a.event(func() bool { return claudeApply(a, p, msg) })
 	})
+	if i := slices.Index(args, "--mcp-config"); i >= 0 && i+1 < len(args) {
+		cfg := args[i+1]
+		if err != nil {
+			_ = os.Remove(cfg)
+		} else {
+			go func() { <-p.done; _ = os.Remove(cfg) }()
+		}
+	}
 	return p, err
 }
 
@@ -303,6 +315,9 @@ func claudeSub(a *Agent, parent string, m map[string]any) bool {
 	s := a.subs[parent]
 	if s == nil {
 		return false
+	}
+	if m["type"] == "user" && !a.replaying {
+		a.hub.changesSoon(a)
 	}
 	if m["type"] != "assistant" {
 		return false

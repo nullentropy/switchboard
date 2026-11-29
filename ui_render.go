@@ -658,7 +658,7 @@ func (r *uiRenderer) inbox(sc *uiscript.Scope) (*caution.Node, error) {
 		))
 	}
 	head := caution.HStack().Gap(8).Align("center").Kids(
-		caution.Label("NEEDS YOU").FontSize(11).Weight(650).Color("$inkDim"),
+		caution.Label(strings.ToUpper(stateWords["need"])).FontSize(11).Weight(650).Color("$inkDim"),
 		caution.Label(fmt.Sprint(shown)).FontSize(11).Weight(600).Color("$inkFaint"),
 		caution.Panel().Fill(1),
 		hints([][2]string{{"A  " + platform.ModLabel + "Y", "allow"}, {"D  " + platform.ShiftLabel + platform.ModLabel + "D", "deny"}, {platform.ShiftLabel + "A  " + platform.ShiftLabel + platform.ModLabel + "Y", "always"}, {platform.ModLabel + "J", "next"}, {"Enter", "open"}}),

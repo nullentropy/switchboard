@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -256,13 +258,30 @@ func storeWidgetImage(dir string, w *widget.Widget) {
 	}
 }
 
-func loadWidgetImage(dir string, w *widget.Widget) error {
+func loadWidgetImage(dir string, roots []string, w *widget.Widget) error {
 	if dir != "" {
 		if data, err := os.ReadFile(filepath.Join(dir, w.ID)); err == nil && w.Image.Load(data) == nil {
 			return nil
 		}
 	}
-	return w.Image.Read()
+	return readImageWithin(w.Image, roots)
+}
+
+func imageRoots(m Meta, store string) []string {
+	roots := []string{m.Cwd, m.Worktree, os.TempDir(), store}
+	if runtime.GOOS != "windows" {
+		roots = append(roots, "/tmp")
+	}
+	return slices.DeleteFunc(roots, func(r string) bool { return r == "" })
+}
+
+func readImageWithin(im *widget.Image, roots []string) error {
+	for _, r := range roots {
+		if within(r, im.Path) {
+			return im.Read()
+		}
+	}
+	return fmt.Errorf("image: %s is outside the folders this session can show images from: %s", im.Path, strings.Join(roots, ", "))
 }
 
 const imageCardInset = 40

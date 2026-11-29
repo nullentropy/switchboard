@@ -194,6 +194,10 @@ func (v *View) switchTo(a *Agent) {
 }
 
 func (v *View) step(d int) {
+	if v.focus != nil && v.focus.chg != nil && v.focus.chg.isOpen() {
+		v.focus.chg.step(d)
+		return
+	}
 	if v.focus == nil {
 		v.move(d)
 		return

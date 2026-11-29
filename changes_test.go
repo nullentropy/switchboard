@@ -329,3 +329,22 @@ func mustCheckpoint(t *testing.T, dir, id string) string {
 	}
 	return sha
 }
+
+func TestChurnAndGeneratedFilesAreFlaggedSoAOneLineFixStandsOut(t *testing.T) {
+	cases := []struct {
+		fd   fileDiff
+		want string
+	}{
+		{fileDiff{path: "internal/auth/testdata/redirect_cases.txt", added: 8000, deleted: 8000}, "large change"},
+		{fileDiff{path: "web/package-lock.json", added: 12, deleted: 3}, "generated"},
+		{fileDiff{path: "go.sum", added: 2, deleted: 2}, "generated"},
+		{fileDiff{path: "api/towel.pb.go", added: 40}, "generated"},
+		{fileDiff{path: "big.bin", tooLarge: true}, "large change"},
+		{fileDiff{path: "internal/auth/redirect.go", added: 1, deleted: 1}, ""},
+	}
+	for _, c := range cases {
+		if got := fileFlag(c.fd); got != c.want {
+			t.Errorf("%s: flag %q, want %q", c.fd.path, got, c.want)
+		}
+	}
+}

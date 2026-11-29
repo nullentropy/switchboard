@@ -48,10 +48,19 @@ func (h *Hub) bin(provider string) string {
 	return b
 }
 
+var installCommand = map[string]string{
+	"claude": "npm i -g @anthropic-ai/claude-code",
+	"codex":  "npm i -g @openai/codex",
+	"gemini": "npm i -g @google/gemini-cli",
+}
+
 func checkBin(h *Hub, provider string) error {
+	if provider == "" {
+		provider = "claude"
+	}
 	b := h.bin(provider)
 	if _, err := exec.LookPath(b); err != nil {
-		return fmt.Errorf("%s is not installed: %s is not on PATH", providerName(provider), provider)
+		return fmt.Errorf("%s is not installed: %s is not on PATH. Install it with `%s` in a terminal, then send again", providerName(provider), provider, installCommand[provider])
 	}
 	return nil
 }

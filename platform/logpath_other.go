@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 )
 
+const ownLogDir = true
+
 func logPath() string {
 	dir, err := os.UserCacheDir()
 	if err != nil {

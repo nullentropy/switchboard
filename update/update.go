@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"compress/gzip"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -27,13 +28,14 @@ type Updater struct {
 	Dir                   string
 	API, DL               string
 	Client                *http.Client
+	Key                   ed25519.PublicKey
 }
 
 func New(version, dir string) Updater {
 	return Updater{Version: version, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH,
 		Dir: dir,
 		API: "https://api.github.com", DL: "https://github.com",
-		Client: &http.Client{Timeout: 10 * time.Minute}}
+		Client: &http.Client{Timeout: 10 * time.Minute}, Key: releaseKey()}
 }
 
 type staged struct {
@@ -147,6 +149,9 @@ func (u Updater) CheckAndStage(ctx context.Context) (string, error) {
 	if !NewerTag(u.Version, tag) {
 		return "", nil
 	}
+	if len(u.Key) != ed25519.PublicKeySize {
+		return "", fmt.Errorf("this build has no release signing key, so it cannot check %s; install it with install.sh", tag)
+	}
 	if s, err := u.readStaged(); err == nil && s.Tag == tag {
 		if _, err := os.Stat(s.Payload); err == nil {
 			return tag, nil
@@ -158,9 +163,12 @@ func (u Updater) CheckAndStage(ctx context.Context) (string, error) {
 	if err := os.MkdirAll(u.Dir, 0o700); err != nil {
 		return "", err
 	}
-	for _, name := range []string{asset, "SHA256SUMS"} {
+	for _, name := range []string{asset, "SHA256SUMS", "SHA256SUMS.sig"} {
 		if err := u.download(ctx, tag, name); err != nil {
 			os.RemoveAll(u.Dir)
+			if name == "SHA256SUMS.sig" {
+				return "", fmt.Errorf("release %s has no signature (SHA256SUMS.sig), so it was not installed: %w", tag, err)
+			}
 			return "", err
 		}
 	}
@@ -173,6 +181,9 @@ func (u Updater) CheckAndStage(ctx context.Context) (string, error) {
 }
 
 func (u Updater) unpack(ctx context.Context, asset string) (string, error) {
+	if err := verifySignature(u.Dir, u.Key); err != nil {
+		return "", err
+	}
 	if err := verifySum(u.Dir, asset); err != nil {
 		return "", err
 	}
@@ -190,6 +201,21 @@ func (u Updater) unpack(ctx context.Context, asset string) (string, error) {
 	default:
 		return filepath.Join(u.Dir, "switchboard"), untarOne(src, "bin/switchboard", filepath.Join(u.Dir, "switchboard"))
 	}
+}
+
+func verifySignature(dir string, key ed25519.PublicKey) error {
+	sums, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
+	if err != nil {
+		return err
+	}
+	sig, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS.sig"))
+	if err != nil {
+		return err
+	}
+	if len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, sums, sig) {
+		return fmt.Errorf("SHA256SUMS does not match its signature, so the release was not installed")
+	}
+	return nil
 }
 
 func verifySum(dir, asset string) error {

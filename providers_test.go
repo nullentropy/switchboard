@@ -346,3 +346,25 @@ func TestTypingASlashListsTheSessionsSkillsAndPluginCommands(t *testing.T) {
 		t.Fatalf("a bare slash lists %v", names)
 	}
 }
+
+func TestAMissingAgentSaysHowToInstallIt(t *testing.T) {
+	h := newHub(map[string]string{"claude": "/nonexistent/zaphod/claude", "codex": "/nonexistent/zaphod/codex", "gemini": "/nonexistent/zaphod/gemini"}, "")
+	for p, want := range map[string]string{"claude": "npm i -g @anthropic-ai/claude-code", "codex": "npm i -g @openai/codex", "gemini": "npm i -g @google/gemini-cli"} {
+		if err := checkBin(h, p); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("checkBin(%s) = %v, want it to say %q", p, err, want)
+		}
+	}
+}
+
+func TestASessionWithoutClaudeFailsWithTheInstallCommand(t *testing.T) {
+	h := newHub(map[string]string{"claude": "/nonexistent/zaphod/claude"}, "")
+	a, err := h.New(Meta{Title: "Ford Prefect", Cwd: t.TempDir(), Mode: "default"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Send("Hitch a ride")
+	waitFor(t, a, "the launch to fail", func(s Snapshot) bool { return s.State == Failed })
+	if s := a.Snapshot(); !strings.Contains(s.Err, "npm i -g @anthropic-ai/claude-code") {
+		t.Fatalf("the failure says %q, want the install command", s.Err)
+	}
+}

@@ -29,7 +29,10 @@ func (a *Agent) ShowWidget(args map[string]any) (string, error) {
 		return "", err
 	}
 	if w.Image != nil {
-		if err := w.Image.Read(); err != nil {
+		a.mu.Lock()
+		roots := imageRoots(a.Meta, imageStoreDir(a.hub, a.Meta.ID))
+		a.mu.Unlock()
+		if err := readImageWithin(w.Image, roots); err != nil {
 			return "", err
 		}
 	}
@@ -155,7 +158,7 @@ func (a *Agent) widgetResult(id, text string, failed bool) bool {
 	}
 	if w, err := widget.Parse(input); err == nil {
 		w.ID = wid
-		if w.Image != nil && loadWidgetImage(imageStoreDir(a.hub, a.Meta.ID), w) != nil {
+		if w.Image != nil && loadWidgetImage(imageStoreDir(a.hub, a.Meta.ID), imageRoots(a.Meta, imageStoreDir(a.hub, a.Meta.ID)), w) != nil {
 			return true
 		}
 		_, _ = a.putWidget(w, false)

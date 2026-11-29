@@ -29,38 +29,44 @@ type headerLayout struct {
 	slim                   bool
 	titleW, bigW, compactW float64
 	limitWs                []float64
-	projW, updateW         float64
+	projW, updateW, chipW  float64
 	newLongW, newShortW    float64
 }
 
 type headerShow struct {
 	bigStats, stats, brand, title bool
-	limits                        int
-	projects, update, longNew     bool
+	limits, projects, update      bool
+	longNew, chip                 bool
 }
 
 func (l headerLayout) fit() headerShow {
 	s := headerShow{bigStats: !l.slim, stats: true, brand: true, title: true,
-		limits: len(l.limitWs), projects: true, update: true, longNew: true}
-	drops := []func(){func() { s.bigStats = false }}
-	for range l.limitWs {
-		drops = append(drops, func() { s.limits-- })
-	}
-	drops = append(drops,
+		limits: len(l.limitWs) > 0, projects: true, update: true, longNew: true}
+	keepChip := true
+	drops := []func(){
+		func() { s.bigStats = false },
+		func() { s.limits = false },
 		func() { s.projects = false },
 		func() { s.title = false },
 		func() { s.longNew = false },
 		func() { s.update = false },
 		func() { s.stats = false },
+		func() { keepChip = false },
 		func() { s.brand = false },
-	)
+	}
 	for _, drop := range drops {
+		s.chip = keepChip && l.folded(s)
 		if l.fits(s) {
 			break
 		}
 		drop()
 	}
+	s.chip = keepChip && l.folded(s)
 	return s
+}
+
+func (l headerLayout) folded(s headerShow) bool {
+	return !s.limits && len(l.limitWs) > 0 || !s.projects && l.projW > 0
 }
 
 func (l headerLayout) fits(s headerShow) bool {
@@ -103,12 +109,15 @@ func (l headerLayout) rightW(s headerShow) float64 {
 	if s.projects && l.projW > 0 {
 		ws = append(ws, l.projW)
 	}
-	if s.limits > 0 {
-		w := float64(s.limits-1) * limitsGap
-		for _, g := range l.limitWs[:s.limits] {
+	if s.limits {
+		w := float64(len(l.limitWs)-1) * limitsGap
+		for _, g := range l.limitWs {
 			w += g
 		}
 		ws = append(ws, w)
+	}
+	if s.chip {
+		ws = append(ws, l.chipW)
 	}
 	if s.update && l.updateW > 0 {
 		ws = append(ws, l.updateW)
@@ -140,11 +149,13 @@ func (v *View) headerLayout(width float64) headerLayout {
 	if v.updateLabel != "" {
 		l.updateW = buttonW(v.updateLabel)
 	}
+	l.chipW = v.chipW
 	return l
 }
 
 func (v *View) fitHeader() {
 	if v.header != nil && v.s != nil && !v.uiHeadOn {
+		v.measureChip()
 		w, _ := v.s.Viewport()
 		v.showHeader(v.headerLayout(w).fit())
 	}
@@ -156,7 +167,11 @@ func (v *View) showHeader(s headerShow) {
 	setKid(v.headBrand, v.headTitle, s.title)
 	setKid(v.header, v.statsRow, s.stats && s.bigStats)
 	setKid(v.header, v.compact, s.stats && !s.bigStats)
-	setKids(v.limitsBox, v.limitGroups[:s.limits])
+	if s.limits {
+		setKids(v.limitsBox, v.limitGroups)
+	} else {
+		setKids(v.limitsBox, nil)
+	}
 	label := newShortText
 	if s.longNew {
 		label = v.newLong
@@ -168,11 +183,14 @@ func (v *View) showHeader(s headerShow) {
 	if s.update && v.updateLabel != "" {
 		right = append(right, v.updateBox)
 	}
-	if s.limits > 0 {
+	if s.limits {
 		right = append(right, v.limitsBox)
 	}
 	if s.projects && v.projSel != nil {
 		right = append(right, v.projBox)
+	}
+	if s.chip {
+		right = append(right, v.drawChip())
 	}
 	setKids(v.headRight, append(right, v.newBtn))
 }

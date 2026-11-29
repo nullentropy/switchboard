@@ -3,7 +3,9 @@ package main
 import (
 	_ "embed"
 	"encoding/base64"
+	"math"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	caution "github.com/nullentropy/caution"
@@ -113,7 +115,7 @@ vec4 effect(vec2 uv) {
   vec2 p = (uv - 0.5) * u_res / (1.0 + 0.12 * pop * step(kind, 1.5));
   float s = 0.5 * min(u_res.x, u_res.y);
   // every rate below is a whole multiple of 2pi/7, so wrapping here is seamless and keeps sin() precise in long sessions
-  float t = mod(u_time, 7.0);
+  float t = mod(u_time + phase, 7.0);
   float w = 0.8975979;
   float d = length(p);
   float phi = atan(p.y, p.x);
@@ -216,10 +218,14 @@ type stateMark struct {
 	tint              [3]float64
 	landed            time.Time
 	gen               int
+	phase             float64
 }
 
+var markCount atomic.Uint64
+
 func newMark(set Settings, after func(time.Duration, func()), glyph string, size float64, color string) *stateMark {
-	m := &stateMark{after: after, size: size, glyph: icon("", size, color).Anchor(caution.A{CenterX: px(0), CenterY: px(0)})}
+	m := &stateMark{after: after, size: size, glyph: icon("", size, color).Anchor(caution.A{CenterX: px(0), CenterY: px(0)}),
+		phase: math.Mod(float64(markCount.Add(1))*goldenTurn, 1) * 7}
 	m.box = caution.Panel().W(size + 4).H(size + 4).Kids(m.glyph)
 	m.set(set, glyph, color)
 	return m
@@ -246,14 +252,14 @@ func (m *stateMark) spin(set Settings, color string) {
 	m.glyph.SetText("").FontSize(m.size)
 	if m.orbit == nil {
 		m.tint = markTint(set, color)
-		m.orbit = caution.Shader(caution.FX{Frag: orbitFrag, Animate: true, Uniforms: orbitUniforms(m.tint, m.tint, 0, 0)}).Anchor(fill())
+		m.orbit = caution.Shader(caution.FX{Frag: orbitFrag, Animate: true, Uniforms: m.uniforms(m.tint, m.tint, 0, 0)}).Anchor(fill())
 		m.box.Add(m.orbit)
 		return
 	}
 	if m.landing() {
 		m.stop()
 		m.tint = markTint(set, color)
-		m.orbit.SetUniforms(orbitUniforms(m.tint, m.tint, 0, 0))
+		m.orbit.SetUniforms(m.uniforms(m.tint, m.tint, 0, 0))
 		return
 	}
 	m.retint(set)
@@ -263,7 +269,7 @@ func (m *stateMark) land(set Settings, glyph, color string) {
 	m.color = color
 	m.landed = clock()
 	m.gen++
-	m.orbit.SetUniforms(orbitUniforms(m.tint, markTint(set, color), landKind[glyph], 0))
+	m.orbit.SetUniforms(m.uniforms(m.tint, markTint(set, color), landKind[glyph], 0))
 	m.next()
 }
 
@@ -318,13 +324,21 @@ func (m *stateMark) retint(set Settings) {
 	}
 	if tint := markTint(set, m.color); tint != m.tint {
 		m.tint = tint
-		m.orbit.SetUniforms(orbitUniforms(tint, tint, 0, 0))
+		m.orbit.SetUniforms(m.uniforms(tint, tint, 0, 0))
 	}
 }
 
 func markTint(set Settings, color string) [3]float64 {
 	r, g, b := tokenRGB(set, strings.TrimPrefix(color, "$"))
 	return [3]float64{r, g, b}
+}
+
+const goldenTurn = 0.6180339887
+
+func (m *stateMark) uniforms(from, to [3]float64, kind, prog float64) map[string]float64 {
+	u := orbitUniforms(from, to, kind, prog)
+	u["phase"] = m.phase
+	return u
 }
 
 func orbitUniforms(from, to [3]float64, kind, prog float64) map[string]float64 {

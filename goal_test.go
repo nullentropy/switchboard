@@ -159,13 +159,14 @@ func TestTheBoardRebuildsOnlyWhenAGoalSessionChangesWhatItShows(t *testing.T) {
 	v := &View{hub: h, tiles: map[*Agent]*tile{}, body: caution.Panel()}
 	v.buildBoard()
 	v.addTile(trillian)
+	v.tiles[trillian].setSelected(true)
 	v.layoutBoard()
 
 	rebuilds := 0
-	badge := v.tiles[trillian].badge.Children()[0]
-	seen := func() {
-		if b := v.tiles[trillian].badge.Children()[0]; b != badge {
-			badge = b
+	update := func() {
+		v.shown = nil
+		v.updateTile(trillian, trillian.Snapshot())
+		if v.shown != nil {
 			rebuilds++
 		}
 	}
@@ -173,8 +174,7 @@ func TestTheBoardRebuildsOnlyWhenAGoalSessionChangesWhatItShows(t *testing.T) {
 		trillian.mu.Lock()
 		trillian.Activity = fmt.Sprintf("search agent step %d", i)
 		trillian.mu.Unlock()
-		v.updateTile(trillian, trillian.Snapshot())
-		seen()
+		update()
 	}
 	if rebuilds != 0 {
 		t.Fatalf("the board rebuilt %d times for 50 activity updates", rebuilds)
@@ -183,11 +183,9 @@ func TestTheBoardRebuildsOnlyWhenAGoalSessionChangesWhatItShows(t *testing.T) {
 	trillian.mu.Lock()
 	trillian.State, trillian.Pending = Working, nil
 	trillian.mu.Unlock()
-	v.updateTile(trillian, trillian.Snapshot())
-	seen()
+	update()
 	h.Rename(trillian, "Trillian McMillan")
-	v.updateTile(trillian, trillian.Snapshot())
-	seen()
+	update()
 	if rebuilds != 2 {
 		t.Fatalf("the board rebuilt %d times for a state change and a rename", rebuilds)
 	}

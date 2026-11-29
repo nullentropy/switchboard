@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	changesListW = 300.0
-	changesTopH  = 56.0
-	changesFileH = 34.0
+	changesListW   = 300.0
+	changesTopH    = 56.0
+	changesFileH   = 34.0
+	changesListMax = 500
 )
 
 type changesPane struct {
@@ -202,10 +203,9 @@ func (p *changesPane) render() {
 		files = "file"
 	}
 	p.sum.SetText(fmt.Sprintf("Since the session started · %d %s · %s", len(c.files), files, diffStat(c.added, c.deleted)))
-	const listMax = 500
 	for i, fd := range c.files {
-		if i == listMax {
-			p.list.Add(caution.Label(fmt.Sprintf("%d more files", len(c.files)-listMax)).FontSize(12).Color("$inkFaint"))
+		if i == changesListMax {
+			p.list.Add(caution.Label(fmt.Sprintf("%d more files", len(c.files)-changesListMax)).FontSize(12).Color("$inkFaint"))
 			break
 		}
 		p.list.Add(p.fileRow(fd))
@@ -218,6 +218,16 @@ func (p *changesPane) render() {
 		sel = c.files[0].path
 	}
 	p.pick(sel)
+}
+
+func (p *changesPane) step(d int) {
+	i, n := p.find(p.sel), min(len(p.c.files), changesListMax)
+	next := min(max(i+d, 0), n-1)
+	if i < 0 || next == i {
+		return
+	}
+	p.pick(p.c.files[next].path)
+	p.rows[p.sel].Reveal()
 }
 
 func (p *changesPane) find(path string) int {
@@ -270,8 +280,39 @@ func (p *changesPane) fileRow(fd fileDiff) *caution.Node {
 	return row
 }
 
+func fileFlag(fd fileDiff) string {
+	base := path.Base(fd.path)
+	switch {
+	case generatedNames[base], strings.HasPrefix(fd.path, "vendor/"), strings.Contains(fd.path, "/vendor/"),
+		strings.Contains(fd.path, "node_modules/"), strings.HasSuffix(base, ".pb.go"), strings.HasSuffix(base, "_gen.go"),
+		strings.HasSuffix(base, ".gen.go"), strings.HasSuffix(base, ".min.js"), strings.HasSuffix(base, ".min.css"),
+		strings.HasSuffix(base, ".snap"):
+		return "generated"
+	case fd.tooLarge, fd.added+fd.deleted >= largeChange:
+		return "large change"
+	}
+	return ""
+}
+
+const largeChange = 1000
+
+var generatedNames = map[string]bool{
+	"go.sum": true, "package-lock.json": true, "yarn.lock": true, "pnpm-lock.yaml": true, "Cargo.lock": true,
+	"poetry.lock": true, "Gemfile.lock": true, "composer.lock": true, "uv.lock": true, "bun.lockb": true,
+}
+
+func flagSpans(fd fileDiff) []caution.Span {
+	if f := fileFlag(fd); f != "" {
+		return []caution.Span{{Text: f, Color: "$stNeed"}, {Text: "  "}}
+	}
+	return nil
+}
+
 func (p *changesPane) statWidth(fd fileDiff) float64 {
 	n := noteSpansW(notesIn(p.c.notes, fd.path), 11)
+	if f := fileFlag(fd); f != "" {
+		n += textW(f+"  ", 11, false)
+	}
 	if fd.binary {
 		return textW("binary", 11, true) + n + 4
 	}
@@ -280,10 +321,11 @@ func (p *changesPane) statWidth(fd fileDiff) float64 {
 
 func (p *changesPane) statNode(fd fileDiff) *caution.Node {
 	notes := noteSpans(notesIn(p.c.notes, fd.path))
+	stat := statSpans(fd.added, fd.deleted)
 	if fd.binary {
-		return caution.RichText(append([]caution.Span{{Text: "binary", Mono: true, Color: "$inkFaint"}}, notes...)...).FontSize(11)
+		stat = []caution.Span{{Text: "binary", Mono: true, Color: "$inkFaint"}}
 	}
-	return caution.RichText(append(statSpans(fd.added, fd.deleted), notes...)...).FontSize(11)
+	return caution.RichText(append(append(flagSpans(fd), stat...), notes...)...).FontSize(11)
 }
 
 func (p *changesPane) pick(path string) {

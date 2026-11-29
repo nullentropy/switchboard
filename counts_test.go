@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -86,4 +87,43 @@ func TestAnEditRowShowsItsCountsBeforeItIsExpanded(t *testing.T) {
 	if w, _ := sh.stat.Prop("width").(float64); w <= 0 || sh.open {
 		t.Fatalf("an unexpanded edit row shows no +/-: width %v open %v", sh.stat.Prop("width"), sh.open)
 	}
+}
+
+func primeCounts(t *testing.T, h *Hub, a *Agent) {
+	t.Helper()
+	t.Cleanup(func() { h.forgetChanges(a) })
+	c := h.computeFor(a)
+	changeMu.Lock()
+	changeStore[a] = &changeState{c: c, have: true, base: c.base}
+	changeMu.Unlock()
+	a.mu.Lock()
+	a.State = Working
+	a.mu.Unlock()
+}
+
+func writeRepoFile(t *testing.T, dir, name, body string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestABashCommandThatWritesFilesUpdatesTheCountsBeforeTheTurnEnds(t *testing.T) {
+	h, zaphod, dir := driveSession(t, "Zaphod")
+	primeCounts(t, h, zaphod)
+	claudeSays(zaphod, toolUse("towel", "Bash", map[string]any{"command": "cat > towel.txt <<EOF"}))
+	writeRepoFile(t, dir, "towel.txt", "one\ntwo\nthree\n")
+	claudeSays(zaphod, toolResultFor("towel", ""))
+	waitCounts(t, h, zaphod, 4, 1)
+}
+
+func TestASubagentEditUpdatesTheCountsBeforeItsTaskEnds(t *testing.T) {
+	h, zaphod, dir := driveSession(t, "Zaphod")
+	primeCounts(t, h, zaphod)
+	claudeSays(zaphod, toolUse("babel", "Agent", map[string]any{"description": "fish"}))
+	writeRepoFile(t, dir, "fish.txt", "babel\n")
+	result := toolResultFor("sub", "")
+	result["parent_tool_use_id"] = "babel"
+	claudeSays(zaphod, result)
+	waitCounts(t, h, zaphod, 2, 1)
 }

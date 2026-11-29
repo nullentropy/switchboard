@@ -113,7 +113,7 @@ func (d *diffView) noteW() float64 {
 	if w <= 0 && d.measure != nil {
 		w, _ = d.measure()
 	}
-	return max(120, w-2*d.numW-diffPadL-textW("Dismiss", 12, false)-40)
+	return max(120, w-2*d.numW-diffPadL-textW(noteSource+actGap+"Dismiss", 12, false)-40)
 }
 
 func (d *diffView) expand() {
@@ -362,6 +362,9 @@ func (d *diffView) decorate(r diffRow, n int) {
 		}
 	}
 	r.note.SetText(note)
+	if n >= 0 && d.refs[n].spot >= 0 && d.refs[n].first {
+		marker = append(marker, caution.Span{Text: noteSource, Color: "$inkFaint"})
+	}
 	if acts != "" && len(marker) > 0 {
 		marker = append(marker, caution.Span{Text: actGap})
 	}
@@ -377,6 +380,8 @@ func (d *diffView) decorate(r diffRow, n int) {
 }
 
 const actGap = "    "
+
+const noteSource = "Agent's reasoning"
 
 func (d *diffView) rowActions(n int) []rowAction {
 	if n < 0 || n >= len(d.refs) {

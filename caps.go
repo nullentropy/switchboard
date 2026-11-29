@@ -1,0 +1,288 @@
+package main
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+const (
+	defaultSessionCap = 6
+	policyFile        = ".switchboard.json"
+)
+
+var sessionCapChoices = []int{2, 3, 4, 6, 8, 10, 12}
+
+var goalCapChoices = []float64{5, 10, 20, 50, 100}
+
+func (s Settings) sessionCap() int {
+	switch {
+	case s.NoSessionCap:
+		return 0
+	case s.SessionCap > 0:
+		return s.SessionCap
+	}
+	return defaultSessionCap
+}
+
+type policy struct {
+	AllowedModes []string `json:"allowedModes,omitempty"`
+	MaxSessions  int      `json:"maxSessions,omitempty"`
+	GoalCapUSD   float64  `json:"goalCapUSD,omitempty"`
+}
+
+func readPolicy(root string) (policy, error) {
+	var p policy
+	if root == "" {
+		return p, nil
+	}
+	path := filepath.Join(root, policyFile)
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return p, nil
+	}
+	if err != nil {
+		return p, fmt.Errorf("read %s: %w", path, err)
+	}
+	if err := json.Unmarshal(b, &p); err != nil {
+		return p, fmt.Errorf("%s is not valid JSON (%v); fix it before starting a session there", path, err)
+	}
+	return p, nil
+}
+
+func tighter[T int | float64](a, b T) T {
+	switch {
+	case a <= 0:
+		return b
+	case b <= 0:
+		return a
+	}
+	return min(a, b)
+}
+
+func (h *Hub) checkPolicyMode(dir, mode string) error {
+	root := repoRoot(dir)
+	p, err := readPolicy(root)
+	if err != nil {
+		return err
+	}
+	mode = cmp.Or(mode, "default")
+	if len(p.AllowedModes) > 0 && !slices.Contains(p.AllowedModes, mode) {
+		return fmt.Errorf("%s in %s allows only %s, not %s", policyFile, root, strings.Join(p.AllowedModes, ", "), mode)
+	}
+	return nil
+}
+
+func (h *Hub) policyMode(dir, mode string) string {
+	p, err := readPolicy(repoRoot(dir))
+	mode = cmp.Or(mode, "default")
+	if err != nil || len(p.AllowedModes) == 0 || slices.Contains(p.AllowedModes, mode) {
+		return mode
+	}
+	best := ""
+	for _, m := range p.AllowedModes {
+		r, ok := modeRank[m]
+		if !ok || r > modeRank[mode] {
+			continue
+		}
+		if best == "" || r > modeRank[best] {
+			best = m
+		}
+	}
+	if best == "" {
+		best = slices.MinFunc(p.AllowedModes, func(a, b string) int { return modeRank[a] - modeRank[b] })
+	}
+	return best
+}
+
+func (h *Hub) repoCap(root string) int {
+	p, _ := readPolicy(root)
+	return p.MaxSessions
+}
+
+func (a *Agent) holdsSlot() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.claimed || a.State == Starting || a.State == Working || a.State == NeedsYou
+}
+
+func (h *Hub) slotFor(root string) string {
+	all, here := 0, 0
+	for _, a := range h.Agents() {
+		if !a.holdsSlot() {
+			continue
+		}
+		all++
+		a.mu.Lock()
+		if root != "" && a.Meta.Repo == root {
+			here++
+		}
+		a.mu.Unlock()
+	}
+	if c := h.Settings().sessionCap(); c > 0 && all >= c {
+		return fmt.Sprintf("%d of %d sessions are running, the cap in Settings", all, c)
+	}
+	if c := h.repoCap(root); c > 0 && here >= c {
+		return fmt.Sprintf("%d of %d sessions in %s are running, the cap in its %s", here, c, filepath.Base(root), policyFile)
+	}
+	return ""
+}
+
+func (h *Hub) holdForSlot(a *Agent) {
+	a.mu.Lock()
+	a.Meta.Held = true
+	a.enqueueWith(a.Meta.Brief, "dispatcher", nil)
+	a.mu.Unlock()
+	h.holding.Store(true)
+	h.save()
+	a.changed()
+}
+
+func (h *Hub) releaseHeld() {
+	h.slotMu.Lock()
+	defer h.slotMu.Unlock()
+	left := false
+	for _, a := range h.Agents() {
+		a.mu.Lock()
+		held, repo := a.Meta.Held, a.Meta.Repo
+		a.mu.Unlock()
+		if !held {
+			continue
+		}
+		if h.slotFor(repo) != "" {
+			left = true
+			continue
+		}
+		a.mu.Lock()
+		a.Meta.Held, a.claimed = false, true
+		a.mu.Unlock()
+		go a.SendFrom("", "dispatcher")
+	}
+	h.holding.Store(left)
+	go h.save()
+}
+
+func (h *Hub) goalAgents(goal string) []*Agent {
+	if goal == "" {
+		return nil
+	}
+	var out []*Agent
+	for _, a := range h.Agents() {
+		a.mu.Lock()
+		in := a.Meta.Goal == goal
+		a.mu.Unlock()
+		if in {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func (h *Hub) goalSpend(goal string) (spend, []string) {
+	var s spend
+	var unknown []string
+	for _, a := range h.goalAgents(goal) {
+		a.mu.Lock()
+		snap := Snapshot{Cost: a.Cost, CostUnknown: a.costUnknown}
+		title := a.Meta.Title
+		a.mu.Unlock()
+		s.add(snap)
+		if snap.CostUnknown {
+			unknown = append(unknown, title)
+		}
+	}
+	return s, unknown
+}
+
+func (h *Hub) goalCap(goal string, repos ...string) float64 {
+	limit := h.Settings().GoalCapUSD
+	for _, a := range h.goalAgents(goal) {
+		a.mu.Lock()
+		repos = append(repos, a.Meta.Repo)
+		a.mu.Unlock()
+	}
+	slices.Sort(repos)
+	for _, r := range slices.Compact(repos) {
+		p, _ := readPolicy(r)
+		limit = tighter(limit, p.GoalCapUSD)
+	}
+	return limit
+}
+
+func uncounted(titles []string) string {
+	switch len(titles) {
+	case 0:
+		return ""
+	case 1:
+		return "1 session (" + titles[0] + ") reports no cost and is not counted"
+	}
+	return fmt.Sprintf("%d sessions (%s) report no cost and are not counted", len(titles), nameSome(titles, 3))
+}
+
+func (h *Hub) goalCapped(goal string, repos ...string) (bool, string) {
+	if goal == "" {
+		return false, ""
+	}
+	limit := h.goalCap(goal, repos...)
+	if limit <= 0 {
+		return false, ""
+	}
+	s, unknown := h.goalSpend(goal)
+	if s.known < limit {
+		return false, ""
+	}
+	why := fmt.Sprintf("%s has spent $%.2f of its $%.2f cap", goal, s.known, limit)
+	if u := uncounted(unknown); u != "" {
+		why += "; " + u
+	}
+	return true, why
+}
+
+func (h *Hub) goalCapNote(goal string) string {
+	limit := h.goalCap(goal)
+	s, unknown := h.goalSpend(goal)
+	var parts []string
+	if limit > 0 {
+		parts = append(parts, fmt.Sprintf("$%.2f spent, cap $%.2f", s.known, limit))
+	}
+	if u := uncounted(unknown); u != "" {
+		parts = append(parts, u)
+	}
+	return strings.Join(parts, "; ")
+}
+
+func costLabel(s spend) string {
+	if s.unknown() {
+		return "Cost unknown"
+	}
+	return s.String()
+}
+
+func costTip(s spend) string {
+	if s.unknowns {
+		return "Codex and Gemini sessions, and sessions from before Switchboard tracked cost, report no cost, so it is not counted here or against a goal cap"
+	}
+	return ""
+}
+
+func (f *focusView) pickMode(mode string) {
+	a := f.a
+	go func() {
+		err := a.SetMode(mode)
+		cur := a.Snapshot().Meta.Mode
+		f.v.s.Update(func() {
+			if err != nil {
+				f.say(err.Error())
+			} else {
+				f.say("")
+			}
+			syncSelected(f.modeSel, indexOf(modes, cur))
+		})
+	}()
+}

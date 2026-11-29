@@ -37,8 +37,8 @@ html, body { background: transparent; }
   +1 -1
 ● Running go test ./internal/auth/...
 <span class="ok">ok</span>  web-app/internal/auth  0.31s
-● Reading docs/sso.md</pre></div>
-  <div class="term"><b>codex · web-app</b><pre>▸ npm install passport-saml
+● Reading web/src/LoginForm.tsx</pre></div>
+  <div class="term"><b>codex · web-app</b><pre>▸ go get github.com/crewjam/saml
 
 <span class="wait">Allow this command?
   1. Yes
@@ -49,7 +49,7 @@ html, body { background: transparent; }
 ✦ 9 matches in 4 files
 ✦ Writing internal/invoice/pdf.go
 ✦ Thinking...</pre></div>
-  <div class="term"><b>claude · billing-service</b><pre>● Running golangci-lint run
+  <div class="term"><b>claude · billing-service</b><pre>● Running go test ./internal/billing/...
 <span class="bad">--- FAIL: TestWebhookSignature
     webhook_test.go:41: signature mismatch</span>
 ● Editing internal/billing/webhook.go

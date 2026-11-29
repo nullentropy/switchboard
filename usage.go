@@ -187,16 +187,10 @@ const (
 	limitGroupGap = 10
 )
 
-func limitMeterW(label string) float64 { return textW(label, 12, false) + limitLabelGap + limitBarW }
-
 func limitBar(window string, used float64, resets, now time.Time) (float64, string) {
 	tip := fmt.Sprintf("%s window %.0f%% used", window, used)
-	if !resets.IsZero() {
-		if resets.Sub(now) < 24*time.Hour {
-			tip += ", resets " + resets.Format("15:04")
-		} else {
-			tip += ", resets " + resets.Format("Mon 15:04")
-		}
+	if r := resetText(resets, now); r != "" {
+		tip += ", " + r
 	}
 	return min(1, max(0, used/100)), tip
 }
@@ -208,7 +202,132 @@ func limitMeter(label, window string, used float64, resets time.Time) *caution.N
 		bar.Add(caution.Panel().W(max(w, 2.5)).H(5).Radius(2.5).Bg(limitColor(used)).Anchor(caution.A{Left: px(0), CenterY: px(0)}))
 	}
 	return caution.HStack().Gap(limitLabelGap).Align("center").Tip(tip).Kids(
-		caution.Label(label).FontSize(12).Color("$inkFaint"), bar)
+		caution.Label(label).FontSize(12).Color("$inkFaint"), bar,
+		caution.Label(limitPct(used)).FontSize(11).Mono().Color(limitColor(used)))
+}
+
+func resetText(resets, now time.Time) string {
+	switch {
+	case resets.IsZero():
+		return ""
+	case resets.Sub(now) < 24*time.Hour:
+		return "resets " + resets.Format("15:04")
+	}
+	return "resets " + resets.Format("Mon 15:04")
+}
+
+func limitPct(used float64) string { return fmt.Sprintf("%.0f%%", used) }
+
+func limitMeterW(label string, used float64) float64 {
+	return textW(label, 12, false) + 2*limitLabelGap + limitBarW + textW(limitPct(used), 11, true)
+}
+
+func worstLimit(all map[string]Limits) (string, float64) {
+	label, worst := "", -1.0
+	for _, p := range providers {
+		l, ok := all[p]
+		if !ok {
+			continue
+		}
+		if l.HasFive && l.Five > worst {
+			label, worst = providerName(p)+" 5h", l.Five
+		}
+		if l.HasWeek && l.Week > worst {
+			label, worst = providerName(p)+" 7d", l.Week
+		}
+	}
+	return label, worst
+}
+
+func (v *View) chipLabel() (string, float64) {
+	if label, used := worstLimit(v.hub.Limits()); label != "" {
+		return label, used
+	}
+	if v.project != "" {
+		return v.project, -1
+	}
+	return "All projects", -1
+}
+
+func (v *View) measureChip() {
+	label, used := v.chipLabel()
+	v.chipW = textW(label, 12, false) + 2*controlPadX
+	if used >= 0 {
+		v.chipW += limitBarW + textW(limitPct(used), 11, true) + 2*limitLabelGap
+	}
+}
+
+func (v *View) drawChip() *caution.Node {
+	label, used := v.chipLabel()
+	row := caution.HStack().Gap(limitLabelGap).Align("center").Anchor(caution.A{Left: px(controlPadX), CenterY: px(0)}).Kids(
+		caution.Label(label).FontSize(12).Color("$inkDim"))
+	tip := "Projects"
+	if used >= 0 {
+		fill, _ := limitBar("", used, time.Time{}, time.Now())
+		bar := caution.Panel().W(limitBarW).H(5).Radius(2.5).Bg("$edgeSoft")
+		if w := limitBarW * fill; w > 0 {
+			bar.Add(caution.Panel().W(max(w, 2.5)).H(5).Radius(2.5).Bg(limitColor(used)).Anchor(caution.A{Left: px(0), CenterY: px(0)}))
+		}
+		row.Add(bar)
+		row.Add(caution.Label(limitPct(used)).FontSize(11).Mono().Color(limitColor(used)))
+		tip = "Usage limits"
+		if v.projSel != nil {
+			tip += " and projects"
+		}
+	}
+	return caution.Panel().W(v.chipW).H(28).Radius(6).Bg("$panelAlt").Border("$edgeSoft", 1).Kids(
+		row,
+		caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(tip).OnPick(func(_, _ float64, _ *caution.Node) { v.openUsage() }),
+	)
+}
+
+func (v *View) openUsage() {
+	box := caution.VStack().Gap(12).Align("stretch").Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)})
+	h := 110.0
+	all := v.hub.Limits()
+	now := time.Now()
+	for _, p := range providers {
+		l, ok := all[p]
+		if !ok || (!l.HasFive && !l.HasWeek) {
+			continue
+		}
+		box.Add(caution.Label(providerName(p)).FontSize(12).Weight(600).Color("$ink"))
+		h += 30
+		for _, m := range []struct {
+			has    bool
+			window string
+			used   float64
+			resets time.Time
+		}{{l.HasFive, "5-hour", l.Five, l.FiveResets}, {l.HasWeek, "Weekly", l.Week, l.WeekResets}} {
+			if !m.has {
+				continue
+			}
+			box.Add(caution.HStack().Gap(10).Align("center").Kids(
+				limitMeter(m.window, m.window, m.used, m.resets), caution.Label(resetText(m.resets, now)).FontSize(12).Color("$inkFaint")))
+			h += 30
+		}
+	}
+	if names := v.projNames; len(names) >= 2 {
+		opts := append([]string{"All projects"}, names...)
+		sel := caution.Select(opts, v.projIndex()).OnSelect(func(i int) {
+			name := ""
+			if i > 0 {
+				name = names[i-1]
+			}
+			v.project = name
+			v.layoutBoard()
+			if v.projSel != nil {
+				v.projSel.SetSelected(v.projIndex())
+			}
+			v.closeDialog()
+			v.fitHeader()
+		})
+		box.Add(caution.Label("Project").FontSize(12).Weight(600).Color("$ink"))
+		box.Add(sel.W(240))
+		h += 72
+	}
+	v.showDialog(caution.Dialog("Usage and projects").CardSize(380, h).Kids(box,
+		caution.Button("Done").Primary().Anchor(caution.A{Right: px(20), Bottom: px(16)}).OnClick(v.closeDialog)))
 }
 
 func (v *View) drawLimits() {
@@ -224,11 +343,11 @@ func (v *View) drawLimits() {
 		w := textW(providerName(p), 12, false)
 		if l.HasFive {
 			group.Add(limitMeter("5h", "5-hour", l.Five, l.FiveResets))
-			w += limitGroupGap + limitMeterW("5h")
+			w += limitGroupGap + limitMeterW("5h", l.Five)
 		}
 		if l.HasWeek {
 			group.Add(limitMeter("7d", "Weekly", l.Week, l.WeekResets))
-			w += limitGroupGap + limitMeterW("7d")
+			w += limitGroupGap + limitMeterW("7d", l.Week)
 		}
 		v.limitGroups = append(v.limitGroups, group)
 		v.limitWs = append(v.limitWs, w)

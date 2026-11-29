@@ -42,6 +42,12 @@
 		$shortcut.WorkingDirectory = $dest
 		$shortcut.Save()
 		Write-Host "Installed Switchboard to $target"
+		if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
+			Write-Warning 'Switchboard needs Claude Code. Install it with: npm i -g @anthropic-ai/claude-code'
+		}
+		if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+			Write-Warning 'Switchboard needs git for worktrees and checkpoints. Install it with: winget install --id Git.Git -e'
+		}
 	} finally {
 		Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $work
 	}

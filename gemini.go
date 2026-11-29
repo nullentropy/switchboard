@@ -38,6 +38,9 @@ func geminiServers(url string, http bool) []any {
 }
 
 func (d *geminiDriver) launch(a *Agent) (*proc, error) {
+	if err := checkBin(a.hub, "gemini"); err != nil {
+		return nil, err
+	}
 	a.mu.Lock()
 	m := a.Meta
 	a.mu.Unlock()

@@ -108,7 +108,20 @@ install_linux() {
 	echo "Installed Switchboard to $exe"
 }
 
+check_tools() {
+	if ! command -v claude >/dev/null 2>&1; then
+		echo "Switchboard needs Claude Code. Install it with: npm i -g @anthropic-ai/claude-code" >&2
+	fi
+	if ! command -v git >/dev/null 2>&1; then
+		case $os in
+		macos) echo "Switchboard needs git for worktrees and checkpoints. Install it with: xcode-select --install" >&2 ;;
+		linux) echo "Switchboard needs git for worktrees and checkpoints. Install it with your package manager, such as: sudo apt install git" >&2 ;;
+		esac
+	fi
+}
+
 case $os in
 macos) install_macos ;;
 linux) install_linux ;;
 esac
+check_tools

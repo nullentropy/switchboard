@@ -75,7 +75,7 @@ func TestUIDataElapsedCountsOnlyWhileATurnIsLive(t *testing.T) {
 		row := r.(map[string]any)
 		got[row["title"].(string)] = row["elapsed"]
 	}
-	want := map[string]any{"Starting": 180.0, "Working": 180.0, "Needs you": 180.0, "Ready": 0.0, "Background": 0.0, "Failed": 0.0, "Marvin": 0.0}
+	want := map[string]any{"Starting": 180.0, "Working": 180.0, "Needs you": 180.0, "Done": 0.0, "Background work": 0.0, "Failed": 0.0, "Marvin": 0.0}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("elapsed by session: %v", got)
 	}

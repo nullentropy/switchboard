@@ -92,8 +92,9 @@ func TestStartSessionTakesOnlyTheEffortsEachAgentSupports(t *testing.T) {
 	codexModelsMu.Unlock()
 	defer func() { codexModelsMu.Lock(); codexModels = saved; codexModelsMu.Unlock() }()
 
+	h.settings.LastCwd = t.TempDir()
 	start := func(args map[string]any) error {
-		args["folder"], args["prompt"] = t.TempDir(), "Don't panic"
+		args["folder"], args["prompt"] = h.settings.LastCwd, "Don't panic"
 		_, err := m.call("start_session", args)
 		return err
 	}

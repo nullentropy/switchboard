@@ -8,6 +8,11 @@ if [ $# -gt 1 ]; then
 	exit 2
 fi
 
+if grep -q '^const releaseKeyBase64 = ""' update/key.go; then
+	echo "update/key.go has no release public key; releases are refused until it is set" >&2
+	exit 1
+fi
+
 if [ -n "$(git status --porcelain)" ]; then
 	echo "working tree is not clean; commit or stash first" >&2
 	exit 1

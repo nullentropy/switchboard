@@ -308,13 +308,13 @@ func TestSessionChangesSaysWhichOfItsFilesAreCommittedOnASharedCheckout(t *testi
 	os.WriteFile(filepath.Join(dir, "babel.txt"), []byte("Fish removed by Zaphod"), 0o644)
 
 	w := sessionChanges(t, m, "Deep Thought")
-	want := []workFile{{"babel.txt", "changed_since"}, {"guide.txt", "committed"}, {"towel.txt", "uncommitted"}}
+	want := []workFile{{"babel.txt", "changed_since"}, {"guide.txt", "committed"}, {"magrathea/a.txt", "uncommitted"}, {"towel.txt", "uncommitted"}}
 	if !slices.Equal(w.Files, want) || w.Merged {
 		t.Fatalf("session_changes = %+v, want files %+v and not merged", w, want)
 	}
 
 	os.WriteFile(filepath.Join(dir, "guide.txt"), []byte("Mostly harmless, revised by Ford"), 0o644)
-	commitAll(t, dir, "guide.txt", "towel.txt")
+	commitAll(t, dir, "guide.txt", "towel.txt", "magrathea/a.txt")
 	os.WriteFile(filepath.Join(dir, "babel.txt"), []byte("Put the fish in your ear"), 0o644)
 	commitAll(t, dir, "babel.txt")
 	if w = sessionChanges(t, m, "Deep Thought"); !w.Merged {
@@ -364,5 +364,32 @@ func TestTheDispatcherLeavesFinishedGoalsOpenUntilTheUserClosesThem(t *testing.T
 		if d["name"] == "set_goal_done" && !strings.Contains(d["description"].(string), "Only when the user asks") {
 			t.Fatalf("set_goal_done does not say it is only for when the user asks: %s", d["description"])
 		}
+	}
+}
+
+func TestDenyPendingAttributesTheReasonToTheDispatcher(t *testing.T) {
+	a, d := namedStub(t, "Marvin")
+	a.Send("Clean the ship")
+	claudeSays(a, toolUse("toolu_rm", "Bash", map[string]any{"command": "rm -rf /tmp/vogon-poetry"}),
+		canUseTool("req_rm", "Bash", map[string]any{"command": "rm -rf /tmp/vogon-poetry"}))
+	if _, err := (&mcpServer{hub: a.hub}).call("send_message", map[string]any{"session": "Marvin", "text": "Leave the poetry", "deny_pending": true}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, a, "prompt denied", func(s Snapshot) bool { return len(s.Pending) == 0 })
+	got := d.answered()
+	if len(got) != 1 || strings.Contains(got[0], "the user said") || !strings.Contains(got[0], "dispatcher said:\nLeave the poetry") {
+		t.Fatalf("answers %q, want the denial attributed to the dispatcher", got)
+	}
+}
+
+func TestATypedMessageDeniesAPromptInTheUsersName(t *testing.T) {
+	a, d := namedStub(t, "Marvin")
+	a.Send("Clean the ship")
+	claudeSays(a, toolUse("toolu_rm", "Bash", map[string]any{"command": "rm -rf /tmp/vogon-poetry"}),
+		canUseTool("req_rm", "Bash", map[string]any{"command": "rm -rf /tmp/vogon-poetry"}))
+	a.Send("Not the poetry, Marvin")
+	waitFor(t, a, "prompt denied", func(s Snapshot) bool { return len(s.Pending) == 0 })
+	if got := d.answered(); len(got) != 1 || !strings.Contains(got[0], "the user said:\nNot the poetry, Marvin") {
+		t.Fatalf("answers %q, want the denial attributed to the user", got)
 	}
 }

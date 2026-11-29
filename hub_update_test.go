@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -44,6 +45,14 @@ func (f *fakeRelease) serve(t *testing.T) *httptest.Server {
 	return srv
 }
 
+var releaseTestKey = ed25519.NewKeyFromSeed(bytes.Repeat([]byte{42}, ed25519.SeedSize))
+
+func signRelease(files map[string][]byte) {
+	delete(files, "SHA256SUMS.sig")
+	files["SHA256SUMS"] = sums(files)
+	files["SHA256SUMS.sig"] = ed25519.Sign(releaseTestKey, files["SHA256SUMS"])
+}
+
 func sums(files map[string][]byte) []byte {
 	var b bytes.Buffer
 	for name, data := range files {
@@ -69,12 +78,12 @@ func linuxTarball(t *testing.T, bin string) []byte {
 }
 func testUpdater(t *testing.T, srv *httptest.Server, version, goos string) update.Updater {
 	return update.Updater{Version: version, GOOS: goos, GOARCH: "amd64", Dir: filepath.Join(t.TempDir(), "update"),
-		API: srv.URL, DL: srv.URL, Client: srv.Client()}
+		API: srv.URL, DL: srv.URL, Client: srv.Client(), Key: releaseTestKey.Public().(ed25519.PublicKey)}
 }
 
 func linuxRelease(t *testing.T, tag, bin string) *fakeRelease {
 	files := map[string][]byte{"Switchboard-linux-amd64.tar.gz": linuxTarball(t, bin)}
-	files["SHA256SUMS"] = sums(files)
+	signRelease(files)
 	return &fakeRelease{tag: tag, files: files}
 }
 

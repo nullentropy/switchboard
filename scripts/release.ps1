@@ -3,6 +3,9 @@ $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 $root = (Get-Location).Path
 
+if (Select-String -Path update/key.go -Pattern '^const releaseKeyBase64 = ""' -Quiet) {
+	throw 'update/key.go has no release public key; releases are refused until it is set'
+}
 if (git status --porcelain) {
 	throw 'working tree is not clean; commit or stash first'
 }

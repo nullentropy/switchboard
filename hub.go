@@ -21,24 +21,27 @@ import (
 )
 
 type Settings struct {
-	Theme       string                       `json:"theme"`
-	Sounds      bool                         `json:"sounds"`
-	Mode        string                       `json:"mode"`
-	Model       string                       `json:"model"`
-	Effort      string                       `json:"effort,omitempty"`
-	Provider    string                       `json:"provider,omitempty"`
-	WindowW     int                          `json:"windowW,omitempty"`
-	WindowH     int                          `json:"windowH,omitempty"`
-	Maximized   bool                         `json:"maximized,omitempty"`
-	SidebarW    int                          `json:"sidebarW,omitempty"`
-	LastCwd     string                       `json:"lastCwd"`
-	Themes      map[string]map[string]string `json:"themes,omitempty"`
-	UpdatesOff  bool                         `json:"updatesOff,omitempty"`
-	Sprites     map[string]SpriteDef         `json:"sprites,omitempty"`
-	SpritesOff  []string                     `json:"spritesOff,omitempty"`
-	Interfaces  map[string]json.RawMessage   `json:"interfaces,omitempty"`
-	Interface   string                       `json:"interface,omitempty"`
-	SettingsTab string                       `json:"settingsTab,omitempty"`
+	Theme        string                       `json:"theme"`
+	Sounds       bool                         `json:"sounds"`
+	Mode         string                       `json:"mode"`
+	Model        string                       `json:"model"`
+	Effort       string                       `json:"effort,omitempty"`
+	Provider     string                       `json:"provider,omitempty"`
+	WindowW      int                          `json:"windowW,omitempty"`
+	WindowH      int                          `json:"windowH,omitempty"`
+	Maximized    bool                         `json:"maximized,omitempty"`
+	SidebarW     int                          `json:"sidebarW,omitempty"`
+	LastCwd      string                       `json:"lastCwd"`
+	Themes       map[string]map[string]string `json:"themes,omitempty"`
+	UpdatesOff   bool                         `json:"updatesOff,omitempty"`
+	Sprites      map[string]SpriteDef         `json:"sprites,omitempty"`
+	SpritesOff   []string                     `json:"spritesOff,omitempty"`
+	Interfaces   map[string]json.RawMessage   `json:"interfaces,omitempty"`
+	Interface    string                       `json:"interface,omitempty"`
+	SettingsTab  string                       `json:"settingsTab,omitempty"`
+	SessionCap   int                          `json:"sessionCap,omitempty"`
+	NoSessionCap bool                         `json:"noSessionCap,omitempty"`
+	GoalCapUSD   float64                      `json:"goalCapUSD,omitempty"`
 }
 
 type saved struct {
@@ -84,11 +87,17 @@ type Hub struct {
 	barDraft     Draft
 	draftSave    *time.Timer
 	demo         bool
+	slotMu       sync.Mutex
+	holding      atomic.Bool
 }
 
 func newHub(bins map[string]string, path string) *Hub {
 	h := &Hub{bins: bins, path: path, views: map[*View]struct{}{}, doneGoals: map[string]time.Time{}, procs: map[*os.Process]struct{}{},
 		settings: Settings{Theme: "Gruvbox", Sounds: true, Mode: "default"}}
+	if path != "" {
+		_ = os.Chmod(filepath.Dir(path), 0o700)
+		_ = os.Chmod(path, 0o600)
+	}
 	b, err := os.ReadFile(path)
 	if path != "" && err == nil {
 		var s saved
@@ -117,6 +126,10 @@ func newHub(bins map[string]string, path string) *Hub {
 					a.drv.history(a)
 				}
 				a.State = restoredState(m.Last)
+				if m.Held {
+					a.enqueueWith(m.Brief, "dispatcher", nil)
+					h.holding.Store(true)
+				}
 				if a.State == Interrupted {
 					h.interrupted = append(h.interrupted, a)
 				}
@@ -199,6 +212,9 @@ func (h *Hub) RepoBusy(dir string) bool {
 func (h *Hub) New(m Meta, worktree bool) (*Agent, error) {
 	if m.Title == "" {
 		m.Title = filepath.Base(m.Cwd)
+	}
+	if err := h.checkPolicyMode(m.Cwd, m.Mode); err != nil {
+		return nil, err
 	}
 	m.ID, m.Created = newID(), time.Now()
 	if m.Provider == "claude" {
@@ -540,9 +556,10 @@ func (h *Hub) save() {
 		s.Dispatcher = &m
 	}
 	b, _ := json.MarshalIndent(s, "", "  ")
-	_ = os.MkdirAll(filepath.Dir(h.path), 0o755)
+	_ = os.MkdirAll(filepath.Dir(h.path), 0o700)
 	tmp := h.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	_ = os.Remove(tmp)
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		log.Printf("save: %v", err)
 		return
 	}
@@ -573,7 +590,12 @@ func (h *Hub) each(fn func(*View)) {
 	}
 }
 
-func (h *Hub) notify(a *Agent) { h.each(func(v *View) { v.agentChanged(a) }) }
+func (h *Hub) notify(a *Agent) {
+	h.each(func(v *View) { v.agentChanged(a) })
+	if h.holding.Load() {
+		go h.releaseHeld()
+	}
+}
 func (h *Hub) alert(a *Agent) {
 	h.each(func(v *View) { v.cue(a, cueNeedsYou) })
 	h.report(a, "needs the user")

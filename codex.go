@@ -68,6 +68,9 @@ func codexStartParams(m Meta, mcpURL string) map[string]any {
 }
 
 func (d *codexDriver) launch(a *Agent) (*proc, error) {
+	if err := checkBin(a.hub, "codex"); err != nil {
+		return nil, err
+	}
 	a.mu.Lock()
 	m := a.Meta
 	a.mu.Unlock()

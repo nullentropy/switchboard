@@ -110,7 +110,7 @@ browser. Choose More info, then Run anyway.
 ```
 go run .                 # open the window
 go run . -demo           # pretend sessions, nothing saved
-go run . -addr :8790     # serve the UI to a browser instead of a window
+go run . -addr :8790     # serve the UI on 127.0.0.1:8790; open the link it prints, which has the token
 ```
 
 Other flags: `-claude`, `-codex` and `-gemini` point at other binaries.

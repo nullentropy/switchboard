@@ -25,15 +25,265 @@ var demoPlans = []demoPlan{
 	{"flaky-ci", "infra", "retry-flaky-tests", "", ""},
 }
 
-var demoLines = map[string][]string{
-	"Think": {"Thinking"},
-	"Read":  {"Read internal/auth/redirect.go", "Grep \"SafeRedirect\"", "Glob **/*_test.go", "Read docs/sso.md"},
-	"Code":  {"Edit internal/auth/redirect.go", "Write internal/billing/webhook.go", "Edit web/src/LoginForm.tsx"},
-	"Test":  {"Bash go test ./internal/...", "Bash npm test -- login", "Bash golangci-lint run"},
-	"Run":   {"Bash git status", "Bash make build", "Bash docker compose up -d db"},
+var demoExtra = []demoPlan{
+	{"migrate-user-preferences-to-jsonb-and-backfill-old-rows", "web-app", "preferences-jsonb", "", ""},
+	{"rate-limit", "web-app", "login-rate-limit", "", ""},
+	{"dark-mode", "web-app", "dark-mode", "", ""},
+	{"search-index", "docs-site", "search-index", "", ""},
+	{"audit-log", "web-app", "audit-log", "", ""},
+	{"csv-export", "billing-service", "invoice-csv", "", ""},
+	{"webhooks", "billing-service", "webhook-retries", "", ""},
+	{"api-docs", "docs-site", "api-reference", "", ""},
+	{"onboarding", "web-app", "onboarding-checklist", "", ""},
+	{"cache-warmup", "infra", "cache-warmup", "", ""},
+	{"feature-flags", "web-app", "feature-flags", "", ""},
+	{"i18n", "web-app", "i18n-strings", "", ""},
+	{"retry-queue", "billing-service", "retry-queue", "", ""},
 }
 
-var demoExtra = []string{"migrate-user-preferences-to-jsonb-and-backfill-old-rows", "rate-limit", "dark-mode", "search-index", "audit-log", "csv-export", "webhooks", "api-docs", "onboarding", "cache-warmup", "feature-flags", "i18n", "retry-queue"}
+// demoJob is one pretend session's task: what it was asked, what it reads and edits, and what its commands print.
+type demoJob struct {
+	prompt, plan, done string
+	grep, hits         string
+	read, readOut      string
+	file               string
+	at                 int
+	old, new           string
+	test, ok, fail     string
+	helper             string
+}
+
+func (j demoJob) editTool() string {
+	if j.old == "" && j.new != "" {
+		return "Write"
+	}
+	return "Edit"
+}
+
+func (j demoJob) lines(station string) []string {
+	switch station {
+	case "Think":
+		return []string{"Thinking"}
+	case "Read":
+		return []string{"Grep \"" + j.grep + "\"", "Read " + j.read, "Read " + j.file}
+	case "Code":
+		return []string{j.editTool() + " " + j.file}
+	case "Test":
+		return []string{"Bash " + j.test}
+	}
+	return []string{"Bash git status", "Bash git diff --stat"}
+}
+
+func (j demoJob) diff(path string) []fileDiff {
+	switch {
+	case j.new == "":
+		return nil
+	case j.old == "":
+		return claudeEditDiff("Write", map[string]any{"file_path": path, "content": j.new})
+	}
+	return claudeEditDiff("Edit", map[string]any{"file_path": path, "old_string": j.old, "new_string": j.new})
+}
+
+func (j demoJob) edits(provider, cwd string) []Entry {
+	path := filepath.Join(cwd, j.file)
+	e := Entry{Kind: EntryTool, Tool: j.editTool(), Text: j.file, Rev: 1, Detail: "ok"}
+	switch {
+	case j.new == "":
+	case provider == "codex":
+		kind, diff := "update", demoHunk(j.at, j.old, j.new)
+		if j.old == "" {
+			kind, diff = "add", j.new
+		}
+		e.Tool = "Edit"
+		e.Diff = codexChangeDiffs([]any{map[string]any{"path": path, "kind": map[string]any{"type": kind}, "diff": diff}})
+	case provider == "gemini":
+		e.Diff = geminiDiffs(map[string]any{"content": []any{map[string]any{"type": "diff", "path": path, "oldText": j.old, "newText": j.new}}})
+	default:
+		e.Text = shortPath(path)
+		e.Diff = j.diff(path)
+	}
+	return []Entry{e}
+}
+
+func demoHunk(at int, old, new string) string {
+	o, n := strings.Split(old, "\n"), strings.Split(new, "\n")
+	p := 0
+	for p < len(o) && p < len(n) && o[p] == n[p] {
+		p++
+	}
+	s := 0
+	for s < len(o)-p && s < len(n)-p && o[len(o)-1-s] == n[len(n)-1-s] {
+		s++
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "@@ -%d,%d +%d,%d @@\n", at, len(o), at, len(n))
+	for _, l := range o[:p] {
+		b.WriteString(" " + l + "\n")
+	}
+	for _, l := range o[p : len(o)-s] {
+		b.WriteString("-" + l + "\n")
+	}
+	for _, l := range n[p : len(n)-s] {
+		b.WriteString("+" + l + "\n")
+	}
+	for _, l := range o[len(o)-s:] {
+		b.WriteString(" " + l + "\n")
+	}
+	return b.String()
+}
+
+func demoSmall(prompt, grep, file, test string) demoJob {
+	return demoJob{prompt: prompt, grep: grep, hits: file, read: file, file: file, test: test,
+		fail: "FAIL\nexit status 1", done: "Done. The change is in and `" + test + "` passes.", helper: "Find the code to change"}
+}
+
+const demoCIPath = ".github/workflows/ci.yml"
+
+var demoCILint = demoJob{read: demoCIPath, file: demoCIPath, test: "actionlint " + demoCIPath,
+	fail: demoCIPath + ":36:9: unexpected key \"with\" for \"run\" step [syntax-check]"}
+
+func demoCI(grep, hits string, at int, old, new, helper string) demoJob {
+	j := demoCILint
+	j.grep, j.hits, j.at, j.old, j.new, j.helper = grep, hits, at, old, new, helper
+	return j
+}
+
+var demoJobs = map[string]demoJob{
+	"fix-login-redirect": {
+		prompt:  "After login, next=//evil.example sends people off the site. Fix the redirect so only paths on our own host are allowed, with a test.",
+		grep:    "SafeRedirect",
+		hits:    "internal/auth/redirect.go:5:func SafeRedirect(next string) string {\ninternal/auth/login.go:58:	http.Redirect(w, r, SafeRedirect(next), http.StatusFound)",
+		read:    demoRedirectPath,
+		readOut: "1	package auth\n2	\n3	import \"net/url\"",
+		plan:    "`SafeRedirect` only rejects absolute URLs, and `//evil.example` parses with no scheme, so it passes as a path. I'll reject any URL with a host as well, add a test for both cases, and make the login form send a path instead of the full URL.",
+		file:    demoRedirectPath, at: 5,
+		old:    "\tu, err := url.Parse(next)\n\tif err != nil || u.IsAbs() {",
+		new:    "\tu, err := url.Parse(next)\n\tif err != nil || u.Scheme != \"\" || u.Host != \"\" {",
+		test:   "go test ./internal/auth/...",
+		ok:     "ok  	example.com/web-app/internal/auth	0.31s",
+		fail:   "--- FAIL: TestSafeRedirect (0.00s)\n    redirect_test.go:8: SafeRedirect(\"//evil.example\") = \"//evil.example\", want \"/\"\nFAIL",
+		done:   "Fixed. Only same-host paths are allowed now, and `TestSafeRedirect` covers `//evil.example` and `https://evil.example`. The login form sends a path, docs/login.md states the rule, and I removed allowlist.go, which nothing called.",
+		helper: "Find the callers of SafeRedirect",
+	},
+	"sso-callback": {
+		prompt: "Add the SAML callback for SSO at /auth/saml/callback. It should only run for orgs that have SAML set up.",
+		grep:   "/auth/",
+		hits:   "internal/server/routes.go:14:	mux.HandleFunc(\"/auth/login\", auth.Login)\ninternal/server/routes.go:15:	mux.HandleFunc(\"/auth/logout\", auth.Logout)",
+		read:   "internal/server/routes.go",
+		plan:   "Routes are registered in internal/server/routes.go. I'll put the callback path and the SAML check in internal/auth/sso.go and register the route. Parsing the SAML response needs a library, so I'll add github.com/crewjam/saml.",
+		file:   demoSSOPath, new: demoSSO,
+		test:   "go test ./internal/auth/... -run SAML",
+		ok:     "ok  	example.com/web-app/internal/auth	0.22s",
+		fail:   "--- FAIL: TestSAMLCallback (0.01s)\n    sso_test.go:31: status = 404, want 302\nFAIL",
+		done:   "The callback is at /auth/saml/callback and only runs for orgs with SAML set up. `TestSAMLCallback` covers both cases.",
+		helper: "Find the auth routes",
+	},
+	"billing-api": {
+		prompt: "Handle Stripe webhooks in billing-service. Check the signature, and mark the invoice paid on invoice.paid.",
+		grep:   "HandleWebhook",
+		hits:   "internal/billing/webhook.go:12:func HandleWebhook(w http.ResponseWriter, r *http.Request) {\ncmd/billing/main.go:40:	mux.HandleFunc(\"/webhooks/stripe\", billing.HandleWebhook)",
+		read:   "internal/billing/webhook.go",
+		plan:   "`HandleWebhook` parses the event but never checks the Stripe-Signature header, so anyone can post a fake event. I'll verify the signature first, then mark the invoice paid on invoice.paid.",
+		file:   "internal/billing/webhook.go", at: 13,
+		old:    "\tbody, _ := io.ReadAll(r.Body)\n\tevent, err := parseEvent(body)\n\tif err != nil {",
+		new:    "\tbody, _ := io.ReadAll(r.Body)\n\tevent, err := webhook.ConstructEvent(body, r.Header.Get(\"Stripe-Signature\"), secret)\n\tif err != nil {",
+		test:   "go test ./internal/billing/...",
+		ok:     "ok  	example.com/billing-service/internal/billing	0.41s",
+		fail:   "--- FAIL: TestWebhookSignature (0.02s)\n    webhook_test.go:41: signature mismatch\nFAIL",
+		done:   "Webhooks are verified now, and invoice.paid marks the invoice paid. `TestWebhookSignature` covers a good and a forged signature.",
+		helper: "Find where invoices are marked paid",
+	},
+	"invoice-pdf": {
+		prompt: "Let customers download an invoice as a PDF at GET /v1/invoices/{id}.pdf.",
+		grep:   "RenderInvoice",
+		hits:   "internal/invoice/render.go:18:func RenderInvoice(inv Invoice) (string, error) {\ninternal/invoice/handler.go:33:	html, err := RenderInvoice(inv)",
+		read:   "internal/invoice/render.go",
+		plan:   "`RenderInvoice` already builds the HTML. I'll add a PDF writer next to it and serve it from the same handler when the path ends in .pdf.",
+		file:   "internal/invoice/handler.go", at: 30,
+		old:    "func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {\n\tinv, err := h.store.Invoice(r.PathValue(\"id\"))",
+		new:    "func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {\n\tid, pdf := strings.CutSuffix(r.PathValue(\"id\"), \".pdf\")\n\tinv, err := h.store.Invoice(id)",
+		test:   "go test ./internal/invoice/...",
+		ok:     "ok  	example.com/billing-service/internal/invoice	0.57s",
+		fail:   "--- FAIL: TestInvoicePDF (0.12s)\n    pdf_test.go:27: total = \"118.00\", want \"118.80\"\nFAIL",
+		done:   "GET /v1/invoices/{id}.pdf returns the invoice as a PDF, and `TestInvoicePDF` checks the totals.",
+		helper: "Find where invoices are rendered",
+	},
+	"sso-docs": {
+		prompt: "Write the SSO setup guide for admins: connect the identity provider, map the email attribute, and test a sign-in.",
+		grep:   "SAML",
+		hits:   "docs/security.md\ndocs/sso.md",
+		read:   "docs/sso.md",
+		plan:   "docs/sso.md only says SSO is coming. I'll turn it into the setup guide, one step per section, and link it from the security page.",
+		file:   "docs/sso.md", at: 1,
+		old:    "# Single sign-on\n\nSSO is coming soon.",
+		new:    "# Set up single sign-on\n\n1. In your identity provider, add an app with the callback URL `https://app.example.com/auth/saml/callback`.\n2. Map the `email` attribute to the user's email.\n3. Sign out, then sign in with SSO to test it.",
+		test:   "npm run check-links",
+		ok:     "48 pages, 0 broken links",
+		fail:   "docs/sso.md:9: broken link /security#saml\n1 broken link",
+		done:   "The guide is in docs/sso.md: connect the identity provider, map the email attribute, then test a sign-in. The security page links to it.",
+		helper: "Find pages that mention SSO",
+	},
+	"deploy-staging": {
+		prompt: "Upgrade staging to Terraform 1.9, and apply the plan if it shows no unexpected changes.",
+		grep:   "required_version",
+		hits:   "staging/versions.tf:2:  required_version = \"~> 1.5\"",
+		read:   "staging/versions.tf",
+		file:   "staging/versions.tf", at: 2,
+		old:    "  required_version = \"~> 1.5\"",
+		new:    "  required_version = \"~> 1.9\"",
+		test:   "terraform -chdir=staging plan",
+		ok:     "No changes. Your infrastructure matches the configuration.",
+		fail:   "Error: Unsupported Terraform Core version\n  on versions.tf line 2",
+		done:   "Staging is on Terraform 1.9, and the plan shows no changes.",
+		helper: "Find the Terraform version pins",
+	},
+	"flaky-ci": {
+		prompt: "CI fails about one run in ten on a flaky test. Rerun failed tests once in CI, and list the ones that flaked in the job summary.",
+		grep:   "go test",
+		hits:   demoCIPath + ":34:        run: go test ./...",
+		read:   demoCIPath,
+		plan:   "The test job runs plain `go test`. I'll switch it to gotestsum, which reruns failures once and writes a report the job summary can show.",
+		file:   demoCIPath, at: 33,
+		old:    "      - name: Test\n        run: go test ./...",
+		new:    "      - name: Test\n        run: gotestsum --rerun-fails=1 --packages=./... --junitfile report.xml",
+		test:   "actionlint " + demoCIPath,
+		fail:   demoCILint.fail,
+		done:   "The test job reruns failed tests once, and the job summary lists any test that passed only on the rerun.",
+		helper: "Find the CI test steps",
+	},
+	"ci-module-cache": demoCI("setup-go", demoCIPath+":21:      - uses: actions/setup-go@v5", 21,
+		"      - uses: actions/setup-go@v5\n        with:\n          go-version-file: go.mod",
+		"      - uses: actions/setup-go@v5\n        with:\n          go-version-file: go.mod\n          cache-dependency-path: go.sum",
+		"Find the Go setup steps"),
+	"ci-test-shards": demoCI("go test", demoCIPath+":34:        run: go test ./...", 28,
+		"  test:\n    runs-on: ubuntu-latest",
+		"  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        shard: [0, 1, 2, 3]",
+		"List the test packages"),
+	"ci-lint-dedupe": demoCI("golangci-lint", demoCIPath+":35:      - run: golangci-lint run\n"+demoCIPath+":52:      - uses: golangci/golangci-lint-action@v6", 34,
+		"      - run: go test ./...\n      - run: golangci-lint run",
+		"      - run: go test ./...",
+		"Find the lint steps"),
+	"release-notes": {
+		prompt: "Write the release notes for 2.4 from the PRs merged since 2.3.",
+		grep:   "## 2.3", hits: "CHANGELOG.md", read: "CHANGELOG.md", file: "CHANGELOG.md",
+		test: "npx markdownlint CHANGELOG.md", fail: "CHANGELOG.md:12 MD001 Heading levels should only increment by one level at a time",
+		done:   "The 2.4 notes are in CHANGELOG.md, grouped by area, with a link to each PR.",
+		helper: "List the PRs merged since 2.3",
+	},
+	"migrate-user-preferences-to-jsonb-and-backfill-old-rows": demoSmall("Move user preferences into one jsonb column and backfill the old rows.", "preferences", "migrations/0042_preferences_jsonb.sql", "go test ./internal/store/..."),
+	"rate-limit":    demoSmall("Rate limit login attempts per IP address.", "func Login", "internal/auth/limit.go", "go test ./internal/auth/..."),
+	"dark-mode":     demoSmall("Add a dark theme that follows the system setting.", "prefers-color-scheme", "web/src/theme.css", "npm test -- theme"),
+	"search-index":  demoSmall("Build the docs search index at build time instead of in the browser.", "lunr", "scripts/build-index.js", "npm run build"),
+	"audit-log":     demoSmall("Record who changed an org's settings, and when, in an audit log.", "UpdateSettings", "internal/audit/log.go", "go test ./internal/audit/..."),
+	"csv-export":    demoSmall("Add a CSV export of invoices for a date range.", "ListInvoices", "internal/invoice/csv.go", "go test ./internal/invoice/..."),
+	"webhooks":      demoSmall("Retry failed outgoing webhooks with backoff, up to five times.", "SendWebhook", "internal/billing/retry.go", "go test ./internal/billing/..."),
+	"api-docs":      demoSmall("Document the invoices API, with an example request for each endpoint.", "/v1/invoices", "docs/api/invoices.md", "npm run check-links"),
+	"onboarding":    demoSmall("Show new users a checklist of first steps until they finish it.", "Onboarding", "web/src/Onboarding.tsx", "npm test -- onboarding"),
+	"cache-warmup":  demoSmall("Warm the Redis cache after each deploy.", "redis", "k8s/cache-warmup.yaml", "kubectl apply --dry-run=client -f k8s/"),
+	"feature-flags": demoSmall("Read feature flags from the config service instead of env vars.", "os.Getenv(\"FLAG_", "internal/flags/flags.go", "go test ./internal/flags/..."),
+	"i18n":          demoSmall("Move the hard-coded strings on the settings page into the English locale file.", "Settings", "web/src/locales/en.json", "npm test -- i18n"),
+	"retry-queue":   demoSmall("Move failed charges to a retry queue instead of dropping them.", "Enqueue", "internal/queue/retry.go", "go test ./internal/queue/..."),
+}
 
 func (h *Hub) runDemo(n int) {
 	home, _ := os.UserHomeDir()
@@ -48,10 +298,10 @@ func (h *Hub) runDemo(n int) {
 	for i := range n {
 		p := demoPlans[i%len(demoPlans)]
 		if i >= len(demoPlans) {
-			p.title = demoExtra[(i-len(demoPlans))%len(demoExtra)]
-			p.goal = ""
+			p = demoExtra[(i-len(demoPlans))%len(demoExtra)]
 			p.provider = []string{"", "codex", "gemini"}[i%3]
 		}
+		j := demoJobs[p.title]
 		a := newAgent(h, Meta{ID: newID(), Provider: p.provider, Title: p.title,
 			Cwd: filepath.Join(home, "code", p.folder), Mode: "default", Created: time.Now()})
 		a.State = Ready
@@ -64,31 +314,41 @@ func (h *Hub) runDemo(n int) {
 				}
 			}
 		}
-		a.Entries = []Entry{
-			{Kind: EntryUser, Text: "After login, next=//evil.example sends people off the site. Fix the redirect so only paths on our own host are allowed, with a test."},
-			{Kind: EntryTool, Tool: "Grep", Text: "\"SafeRedirect\"", Detail: "internal/auth/redirect.go:5:func SafeRedirect(next string) string {\ninternal/auth/login.go:58:	http.Redirect(w, r, SafeRedirect(next), http.StatusFound)"},
-			{Kind: EntryTool, Tool: "Read", Text: "internal/auth/redirect.go", Detail: "1	package auth\n2	\n3	import \"net/url\""},
-			{Kind: EntryAssistant, Text: "`SafeRedirect` only rejects absolute URLs, and `//evil.example` parses with no scheme, so it passes as a path. I'll reject any URL with a host as well and add a test for both cases."},
-		}
-		a.Entries = append(a.Entries, demoEdits(p.provider, a.Meta.Cwd)...)
-		a.Entries = append(a.Entries,
-			Entry{Kind: EntryTool, Tool: "Bash", Text: "go test ./internal/auth/...", Detail: "ok  	example.com/web-app/internal/auth	0.31s", Rev: 1},
-			Entry{Kind: EntryAssistant, Text: "Fixed. Only same-host paths are allowed now, and `TestSafeRedirect` covers `//evil.example` and `https://evil.example`."},
-		)
 		if p.goal != "" {
 			a.Meta.Goal = p.goal
 		}
+		a.Entries = []Entry{{Kind: EntryUser, Text: j.prompt}}
 		if p.title == "deploy-staging" {
 			a.State = Failed
 			a.Err = "Codex is not logged in. Run `codex login` in a terminal, then send again."
 			h.agents = append(h.agents, a)
 			continue
 		}
+		readOut := j.readOut
+		if readOut == "" {
+			readOut = "ok"
+		}
+		a.Entries = append(a.Entries,
+			Entry{Kind: EntryTool, Tool: "Grep", Text: "\"" + j.grep + "\"", Detail: j.hits},
+			Entry{Kind: EntryTool, Tool: "Read", Text: j.read, Detail: readOut})
+		if j.plan != "" {
+			a.Entries = append(a.Entries, Entry{Kind: EntryAssistant, Text: j.plan})
+		}
 		if i == 1 {
 			a.State = NeedsYou
 			a.Activity = "Wants to run Bash"
 			a.TurnFrom = time.Now().Add(-95 * time.Second)
-			a.Pending = []*Pending{{ReqID: newID(), Tool: "Bash", Summary: "npm install passport-saml", Input: map[string]any{"command": "npm install passport-saml"}, CanAlways: true}}
+			a.Pending = []*Pending{{ReqID: newID(), Tool: "Bash", Summary: "go get github.com/crewjam/saml", Input: map[string]any{"command": "go get github.com/crewjam/saml"}, CanAlways: true}}
+		} else {
+			if i == 0 {
+				a.Entries = append(a.Entries, demoRedirectEdits(j, a.Meta.Cwd)...)
+			} else {
+				a.Entries = append(a.Entries, j.edits(p.provider, a.Meta.Cwd)...)
+			}
+			a.Entries = append(a.Entries,
+				Entry{Kind: EntryTool, Tool: "Bash", Text: j.test, Detail: j.okOut(), Rev: 1},
+				Entry{Kind: EntryAssistant, Text: j.done},
+			)
 		}
 		h.agents = append(h.agents, a)
 		if len(a.Meta.Checkpoints) > 0 {
@@ -102,14 +362,15 @@ func (h *Hub) runDemo(n int) {
 	if n == 0 {
 		return
 	}
+	nj := demoJobs["release-notes"]
 	notes := newAgent(h, Meta{ID: newID(), Title: "release-notes", Goal: "Release 2.4",
 		Cwd: filepath.Join(home, "code", "web-app"), Mode: "default", Created: now.Add(-40 * time.Minute)})
 	notes.State = Ready
 	notes.Branch = "release-2.4"
 	notes.Cost = 0.84
 	notes.Entries = []Entry{
-		{Kind: EntryUser, Text: "Write the release notes for 2.4 from the PRs merged since 2.3."},
-		{Kind: EntryAssistant, Text: "The 2.4 notes are in CHANGELOG.md, grouped by area, with a link to each PR."},
+		{Kind: EntryUser, Text: nj.prompt},
+		{Kind: EntryAssistant, Text: nj.done},
 	}
 	h.agents = append(h.agents, notes)
 	h.doneGoals["Release 2.4"] = now.Add(-12 * time.Minute)
@@ -120,15 +381,22 @@ func (h *Hub) runDemo(n int) {
 		{Kind: EntryTool, Tool: "mcp__switchboard__start_session", Text: "fix-login-redirect", Detail: "started"},
 		{Kind: EntryTool, Tool: "mcp__switchboard__start_session", Text: "sso-callback", Detail: "started"},
 		{Kind: EntryTool, Tool: "mcp__switchboard__start_session", Text: "sso-docs", Detail: "started"},
-		{Kind: EntryAssistant, Text: "Started fix-login-redirect, sso-callback and sso-docs on Ship SSO. sso-callback is waiting for you to allow `npm install passport-saml`."},
+		{Kind: EntryAssistant, Text: "Started fix-login-redirect, sso-callback and sso-docs on Ship SSO. sso-callback is waiting for you to allow `go get github.com/crewjam/saml`."},
 	}
 	h.settings.Interfaces = map[string]json.RawMessage{"Focus": json.RawMessage(demoInterface)}
+}
+
+func (j demoJob) okOut() string {
+	if j.ok == "" {
+		return "ok"
+	}
+	return j.ok
 }
 
 const demoInterface = `{"name": "Focus", "slots": {
   "header": {"type": "hstack", "props": {"gap": 18, "pad": 12, "align": "center"}, "kids": [
     {"type": "label", "text": "FOCUS", "props": {"mono": true, "weight": 700, "fontSize": 15, "color": "$accent"}},
-    {"type": "label", "text": "{{totals.need}} need you", "props": {"color": "$stNeed", "fontSize": 14}},
+    {"type": "label", "text": "{{totals.need}} Needs you", "props": {"color": "$stNeed", "fontSize": 14}},
     {"type": "label", "text": "{{totals.work}} in flight", "props": {"color": "$stWork", "fontSize": 14}},
     {"type": "label", "text": "{{totals.done}} done", "props": {"color": "$inkDim", "fontSize": 14}},
     {"type": "label", "if": "totals.spentKnown && !totals.spentPartial", "text": "${{totals.spent}} spent", "props": {"mono": true, "color": "$inkFaint", "fontSize": 13}},
@@ -198,31 +466,38 @@ func (a *Agent) demoLoop(rng *rand.Rand) {
 
 func (a *Agent) demoTurn(rng *rand.Rand) {
 	sleep := func(lo, hi int) { time.Sleep(time.Duration(lo+rng.Intn(hi-lo)) * time.Millisecond) }
+	j, ok := demoJobs[a.Snapshot().Meta.Title]
+	if !ok {
+		j = demoSmall("", "TODO", "README.md", "make test")
+	}
 	path := []string{"Think", "Read", "Read", "Code", "Test", "Code", "Test", "Run", "Think"}
 	for _, st := range path {
 		a.mu.Lock()
 		a.station = st
-		lines := demoLines[st]
+		lines := j.lines(st)
 		a.Activity = lines[rng.Intn(len(lines))]
 		if tool, rest, ok := strings.Cut(a.Activity, " "); ok {
-			a.Entries = append(a.Entries, Entry{Kind: EntryTool, Tool: tool, Text: rest, Detail: "ok", Failed: st == "Test" && rng.Intn(5) == 0, Rev: 1})
-			if e := &a.Entries[len(a.Entries)-1]; e.Failed {
-				e.Detail = "--- FAIL: TestWebhookSignature (0.02s)\n    webhook_test.go:41: signature mismatch\nFAIL"
-			} else if tool == "Edit" {
-				e.Detail = "ok"
-				e.Diff = claudeEditDiff("Edit", demoRedirectEdit(filepath.Join(a.Meta.Cwd, rest)))
+			e := Entry{Kind: EntryTool, Tool: tool, Text: rest, Detail: "ok", Rev: 1}
+			switch {
+			case st == "Test" && rng.Intn(5) == 0:
+				e.Failed, e.Detail = true, j.fail
+			case st == "Test":
+				e.Detail = j.okOut()
+			case tool == "Edit" || tool == "Write":
+				e.Diff = j.diff(filepath.Join(a.Meta.Cwd, rest))
 			}
+			a.Entries = append(a.Entries, e)
 		}
 		if st == "Read" && rng.Intn(3) == 0 && len(a.subs) == 0 {
 			id := newID()
-			a.subs = map[string]*Sub{id: {ID: id, Desc: "Find the callers", Kind: "agent", Activity: "Grep \"SafeRedirect\"", Start: time.Now()}}
+			a.subs = map[string]*Sub{id: {ID: id, Desc: j.helper, Kind: "agent", Activity: "Grep \"" + j.grep + "\"", Start: time.Now()}}
 			a.subOrder = []string{id}
 		}
 		a.Cost += 0.01 + rng.Float64()*0.03
 		if st == "Code" && rng.Intn(4) == 0 {
-			a.Pending = []*Pending{{ReqID: newID(), Tool: "Edit", Summary: demoRedirectPath}}
+			a.Pending = []*Pending{{ReqID: newID(), Tool: j.editTool(), Summary: j.file}}
 			a.State = NeedsYou
-			a.Activity = "Wants to run Edit"
+			a.Activity = "Wants to run " + j.editTool()
 			a.mu.Unlock()
 			a.changed()
 			sleep(6000, 12000)
@@ -246,24 +521,7 @@ func (a *Agent) demoTurn(rng *rand.Rand) {
 	a.changed()
 }
 
-func demoRedirectEdit(path string) map[string]any {
-	return map[string]any{"file_path": path,
-		"old_string": "\tu, err := url.Parse(next)\n\tif err != nil || u.IsAbs() {",
-		"new_string": "\tu, err := url.Parse(next)\n\tif err != nil || u.Scheme != \"\" || u.Host != \"\" {"}
-}
-
-func demoEdits(provider, cwd string) []Entry {
-	redirect := filepath.Join(cwd, demoRedirectPath)
-	switch provider {
-	case "codex":
-		changes := []any{map[string]any{"path": redirect, "kind": map[string]any{"type": "update"},
-			"diff": "@@ -5,6 +5,6 @@\n func SafeRedirect(next string) string {\n \tu, err := url.Parse(next)\n-\tif err != nil || u.IsAbs() {\n+\tif err != nil || u.Scheme != \"\" || u.Host != \"\" {\n \t\treturn \"/\"\n \t}\n \treturn next\n"},
-			map[string]any{"path": filepath.Join(cwd, demoSSOPath), "kind": map[string]any{"type": "add"}, "diff": demoSSO}}
-		return []Entry{{Kind: EntryTool, Tool: "Edit", Text: demoRedirectPath + ", " + demoSSOPath, Rev: 1, Diff: codexChangeDiffs(changes)}}
-	case "gemini":
-		call := map[string]any{"content": []any{map[string]any{"type": "diff", "path": redirect, "oldText": demoRedirectBefore, "newText": demoRedirectAfter}}}
-		return []Entry{{Kind: EntryTool, Tool: "Edit", Text: demoRedirectPath, Rev: 1, Diff: geminiDiffs(call)}}
-	}
+func demoRedirectEdits(j demoJob, cwd string) []Entry {
 	var edits []any
 	for _, n := range []int{4, 120, 7999} {
 		var old, nw strings.Builder
@@ -277,11 +535,10 @@ func demoEdits(provider, cwd string) []Entry {
 		in["file_path"] = path
 		return Entry{Kind: EntryTool, Tool: name, Text: shortPath(path), Rev: 1, Detail: "ok", Diff: claudeEditDiff(name, in)}
 	}
-	return []Entry{
-		tool("Edit", redirect, demoRedirectEdit(redirect)),
+	return append(j.edits("", cwd),
 		tool("MultiEdit", filepath.Join(cwd, demoCasesPath), map[string]any{"edits": edits}),
 		tool("Write", filepath.Join(cwd, demoRedirectTestPath), map[string]any{"content": demoRedirectTest}),
-	}
+	)
 }
 
 type demoDriver struct{}
@@ -353,6 +610,13 @@ func (a *Agent) demoSwarm() {
 }
 
 func (a *Agent) demoTalk() {
+	about := a.Snapshot().Meta.About
+	if !strings.HasSuffix(about.Path, demoRedirectPath) {
+		a.demoSay(1500*time.Millisecond, "Read "+about.Path, Entry{Kind: EntryTool, Tool: "Read", Text: about.Path, Detail: "ok"})
+		time.Sleep(1500 * time.Millisecond)
+		a.demoDone("The change does what the request asked, and I found nothing else in the file that depends on the old code.")
+		return
+	}
 	a.demoSay(1500*time.Millisecond, "Read "+demoRedirectPath, Entry{Kind: EntryTool, Tool: "Read", Text: demoRedirectPath, Detail: "ok"})
 	a.demoSay(1200*time.Millisecond, "Grep \"SafeRedirect\"", Entry{Kind: EntryTool, Tool: "Grep", Text: "\"SafeRedirect\"", Detail: "internal/auth/login.go:58:\thttp.Redirect(w, r, SafeRedirect(next), http.StatusFound)"})
 	time.Sleep(1500 * time.Millisecond)

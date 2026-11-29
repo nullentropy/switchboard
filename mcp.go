@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -36,13 +37,13 @@ Your replies show in a small strip, so keep them to one to three short sentences
 
 type mcpServer struct {
 	hub  *Hub
-	url  string
 	base string
 	disp string
 
 	mu      sync.Mutex
 	tokens  map[string]*Agent
 	byAgent map[*Agent]string
+	files   map[string]string
 }
 
 func newToken() string {
@@ -51,21 +52,20 @@ func newToken() string {
 	return hex.EncodeToString(tok[:])
 }
 
-func (h *Hub) startMCP() (string, error) {
+func (h *Hub) startMCP() error {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return "", err
+		return err
 	}
 	m := &mcpServer{hub: h, base: "http://" + l.Addr().String() + "/mcp/", disp: newToken(),
 		tokens: map[string]*Agent{}, byAgent: map[*Agent]string{}}
-	m.url = m.base + m.disp
 	mux := http.NewServeMux()
 	mux.HandleFunc("/mcp/", m.serve)
 	go func() { _ = http.Serve(l, mux) }()
 	h.mu.Lock()
 	h.mcp = m
 	h.mu.Unlock()
-	return m.url, nil
+	return nil
 }
 
 func (m *mcpServer) sessionURL(a *Agent) string {
@@ -80,12 +80,38 @@ func (m *mcpServer) sessionURL(a *Agent) string {
 	return m.base + tok
 }
 
+func (m *mcpServer) launchURL(a *Agent) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	tok := newToken()
+	if a == nil {
+		m.dropFile(m.disp)
+		m.disp = tok
+		return m.base + tok
+	}
+	if old, ok := m.byAgent[a]; ok {
+		delete(m.tokens, old)
+		m.dropFile(old)
+	}
+	m.byAgent[a] = tok
+	m.tokens[tok] = a
+	return m.base + tok
+}
+
+func (m *mcpServer) dropFile(tok string) {
+	if p, ok := m.files[tok]; ok {
+		_ = os.Remove(p)
+		delete(m.files, tok)
+	}
+}
+
 func (m *mcpServer) forget(a *Agent) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if tok, ok := m.byAgent[a]; ok {
 		delete(m.tokens, tok)
 		delete(m.byAgent, a)
+		m.dropFile(tok)
 	}
 }
 
@@ -94,23 +120,72 @@ func (m *mcpServer) scope(path string) (*Agent, bool) {
 	if !ok || tok == "" {
 		return nil, false
 	}
-	if tok == m.disp {
-		return nil, true
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if tok == m.disp {
+		m.dropFile(tok)
+		return nil, true
+	}
 	a, ok := m.tokens[tok]
+	if ok {
+		m.dropFile(tok)
+	}
 	return a, ok
 }
 
-func (h *Hub) sessionMCPURL(a *Agent) string {
+func (m *mcpServer) configArgs(url string) []string {
+	path, err := writeMCPConfig(url)
+	if err != nil {
+		log.Printf("write the tool server config: %v", err)
+		return nil
+	}
+	if tok, ok := strings.CutPrefix(url, m.base); ok {
+		m.mu.Lock()
+		if m.files == nil {
+			m.files = map[string]string{}
+		}
+		m.files[tok] = path
+		m.mu.Unlock()
+	}
+	return []string{"--mcp-config", path}
+}
+
+func writeMCPConfig(url string) (string, error) {
+	cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
+		"switchboard": map[string]any{"type": "http", "url": url}}})
+	f, err := os.CreateTemp("", "switchboard-mcp-*.json")
+	if err != nil {
+		return "", err
+	}
+	if _, err := f.Write(cfg); err != nil {
+		f.Close()
+		os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), f.Close()
+}
+
+func (h *Hub) mcpServer() *mcpServer {
 	h.mu.Lock()
-	m := h.mcp
-	h.mu.Unlock()
+	defer h.mu.Unlock()
+	return h.mcp
+}
+
+func (h *Hub) sessionMCPURL(a *Agent) string {
+	m := h.mcpServer()
 	if m == nil {
 		return ""
 	}
-	return m.sessionURL(a)
+	return m.launchURL(a)
+}
+
+func (h *Hub) dispatcherMCPArgs() []string {
+	m := h.mcpServer()
+	if m == nil {
+		return nil
+	}
+	return append(m.configArgs(m.launchURL(nil)), "--allowedTools", "mcp__switchboard",
+		"--append-system-prompt", dispatcherPrompt)
 }
 
 func (h *Hub) sessionMCPArgs(a *Agent) []string {
@@ -122,10 +197,14 @@ func (h *Hub) sessionMCPArgs(a *Agent) []string {
 }
 
 func (h *Hub) sessionMCPArgsFor(a *Agent, url string) []string {
-	cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		"switchboard": map[string]any{"type": "http", "url": url}}})
-	return []string{"--mcp-config", string(cfg), "--allowedTools", widgetToolFull + "," + annotateToolFull,
-		"--append-system-prompt", sessionPrompt}
+	var cfg []string
+	if m := h.mcpServer(); m != nil {
+		cfg = m.configArgs(url)
+	} else if path, err := writeMCPConfig(url); err == nil {
+		cfg = []string{"--mcp-config", path}
+	}
+	return append(cfg, "--allowedTools", widgetToolFull+","+annotateToolFull,
+		"--append-system-prompt", sessionPrompt)
 }
 
 type rpcReq struct {
@@ -154,7 +233,7 @@ func (m *mcpServer) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
-	result, rpcErr := m.dispatch(session, req)
+	result, rpcErr := m.dispatch(r.Context(), session, req)
 	resp := map[string]any{"jsonrpc": "2.0", "id": req.ID}
 	if rpcErr != nil {
 		resp["error"] = map[string]any{"code": -32601, "message": rpcErr.Error()}
@@ -165,7 +244,7 @@ func (m *mcpServer) serve(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
-func (m *mcpServer) dispatch(session *Agent, req rpcReq) (any, error) {
+func (m *mcpServer) dispatch(ctx context.Context, session *Agent, req rpcReq) (any, error) {
 	switch req.Method {
 	case "initialize":
 		var p struct {
@@ -199,7 +278,7 @@ func (m *mcpServer) dispatch(session *Agent, req rpcReq) (any, error) {
 		var err error
 		switch {
 		case session == nil:
-			text, err = m.call(p.Name, p.Arguments)
+			text, err = m.callCtx(ctx, p.Name, p.Arguments)
 		case p.Name == widgetTool:
 			text, err = session.ShowWidget(p.Arguments)
 		case p.Name == annotateTool:
@@ -231,16 +310,16 @@ var (
 var toolDefs = []map[string]any{
 	{"name": "system_load", "description": "How loaded the machine is: load average against its cores, free memory and swap, whether it is overloaded, and each session's CPU and memory with its busiest process and the subagents and background commands it is running.",
 		"inputSchema": obj(map[string]any{})},
-	{"name": "list_sessions", "description": "Sessions on the wall, one compact JSON row each: id, title, folder, branch, state, current activity, last reply, anything waiting on the user, how many messages are pending (sent mid-turn, not yet delivered), who sent the message that started its last turn, cost when it is known, and reasoning effort when the agent reported it or Switchboard set it. Empty fields are left out. Sessions in done goals are left out unless include_done is true. from is user, dispatcher (you), user and dispatcher, switchboard, or background (its background work woke it). State is Starting, Working, Needs you, Background, Ready, Failed, Interrupted, Waiting for limit or Stopped. Background means its turn ended but subagents or background commands it started are still running; each one wakes it when it finishes, and a message reaches it at once. background lists every subagent and background command running in a session: kind (agent, command or monitor), description and running_seconds. Interrupted means Switchboard quit in the middle of its turn or while it had background work running; a message resumes it. Waiting for limit means a usage limit stopped its turn; resumes_at says when Switchboard sends it a continue message, and a message from you resumes it now. Stopped means the user or you stopped it.",
+	{"name": "list_sessions", "description": "Sessions on the wall, one compact JSON row each: id, title, folder, branch, state, current activity, last reply, anything waiting on the user, how many messages are pending (sent mid-turn, not yet delivered), who sent the message that started its last turn, cost when it is known, and reasoning effort when the agent reported it or Switchboard set it. Empty fields are left out. Sessions in done goals are left out unless include_done is true. from is user, dispatcher (you), user and dispatcher, switchboard, or background (its background work woke it). State is Starting, Working, Needs you, Background work, Done, Failed, Interrupted, Waiting for limit or Ended. Done means its turn finished and it waits for a message; it is not the goal's done state. Background work means its turn ended but subagents or background commands it started are still running; each one wakes it when it finishes, and a message reaches it at once. background lists every subagent and background command running in a session: kind (agent, command or monitor), description and running_seconds. Interrupted means Switchboard quit in the middle of its turn or while it had background work running; a message resumes it. Waiting for limit means a usage limit stopped its turn; resumes_at says when Switchboard sends it a continue message, and a message from you resumes it now. Ended means the user or you stopped it.",
 		"inputSchema": obj(map[string]any{
 			"goal":         strProp("Only sessions in this goal."),
-			"state":        strProp("Only sessions in this state, such as Needs you or Ready."),
+			"state":        strProp("Only sessions in this state, such as Needs you or Done."),
 			"folder":       strProp("Only sessions working in this folder or below it, or in a worktree of a repository there."),
 			"include_done": map[string]any{"type": "boolean", "description": "Also list sessions in done goals. Leave out to list only open goals and sessions without a goal."},
 		})},
 	{"name": "read_session", "description": "The recent transcript of one session, oldest first, and who sent the message that started its last turn. A question the session asked the user shows each question's header, text, options and multiSelect, and the user's answer once given. A question or permission prompt still waiting on the user is shown at the end with what it asks or the tool and input it wants to run.",
 		"inputSchema": obj(map[string]any{"session": idProp, "limit": map[string]any{"type": "integer", "description": "How many entries, default 20."}}, "session")},
-	{"name": "start_session", "description": "Start a new Claude Code session in a folder and give it its first prompt. Returns its id.",
+	{"name": "start_session", "description": "Start a new Claude Code session in a folder and give it its first prompt. Returns its id. When the user's cap on running sessions, or a maxSessions in the repo's .switchboard.json, is reached, the session is created with its first prompt held, the reply says Queued, and it starts by itself when a session finishes its turn. Refused when its goal has reached its dollar cap.",
 		"inputSchema": obj(map[string]any{
 			"folder":          strProp("Absolute path or ~/path of an existing folder."),
 			"title":           strProp("A short name for the tile. Defaults to the folder's name."),
@@ -249,8 +328,8 @@ var toolDefs = []map[string]any{
 			"agent":           strProp("Which coding agent runs it: claude, codex or gemini. Leave out for claude."),
 			"model":           strProp("A model name the chosen agent accepts. Leave out for its default."),
 			"effort":          strProp("Reasoning effort. claude: low, medium, high, xhigh or max. codex: what the model supports, from none, minimal, low, medium, high, xhigh, max and ultra. gemini has no effort setting and refuses this. Leave out for the agent's default."),
-			"permission_mode": strProp("default, acceptEdits, auto or plan. Leave out for the user's default."),
-			"worktree":        map[string]any{"type": "boolean", "description": "Run it in its own git worktree on a new branch. Leave out to get one only when another session already works in the same repository."},
+			"permission_mode": strProp("default, acceptEdits, auto or plan. Leave out for the user's default, lowered to fit the repo's .switchboard.json allowedModes. A mode that file does not allow is refused. A mode above the user's default, or a folder outside the repos of sessions on the wall, waits until the user allows it in the window, and fails if the user declines."),
+			"worktree":        map[string]any{"type": "boolean", "description": "true runs it in its own git worktree on a new branch. A session in a repository another session already works in always gets its own worktree, whatever this says."},
 		}, "folder", "prompt")},
 	{"name": "set_goal_done", "description": "Mark a goal done, or reopen it. Only when the user asks: a goal whose tasks have all finished stays open until the user closes it. Done is the goal's own state, separate from its sessions finishing their turns. Marking it done stops every session in it, keeps their conversations, and hides the goal and its sessions from the board until it is reopened. A goal also reopens when one of its sessions starts a turn or a new session is started with its name.",
 		"inputSchema": obj(map[string]any{
@@ -261,19 +340,21 @@ var toolDefs = []map[string]any{
 		"inputSchema": obj(map[string]any{
 			"goal": strProp("The goal's name, as given to start_session."),
 		}, "goal")},
-	{"name": "send_message", "description": "Send a message to a session. Starts or resumes its process if needed, so it also continues a Ready, Interrupted, Failed or Stopped session. If the session is in the middle of a turn, the message waits as pending and reaches it when the turn ends; the reply is Queued. If the session is waiting on the user's answer to a question, the message never answers or denies it: it waits as pending until the user answers and the turn ends, and the reply says so. A permission prompt waiting on the user holds the message the same way, unless deny_pending is true: then the message denies the prompt, with the message as the reason, and the session carries on with the message. The user can edit, clear or send a pending message early.",
+	{"name": "send_message", "description": "Send a message to a session. Starts or resumes its process if needed, so it also continues a Done, Interrupted, Failed or Ended session. If the session is in the middle of a turn, the message waits as pending and reaches it when the turn ends; the reply is Queued. If the session is waiting on the user's answer to a question, the message never answers or denies it: it waits as pending until the user answers and the turn ends, and the reply says so. A permission prompt waiting on the user holds the message the same way, unless deny_pending is true: then the message denies the prompt, with the message as the reason, and the session carries on with the message. The user can edit, clear or send a pending message early.",
 		"inputSchema": obj(map[string]any{"session": idProp, "text": strProp("The message."),
 			"deny_pending": map[string]any{"type": "boolean", "description": "Deny a permission prompt the session is waiting on, with this message as the reason, instead of waiting for the user. Never applies to a question to the user. Leave out to wait."},
 		}, "session", "text")},
-	{"name": "session_changes", "description": "The files a session edited since its first message, from Switchboard's checkpoints and the session's own edits, and whether its work has landed. Each file's status is committed (the session's version of the file is in HEAD or in a commit made since the session started), uncommitted (the working tree still has the session's version and it is not committed), or changed_since (someone else changed the file after the session and the session's version was never committed). merged is true when every file is committed and, for a session in its own worktree, its branch has nothing left to merge; worktree_left says what is left. Files a session changed only through shell commands are not seen. Give a session, or a goal to check every session in it.",
+	{"name": "session_changes", "description": "The files a session edited since its first message, from Switchboard's checkpoints and the session's own edits, and whether its work has landed. Each file's status is committed (the session's version of the file is in HEAD, in the main checkout's HEAD, or in a commit made since the session started), uncommitted (the working tree still has the session's version and it is not committed), or changed_since (someone else changed the file after the session and the session's version was never committed). merged is true when every file is committed and, for a session in its own worktree, its branch has nothing left to merge, by ancestry or because every file it changed already has the same content in the main checkout's HEAD (a squash merge); worktree_left says what is left. conflicts lists the files where merging the worktree's branch into the main checkout's HEAD would conflict. For a session in the main checkout, files changed since its first checkpoint through shell commands are included unless another session in the repository edited them. Give a session, or a goal to check every session in it.",
 		"inputSchema": obj(map[string]any{"session": idProp, "goal": strProp("Every session in this goal, instead of one session.")})},
+	{"name": "session_summary", "description": "A Markdown summary of one session for a pull request description: its goal, the prompts it was given, the files it changed and their status, its notes and its cost.",
+		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
 	{"name": "interrupt_session", "description": "Stop the session's current turn. The process stays up.",
 		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
-	{"name": "stop_session", "description": "End the session's process and mark it Stopped. Its conversation is kept and the next message resumes it.",
+	{"name": "stop_session", "description": "End the session's process and mark it Ended. Its conversation is kept and the next message resumes it.",
 		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
 	{"name": "check_for_updates", "description": "Check for a newer release of Switchboard. If there is one, download it so it is ready, whether or not automatic updates are on. Never restarts Switchboard; the user restarts it when they choose. Returns the current version and, when one was downloaded, the new version.",
 		"inputSchema": obj(map[string]any{})},
-	{"name": "remove_session", "description": "Take a Stopped session off the wall, as removing it in the window does. Its conversation stays on disk and its checkpoints are dropped. If it has its own worktree, the worktree and branch are deleted when they hold nothing unmerged; otherwise it refuses and says what is left.",
+	{"name": "remove_session", "description": "Take an Ended session off the wall, as removing it in the window does. Its conversation stays on disk and its checkpoints are dropped. If it has its own worktree, the worktree and branch are deleted when they hold nothing unmerged; otherwise it refuses and says what is left.",
 		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
 }
 
@@ -304,6 +385,10 @@ func (m *mcpServer) find(ref string) (*Agent, error) {
 }
 
 func (m *mcpServer) call(name string, args map[string]any) (string, error) {
+	return m.callCtx(context.Background(), name, args)
+}
+
+func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]any) (string, error) {
 	str := func(k string) string { s, _ := args[k].(string); return strings.TrimSpace(s) }
 	switch name {
 	case "list_sessions":
@@ -317,7 +402,7 @@ func (m *mcpServer) call(name string, args map[string]any) (string, error) {
 		all := m.hub.Agents()
 		for _, a := range all {
 			s := a.Snapshot()
-			if goal != "" && s.Meta.Goal != goal || state != "" && !strings.EqualFold(s.State.String(), state) ||
+			if goal != "" && s.Meta.Goal != goal || state != "" && !stateMatches(s.State, state) ||
 				folder != "" && !within(folder, s.Meta.Cwd) && !within(folder, s.Meta.Repo) {
 				continue
 			}
@@ -448,8 +533,18 @@ func (m *mcpServer) call(name string, args map[string]any) (string, error) {
 			return "", fmt.Errorf("a prompt is required")
 		}
 		mode := str("permission_mode")
+		if err := checkDispatcherMode(mode); err != nil {
+			return "", err
+		}
 		if mode == "" {
-			mode = m.hub.Settings().Mode
+			mode = m.hub.policyMode(dir, m.hub.Settings().Mode)
+		}
+		if err := m.hub.checkPolicyMode(dir, mode); err != nil {
+			return "", err
+		}
+		goal := str("goal")
+		if capped, why := m.hub.goalCapped(goal, repoRoot(dir)); capped {
+			return "", fmt.Errorf("not started: %s; tell the user, who can raise the cap in Settings > Agents or start the session themselves", why)
 		}
 		prov := strings.ToLower(str("agent"))
 		if prov != "" && prov != "claude" && prov != "codex" && prov != "gemini" {
@@ -462,20 +557,35 @@ func (m *mcpServer) call(name string, args map[string]any) (string, error) {
 		if err := checkBin(m.hub, prov); err != nil {
 			return "", err
 		}
-		wt := m.hub.RepoBusy(dir)
-		if b, ok := args["worktree"].(bool); ok {
-			wt = b
+		if err := m.hub.approveStart(ctx, prov, dir, mode); err != nil {
+			return "", err
 		}
-		a, err := m.hub.New(Meta{Provider: prov, Title: str("title"), Cwd: dir, Model: str("model"), Effort: effort, Mode: mode, Parent: "dispatcher", Goal: str("goal")}, wt)
+		wt := m.hub.RepoBusy(dir)
+		if b, ok := args["worktree"].(bool); ok && b {
+			wt = true
+		}
+		m.hub.slotMu.Lock()
+		full := m.hub.slotFor(repoRoot(dir))
+		a, err := m.hub.New(Meta{Provider: prov, Title: str("title"), Cwd: dir, Model: str("model"), Effort: effort, Mode: mode, Parent: "dispatcher", Goal: goal, Brief: prompt}, wt)
+		if err == nil && full == "" {
+			a.mu.Lock()
+			a.claimed = true
+			a.mu.Unlock()
+		}
+		m.hub.slotMu.Unlock()
 		if err != nil {
 			return "", err
 		}
-		go a.SendFrom(prompt, "dispatcher")
 		s := a.Snapshot()
 		where := s.Meta.Cwd
 		if s.Meta.WorkBranch != "" {
 			where += " on its own branch " + s.Meta.WorkBranch
 		}
+		if full != "" {
+			m.hub.holdForSlot(a)
+			return fmt.Sprintf("Queued %s (%s) in %s: %s. Its first prompt is held and it starts by itself when a session finishes its turn.", s.Meta.Title, s.Meta.ID, where, full), nil
+		}
+		go a.SendFrom(prompt, "dispatcher")
 		return fmt.Sprintf("Started %s (%s) in %s.", s.Meta.Title, s.Meta.ID, where), nil
 	case "set_goal_done":
 		goal := str("goal")
@@ -511,6 +621,9 @@ func (m *mcpServer) call(name string, args map[string]any) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if capped, why := m.hub.goalCapped(a.Snapshot().Meta.Goal); capped {
+			return "", fmt.Errorf("not sent: %s; tell the user, who can raise the cap in Settings > Agents or message the session themselves", why)
+		}
 		deny, _ := args["deny_pending"].(bool)
 		held, p := a.Queue(str("text"), "dispatcher", deny)
 		title := a.Snapshot().Meta.Title
@@ -539,10 +652,16 @@ func (m *mcpServer) call(name string, args map[string]any) (string, error) {
 		}
 		var out []sessionWork
 		for _, a := range list {
-			out = append(out, workOf(a.Snapshot()))
+			out = append(out, m.hub.work(a))
 		}
 		b, _ := json.Marshal(out)
 		return string(b), nil
+	case "session_summary":
+		a, err := m.find(str("session"))
+		if err != nil {
+			return "", err
+		}
+		return prSummary(a.Snapshot(), m.hub.work(a)), nil
 	case "system_load":
 		return m.hub.loadReport(), nil
 	case "check_for_updates":
@@ -578,7 +697,7 @@ func (m *mcpServer) call(name string, args map[string]any) (string, error) {
 			return "", err
 		}
 		a.Stop()
-		return "Stopped.", nil
+		return "Ended.", nil
 	case "remove_session":
 		a, err := m.find(str("session"))
 		if err != nil {
@@ -586,7 +705,7 @@ func (m *mcpServer) call(name string, args map[string]any) (string, error) {
 		}
 		s := a.Snapshot()
 		if s.State != Stopped {
-			return "", fmt.Errorf("%s is %s; stop it first, only a Stopped session can be removed", s.Meta.Title, s.State)
+			return "", fmt.Errorf("%s is %s; stop it first, only an Ended session can be removed", s.Meta.Title, s.State)
 		}
 		if s.Meta.Worktree != "" {
 			left, err := worktreeLeftovers(s.Meta)
@@ -601,6 +720,15 @@ func (m *mcpServer) call(name string, args map[string]any) (string, error) {
 		return "Removed.", nil
 	}
 	return "", fmt.Errorf("unknown tool %s", name)
+}
+
+var oldStateWords = map[string]string{"ready": "Done", "stopped": "Ended", "background": "Background work"}
+
+func stateMatches(s State, want string) bool {
+	if w, ok := oldStateWords[strings.ToLower(want)]; ok {
+		want = w
+	}
+	return strings.EqualFold(s.String(), want)
 }
 
 func within(dir, p string) bool {
@@ -638,11 +766,4 @@ func lastReply(es []Entry) string {
 		}
 	}
 	return ""
-}
-
-func dispatcherArgs(url string) []string {
-	cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		"switchboard": map[string]any{"type": "http", "url": url}}})
-	return []string{"--mcp-config", string(cfg), "--allowedTools", "mcp__switchboard",
-		"--append-system-prompt", dispatcherPrompt}
 }

@@ -44,6 +44,7 @@ type focusView struct {
 	icon                                                                                    *stateMark
 	modeSel, agentChip, effortBox                                                           *caution.Node
 	tray                                                                                    *tray
+	flags                                                                                   *flagRow
 	chg                                                                                     *changesPane
 
 	shown      []shown
@@ -69,6 +70,8 @@ type focusView struct {
 	work       *caution.Node
 	workKey    string
 	workTimers []workTimer
+	cmdCut     bool
+	expanded   string
 }
 
 type workTimer struct {
@@ -173,16 +176,20 @@ func (f *focusView) showAgent(s Snapshot) {
 		f.effortBox.W(0)
 		return
 	}
-	names, cur := opts, slices.Index(opts, effort)
-	if cur < 0 {
-		names, cur = append([]string{"Effort"}, opts...), 0
-	}
+	names, cur := effortChoices(opts, effort)
 	sel := caution.Select(names, cur).Tip("Reasoning effort").OnSelect(func(i int) {
 		if slices.Contains(opts, names[i]) {
 			go f.a.SetEffort(names[i])
 		}
 	})
 	f.effortBox.W(110).Add(sel.Anchor(fill()))
+}
+
+func effortChoices(opts []string, effort string) ([]string, int) {
+	if cur := slices.Index(opts, effort); cur >= 0 {
+		return opts, cur
+	}
+	return append([]string{"Default"}, opts...), 0
 }
 
 func (f *focusView) build() {
@@ -192,18 +199,19 @@ func (f *focusView) build() {
 	f.stateL = caution.Label("").FontSize(12).Weight(550)
 	f.sub = caution.Label("").FontSize(12).Color("$inkFaint")
 	f.modeSel = caution.Select(modeLabels, indexOf(modes, snap.Meta.Mode)).Tip("Permission mode").
-		OnSelect(func(i int) { go a.SetMode(modes[i]) })
+		OnSelect(func(i int) { f.pickMode(modes[i]) })
 
 	f.icon = newMark(f.v.set, f.v.later(), stateIcon(snap.State), 16, "$stWork")
 	f.agentChip = caution.Panel().H(20)
 	f.effortBox = caution.Panel().H(28)
 	f.showAgent(snap)
 	f.chg = newChangesPane(f)
+	f.flags = newFlagRow()
 	top := caution.Panel().Dock("top").H(56).Bg("$titlebar").Kids(
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(14), CenterY: px(0)}).Kids(
 			iconButton(icBack, "All sessions (Esc)", f.v.closeFocus)),
-		caution.VStack().Gap(3).Anchor(caution.A{Left: px(58), Right: px(600), CenterY: px(0)}).Kids(
-			caution.HStack().Gap(9).Align("center").Kids(f.icon.box, f.title, f.agentChip, f.stateL),
+		caution.VStack().Gap(3).Anchor(caution.A{Left: px(58), Right: px(600), CenterY: px(0)}).Context(f.v.sessionMenu(a)...).Kids(
+			caution.HStack().Gap(9).Align("center").Kids(f.icon.box, f.title, f.agentChip, f.stateL, f.flags.box),
 			f.sub,
 		),
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Right: px(14), CenterY: px(0)}).Kids(
@@ -457,6 +465,7 @@ func (f *focusView) update(s Snapshot) {
 		where = s.Meta.Goal + "  ·  " + where
 	}
 	f.sub.SetText(where)
+	f.flags.set(f.v.hub.sessionFlags(f.a, s, false))
 	f.showAgent(s)
 	f.turnFrom, f.cost = s.TurnFrom, shownCost(s)
 	f.ctxUsed, f.ctxWindow = s.CtxUsed, s.CtxWindow
@@ -466,7 +475,7 @@ func (f *focusView) update(s Snapshot) {
 	case s.State == Failed:
 		act = oneLine(s.Err)
 	case act == "" && s.State == Ready:
-		act = "Ready"
+		act = stateWords["done"]
 	case s.State == Background:
 		act = waitingOn(s.Subs) + ". Each one wakes it when it finishes; a message reaches it now."
 	case s.State == Interrupted && s.Meta.Last == "background":
@@ -474,7 +483,7 @@ func (f *focusView) update(s Snapshot) {
 	case s.State == Interrupted:
 		act = "Interrupted when Switchboard quit mid-turn. Sending a message picks it up again."
 	case s.State == Waiting:
-		act = "Waiting for usage limit, resumes " + resumeLabel(s.Meta.ResumeAt, clock()) + ". Sending a message resumes it now."
+		act = stateWords["wait"] + ", resumes " + resumeLabel(s.Meta.ResumeAt, clock()) + ". Sending a message resumes it now."
 	case act == "" && s.State == Stopped:
 		act = "Ended. Sending a message picks the conversation up again."
 	case s.State == NeedsYou:
@@ -996,6 +1005,7 @@ func (f *focusView) showDetail(sh *shown, e Entry) {
 
 func (f *focusView) buildCard(s Snapshot) {
 	f.card.Clear()
+	f.cmdCut = false
 	if s.State == Waiting {
 		f.waitCard(s)
 		return
@@ -1026,19 +1036,50 @@ func (f *focusView) buildCard(s Snapshot) {
 	if c, ok := p.Input["command"].(string); ok && p.Tool == "Bash" {
 		detail = c
 	}
-	f.card.H(64).Kids(
-		caution.Panel().W(3).Bg("$stNeed").Anchor(caution.A{Left: px(0), Top: px(0), Bottom: px(0)}),
-		caution.HStack().Gap(12).Align("center").Anchor(caution.A{Left: px(20), Right: px(330), CenterY: px(0)}).Kids(
-			icon(icHand, 16, "$stNeed"),
-			caution.Label(f.name()+" wants to "+plainTool(p.Tool, "")).FontSize(13).Weight(600).Color("$stNeed"),
-			codeChip(clip(oneLine(detail), 90), 12),
-		),
-		caution.HStack().Gap(6).Align("center").Anchor(caution.A{Right: px(20), CenterY: px(0)}).Kids(
+	labels := []string{"Deny  D", "Allow  A"}
+	if p.CanAlways {
+		labels = append(labels, alwaysLabel)
+	}
+	buttonsW := float64(len(labels)-1) * 6
+	for _, l := range labels {
+		buttonsW += buttonW(l)
+	}
+	lead := f.name() + " wants to " + plainTool(p.Tool, "")
+	room := f.paneW() - 20 - 16 - 12 - textW(lead, 13, false) - 12 - 40 - buttonsW
+	chip, h, cut := fitCommand(detail, room, f.expanded == p.ReqID)
+	f.cmdCut = cut
+	left := []*caution.Node{icon(icHand, 16, "$stNeed"), caution.Label(lead).FontSize(13).Weight(600).Color("$stNeed"), chip}
+	if cut {
+		left = append(left, caution.Button("Show all").Tip(showAllTip).
+			OnClick(func() { f.expanded = p.ReqID; f.buildCard(f.a.Snapshot()) }))
+	}
+	right := caution.VStack().Gap(6).Align("end").Anchor(caution.A{Right: px(20), CenterY: px(0)}).Kids(
+		caution.HStack().Gap(6).Align("center").Kids(
 			caution.Button("Deny  D").OnClick(func() { a.Answer(p.ReqID, false, false, nil) }),
 			f.always(p),
 			caution.Button("Allow  A").Primary().OnClick(func() { a.Answer(p.ReqID, true, false, nil) }),
-		),
+		))
+	rightH := 28.0
+	if p.CanAlways {
+		lines, _ := wrapCommand(alwaysRule(f.a.Snapshot().Meta.Provider, p), max(12, int(buttonsW/(ruleFont*monoEm))), 0)
+		right.Add(caution.Label(strings.Join(lines, "\n")).FontSize(ruleFont).Mono().Color("$inkFaint").Wrap().W(buttonsW))
+		rightH += 6 + float64(len(lines))*ruleLineH
+	}
+	f.card.H(max(64+h-24, rightH+28)).Kids(
+		caution.Panel().W(3).Bg("$stNeed").Anchor(caution.A{Left: px(0), Top: px(0), Bottom: px(0)}),
+		caution.HStack().Gap(12).Align("start").Anchor(caution.A{Left: px(20), Right: px(buttonsW + 40), CenterY: px(0)}).Kids(left...),
+		right,
 	)
+}
+
+var alwaysLabel = "Always  " + platform.ShiftLabel + "A"
+
+func (f *focusView) paneW() float64 {
+	w := 1320.0
+	if f.v.s != nil {
+		w, _ = f.v.s.Viewport()
+	}
+	return w - sidebarWidth(float64(f.v.set.SidebarW))
 }
 
 func (f *focusView) ask(p *Pending) {
@@ -1233,7 +1274,7 @@ func (f *focusView) always(p *Pending) *caution.Node {
 	if !p.CanAlways {
 		return caution.Panel().W(0)
 	}
-	return caution.Button("Always  " + platform.ShiftLabel + "A").Tip("Allow this for the rest of the session").
+	return caution.Button(alwaysLabel).Tip(alwaysRule(f.a.Snapshot().Meta.Provider, p)).
 		OnClick(func() { f.a.Answer(p.ReqID, true, true, nil) })
 }
 

@@ -14,14 +14,15 @@ type fileWork struct {
 }
 
 type sessionWork struct {
-	Session string     `json:"session"`
-	ID      string     `json:"id"`
-	Folder  string     `json:"folder,omitempty"`
-	Branch  string     `json:"branch,omitempty"`
-	Files   []fileWork `json:"files"`
-	Merged  bool       `json:"merged"`
-	Left    string     `json:"worktree_left,omitempty"`
-	Err     string     `json:"error,omitempty"`
+	Session   string     `json:"session"`
+	ID        string     `json:"id"`
+	Folder    string     `json:"folder,omitempty"`
+	Branch    string     `json:"branch,omitempty"`
+	Files     []fileWork `json:"files"`
+	Merged    bool       `json:"merged"`
+	Left      string     `json:"worktree_left,omitempty"`
+	Conflicts []string   `json:"conflicts,omitempty"`
+	Err       string     `json:"error,omitempty"`
 }
 
 var turnByReport = map[string]string{
@@ -102,9 +103,39 @@ func (a *Agent) noteEdits(paths []string) {
 	a.Meta.Touched = touched
 	a.mu.Unlock()
 	a.hub.save()
+	a.hub.touchedChanged(a)
 }
 
-func workOf(s Snapshot) sessionWork {
+func (h *Hub) work(a *Agent) sessionWork {
+	s := a.Snapshot()
+	var others []Meta
+	for _, b := range h.Agents() {
+		if m := b.Snapshot().Meta; b != a && m.Repo != "" && m.Repo == s.Meta.Repo {
+			others = append(others, m)
+		}
+	}
+	return workOf(s, others)
+}
+
+func shellEdits(top, base string, others []Meta) []string {
+	tree, err := snapshotTree(top)
+	if err != nil {
+		return nil
+	}
+	out, err := git(top, nil, "diff", "--name-only", "--no-renames", base, tree)
+	if err != nil || out == "" {
+		return nil
+	}
+	var paths []string
+	for _, p := range strings.Split(out, "\n") {
+		if !slices.ContainsFunc(others, func(m Meta) bool { _, ok := m.Touched[p]; return ok }) {
+			paths = append(paths, p)
+		}
+	}
+	return paths
+}
+
+func workOf(s Snapshot, others []Meta) sessionWork {
 	w := sessionWork{Session: s.Meta.Title, ID: s.Meta.ID, Branch: s.Branch, Files: []fileWork{}}
 	top, err := git(s.Meta.Cwd, nil, "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -124,6 +155,15 @@ func workOf(s Snapshot) sessionWork {
 		}
 	}
 	base := firstCheckpoint(s.Meta.Checkpoints)
+	if s.Meta.Worktree == "" && base != "" {
+		for _, p := range shellEdits(top, base, others) {
+			paths[p] = true
+		}
+	}
+	landed := s.Meta.Repo
+	if landed == "" {
+		landed = top
+	}
 	merged := true
 	for _, p := range slices.Sorted(maps.Keys(paths)) {
 		now := workBlob(top, p)
@@ -136,7 +176,7 @@ func workOf(s Snapshot) sessionWork {
 		}
 		status := "changed_since"
 		switch {
-		case mine == blobAt(top, "HEAD", p) || committedSince(top, base, p, mine):
+		case mine == blobAt(top, "HEAD", p) || mine == blobAt(landed, "HEAD", p) || committedSince(top, base, p, mine):
 			status = "committed"
 		case mine == now:
 			status = "uncommitted"
@@ -151,6 +191,7 @@ func workOf(s Snapshot) sessionWork {
 		}
 		w.Left = left
 		merged = merged && left == ""
+		w.Conflicts, _ = mergeConflicts(s.Meta)
 	}
 	w.Merged = merged
 	return w

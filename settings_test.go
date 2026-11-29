@@ -75,18 +75,21 @@ func TestEverySettingIsReachableFromATab(t *testing.T) {
 	texts := settingsTexts(r)
 
 	reach := map[string]struct{ tab, text string }{
-		"Theme":      {"Appearance", "Theme"},
-		"Themes":     {"Appearance", "Dusk"},
-		"Interface":  {"Appearance", "Interface"},
-		"Interfaces": {"Appearance", "Focus"},
-		"Sounds":     {"General", "Play a sound when a session needs you"},
-		"UpdatesOff": {"General", "Update automatically"},
-		"Sprites":    {"Animations", "blink"},
-		"SpritesOff": {"Animations", spriteNames(r.v.hub.Settings())[0]},
-		"Provider":   {"Agents", "Agent"},
-		"Model":      {"Agents", "Model"},
-		"Effort":     {"Agents", "Effort"},
-		"Mode":       {"Agents", "Permissions"},
+		"Theme":        {"Appearance", "Theme"},
+		"Themes":       {"Appearance", "Dusk"},
+		"Interface":    {"Appearance", "Interface"},
+		"Interfaces":   {"Appearance", "Focus"},
+		"Sounds":       {"General", "Play a sound when a session needs you"},
+		"UpdatesOff":   {"General", "Update automatically"},
+		"Sprites":      {"Animations", "blink"},
+		"SpritesOff":   {"Animations", spriteNames(r.v.hub.Settings())[0]},
+		"Provider":     {"Agents", "Agent"},
+		"Model":        {"Agents", "Model"},
+		"Effort":       {"Agents", "Effort"},
+		"Mode":         {"Agents", "Permissions"},
+		"SessionCap":   {"Agents", "Running sessions"},
+		"NoSessionCap": {"Agents", "No cap"},
+		"GoalCapUSD":   {"Agents", "Goal spend cap"},
 	}
 	internal := []string{"WindowW", "WindowH", "Maximized", "SidebarW", "LastCwd", "SettingsTab"}
 	st := reflect.TypeFor[Settings]()
@@ -182,4 +185,48 @@ func TestSettingsTabShortcutsShareARightEdge(t *testing.T) {
 			t.Errorf("%s spans x %v..%v, %s spans %v..%v", l.Text, b.X, b.X+b.W, labels[0].Text, first.X, first.X+first.W)
 		}
 	}
+}
+
+func findNamed(n *caution.Node, label string) *caution.Node {
+	if n.Prop("label") == label || n.Prop("text") == label {
+		return n
+	}
+	for _, k := range n.Children() {
+		if hit := findNamed(k, label); hit != nil {
+			return hit
+		}
+	}
+	return nil
+}
+
+func TestAppearanceNamesThemeAndInterfaceOnce(t *testing.T) {
+	r := newOpenRig(t, 0, 0)
+	r.do(r.v.openSettings)
+	texts := settingsTexts(r)["Appearance"]
+	for _, word := range []string{"Theme", "Interface"} {
+		if n := slices.Index(texts, word); n < 0 || slices.Index(texts[n+1:], word) >= 0 {
+			t.Errorf("%q shows %d times on Appearance: %q", word, strings.Count(strings.Join(texts, "\n")+"\n", word+"\n"), texts)
+		}
+	}
+}
+
+func TestResetToDefaultPutsTheDefaultInterfaceBack(t *testing.T) {
+	r := newOpenRig(t, 0, 0)
+	r.v.hub.UpdateSettings(func(s *Settings) {
+		s.Interfaces = map[string]json.RawMessage{"Milliways": json.RawMessage(`{}`)}
+		s.Interface = "Milliways"
+	})
+	r.do(r.v.openSettings)
+	var btn *caution.Node
+	r.do(func() {
+		s := r.v.settings
+		s.tab = -1
+		s.pick(settingsTabIndex("Appearance"))
+		btn = findNamed(s.paneBox, "Reset to Default")
+	})
+	if btn == nil {
+		t.Fatal("Appearance has no Reset to Default button")
+	}
+	r.do(func() { uiClick(t, btn) })
+	r.until(t, "the interface is Default", func() bool { return r.v.hub.Settings().Interface == "" })
 }

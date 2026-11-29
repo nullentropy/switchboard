@@ -8,8 +8,9 @@ chrome=${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}
 rate=25
 mkdir -p "$out"
 work=$(mktemp -d)
-trap 'pkill -f "$work/switchboard" 2>/dev/null; rm -rf "$work"' EXIT
+trap 'pkill -f "$work/switchboard" 2>/dev/null; pkill -f "$work/tokenproxy" 2>/dev/null; rm -rf "$work"' EXIT
 go build -p 4 -o "$work/switchboard" .
+go build -o "$work/tokenproxy" ./scripts/tokenproxy
 cp -R "$(go list -m -f '{{.Dir}}' github.com/nullentropy/caution)" "$work/caution"
 chmod -R u+w "$work/caution"
 patch -s -d "$work/caution" -p1 <scripts/record.patch
@@ -18,12 +19,22 @@ port=$((20000 + $$ % 10000))
 
 # Each recording gets a fresh demo server, because the demo's timeline runs from server start.
 # The theme is set in Settings first; the server keeps it for the recording that follows.
+# -addr only accepts connections carrying the token the server prints, and term can't send it, so term goes through tokenproxy.
 serve() {
 	pkill -f "$work/switchboard" 2>/dev/null || true
+	pkill -f "$work/tokenproxy" 2>/dev/null || true
 	port=$((port + 1))
 	"$work/switchboard" -demo -addr "127.0.0.1:$port" >>"$work/server.log" 2>&1 &
 	sleep 1
-	url="ws://127.0.0.1:$port/ws"
+	t=""
+	for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+		t=$(grep -o "http://127.0.0.1:$port/?token=[0-9a-f]*" "$work/server.log" | tail -1)
+		[ -n "$t" ] && break
+		sleep 0.2
+	done
+	"$work/tokenproxy" -listen "127.0.0.1:$((port + 100))" -target "$t" 2>>"$work/server.log" &
+	sleep 0.3
+	url="ws://127.0.0.1:$((port + 100))/ws"
 	"$work/term" -url "$url" -shot "$work/theme.png" -w 1440 -h 900 -settle 3400 \
 		-clicks "menu:2@1200;key:cmd+2@1600;570,399@2100;1113,773@2600" >/dev/null
 }
@@ -68,7 +79,7 @@ shoot() {
 record board 30000 "key:cmd+y@7500;key:cmd+y@19000"
 record swarm 14500 "400,872@1000;$(typing "Speed up CI: cache the Go modules, split the tests into four shards, and drop the duplicate lint step." 1600);key:Enter@5600;237,99@11200"
 record changes 16000 "250,321@700;1034,73@2000;349,184@3600;1402,146@7500;944,589@9000"
-record interface 14500 "menu:2@1000;key:cmd+2@1400;1077,667@1800;943,723@2500;1113,773@3300;menu:2@6000;892,399@7500;1113,773@8300;menu:2@10000;1053,399@11500;1113,773@12300"
+record interface 14500 "menu:2@1000;key:cmd+2@1400;1010,610@1800;943,666@2500;1113,773@3300;menu:2@6000;892,399@7500;1113,773@8300;menu:2@10000;1053,399@11500;1113,773@12300"
 
 clip board 16500 29500 18000
 clip swarm 500 14500 12500

@@ -30,7 +30,9 @@ const (
 	demoRedirectBefore   = "package auth\n\nimport \"net/url\"\n\nfunc SafeRedirect(next string) string {\n\tu, err := url.Parse(next)\n\tif err != nil || u.IsAbs() {\n\t\treturn \"/\"\n\t}\n\treturn next\n}\n"
 	demoRedirectAfter    = "package auth\n\nimport \"net/url\"\n\nfunc SafeRedirect(next string) string {\n\tu, err := url.Parse(next)\n\tif err != nil || u.Scheme != \"\" || u.Host != \"\" {\n\t\treturn \"/\"\n\t}\n\treturn next\n}\n"
 	demoRedirectTest     = "package auth\n\nimport \"testing\"\n\nfunc TestSafeRedirect(t *testing.T) {\n\tfor next, want := range map[string]string{\"/settings\": \"/settings\", \"//evil.example\": \"/\", \"https://evil.example\": \"/\"} {\n\t\tif got := SafeRedirect(next); got != want {\n\t\t\tt.Errorf(\"SafeRedirect(%q) = %q, want %q\", next, got, want)\n\t\t}\n\t}\n}\n"
-	demoSSO              = "package auth\n\nconst SAMLCallbackPath = \"/auth/saml/callback\"\n\nfunc SAMLEnabled(org string) bool {\n\treturn org != \"\"\n}\n"
+	demoSSO              = "package auth\n\nconst SAMLCallbackPath = \"/auth/saml/callback\"\n\nfunc SAMLEnabled(o Org) bool {\n\treturn o.SAMLMetadataURL != \"\"\n}\n"
+	demoLoginDoc         = "# Logging in\n\nSign in with your email and password. After you sign in, you go back to the page you were on.\n"
+	demoLoginForm        = "export function LoginForm() {\n  const next = window.location.href;\n  return (\n    <form method=\"post\" action={`/login?next=${encodeURIComponent(next)}`}>\n"
 )
 
 func buildDemoRepo(dir string) error {
@@ -46,18 +48,13 @@ func buildDemoRepo(dir string) error {
 		fmt.Fprintf(&cases, demoCaseOld, i, i)
 		fmt.Fprintf(&casesNew, demoCaseNew, i, i)
 	}
-	var store strings.Builder
-	store.WriteString("package session\n\nvar cookieNames = []string{\n")
-	for i := 1; i <= 30; i++ {
-		fmt.Fprintf(&store, "\t\"sid_v%d\",\n", i)
-	}
-	store.WriteString("}\n\nfunc MaxAge() int { return 3600 }\n")
 	before := map[string]string{
-		demoRedirectPath:            demoRedirectBefore,
-		demoCasesPath:               cases.String(),
-		"docs/old-login.md":         "# Logging in\n\nSign in with your email and password.\nSSO is not supported yet.\n",
-		"internal/session/store.go": store.String(),
-		".gitignore":                "*.log\n",
+		demoRedirectPath:             demoRedirectBefore,
+		demoCasesPath:                cases.String(),
+		"docs/login.md":              demoLoginDoc,
+		"internal/auth/allowlist.go": "package auth\n\nvar allowedHosts = []string{\"app.example.com\"}\n",
+		"web/src/LoginForm.tsx":      demoLoginForm,
+		".gitignore":                 "*.log\n",
 	}
 	for name, body := range before {
 		if err := write(name, body); err != nil {
@@ -76,23 +73,17 @@ func buildDemoRepo(dir string) error {
 		}
 	}
 	after := map[string]string{
-		demoRedirectPath:                   demoRedirectAfter,
-		demoRedirectTestPath:               demoRedirectTest,
-		demoCasesPath:                      casesNew.String(),
-		demoSSOPath:                        demoSSO,
-		"assets/logo.png":                  "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00",
-		"internal/session/cookie_store.go": strings.Replace(store.String(), "3600", "86400", 1),
-		"server.log":                       "ignored\n",
+		demoRedirectPath:        demoRedirectAfter,
+		demoRedirectTestPath:    demoRedirectTest,
+		demoCasesPath:           casesNew.String(),
+		"docs/login.md":         demoLoginDoc + "\nThe `next` link must be a path on this site, such as `/settings`. Any other link goes to the home page.\n",
+		"web/src/LoginForm.tsx": strings.Replace(demoLoginForm, "window.location.href", "window.location.pathname + window.location.search", 1),
+		"server.log":            "ignored\n",
 	}
 	for name, body := range after {
 		if err := write(name, body); err != nil {
 			return err
 		}
 	}
-	for _, name := range []string{"docs/old-login.md", "internal/session/store.go"} {
-		if err := os.Remove(filepath.Join(dir, name)); err != nil {
-			return err
-		}
-	}
-	return nil
+	return os.Remove(filepath.Join(dir, "internal/auth/allowlist.go"))
 }

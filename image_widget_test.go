@@ -282,3 +282,37 @@ func TestTheDispatchersShowWidgetOffersImages(t *testing.T) {
 		}
 	}
 }
+
+func TestTheImageWidgetRefusesAFileOutsideTheSessionsFolders(t *testing.T) {
+	a, _ := stubAgent(t)
+	outside, err := filepath.Abs("icon.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = a.ShowWidget(imageArgs(t, outside, ""))
+	if err == nil || !strings.Contains(err.Error(), "outside") || !strings.Contains(err.Error(), a.Meta.Cwd) {
+		t.Fatalf("showing %s from a session in %s: %v, want a refusal naming the allowed folders", outside, a.Meta.Cwd, err)
+	}
+	link := filepath.Join(t.TempDir(), "heart-of-gold.png")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ShowWidget(imageArgs(t, link, "")); err == nil || !strings.Contains(err.Error(), "outside") {
+		t.Fatalf("a link in the temp dir to %s was shown: %v", outside, err)
+	}
+}
+
+func TestTheImageWidgetShowsAFileInTheSessionsFolderOrWorktree(t *testing.T) {
+	a, _ := stubAgent(t)
+	here, _ := filepath.Abs(".")
+	a.Meta.Cwd = here
+	if _, err := a.ShowWidget(imageArgs(t, filepath.Join(here, "icon.png"), "")); err != nil {
+		t.Fatalf("an image in the session's folder: %v", err)
+	}
+	b, _ := stubAgent(t)
+	b.Meta.Cwd = filepath.Join(here, "platform")
+	b.Meta.Worktree = here
+	if _, err := b.ShowWidget(imageArgs(t, filepath.Join(here, "icon.png"), "")); err != nil {
+		t.Fatalf("an image in the session's worktree: %v", err)
+	}
+}

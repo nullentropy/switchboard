@@ -89,7 +89,7 @@ func TestAClaudeConversationCannotWriteThroughBashOrOtherServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := talk.Snapshot().Meta
-	args := strings.Join(claudeArgs(m, h.sessionMCPArgsFor(talk, "http://x/mcp/t")), " ")
+	args := strings.Join(claudeArgs(m, cleanLaunch(t, h.sessionMCPArgsFor(talk, "http://x/mcp/t"))), " ")
 	for _, want := range []string{"--strict-mcp-config", "--disallowedTools Bash,Edit,MultiEdit,Write,NotebookEdit,ExitPlanMode"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("claude args lack %q: %s", want, args)

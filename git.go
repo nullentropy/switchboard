@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -106,17 +108,79 @@ func worktreeLeftovers(m Meta) (string, error) {
 		return "", nil
 	}
 	var parts []string
-	if st, err := git(top, nil, "status", "--porcelain"); err == nil && st != "" {
-		parts = append(parts, fmt.Sprintf("%d uncommitted changes", len(strings.Split(st, "\n"))))
+	if st, err := git(top, nil, "status", "--porcelain", "--ignored"); err == nil && st != "" {
+		var changed int
+		var ignored []string
+		for _, line := range strings.Split(st, "\n") {
+			if name, ok := strings.CutPrefix(line, "!! "); ok {
+				ignored = append(ignored, name)
+			} else {
+				changed++
+			}
+		}
+		if changed > 0 {
+			parts = append(parts, fmt.Sprintf("%d uncommitted changes", changed))
+		}
+		if len(ignored) > 0 {
+			parts = append(parts, fmt.Sprintf("%d git-ignored files (%s)", len(ignored), nameSome(ignored, 5)))
+		}
 	}
 	base, err := git(m.Repo, nil, "rev-parse", "HEAD")
 	if err != nil {
 		return "", err
 	}
-	if n, err := git(top, nil, "rev-list", "--count", base+"..HEAD"); err == nil && n != "0" {
+	if n, err := git(top, nil, "rev-list", "--count", base+"..HEAD"); err == nil && n != "0" && !landedIn(top, base) {
 		parts = append(parts, n+" commits not merged into "+filepath.Base(m.Repo))
 	}
 	return strings.Join(parts, " and "), nil
+}
+
+func landedIn(top, base string) bool {
+	from, err := git(top, nil, "merge-base", base, "HEAD")
+	if err != nil {
+		return false
+	}
+	out, err := git(top, nil, "diff", "--name-only", "--no-renames", from, "HEAD")
+	if err != nil {
+		return false
+	}
+	for _, p := range strings.Split(out, "\n") {
+		if p != "" && blobAt(top, "HEAD", p) != blobAt(top, base, p) {
+			return false
+		}
+	}
+	return true
+}
+
+func mergeConflicts(m Meta) ([]string, error) {
+	top := worktreeTop(m)
+	if top == "" || m.Repo == "" {
+		return nil, nil
+	}
+	if _, err := os.Stat(top); err != nil {
+		return nil, nil
+	}
+	base, err := git(m.Repo, nil, "rev-parse", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	out, err := platform.Command("git", "-C", top, "merge-tree", "--write-tree", "--name-only", "--no-messages", base, "HEAD").Output()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return nil, nil
+	case errors.As(err, &exit) && exit.ExitCode() == 1:
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		return lines[1:], nil
+	}
+	return nil, fmt.Errorf("git merge-tree: %w", err)
+}
+
+func nameSome(names []string, n int) string {
+	if len(names) <= n {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(names[:n], ", "), len(names)-n)
 }
 
 func removeWorktree(m Meta) error {

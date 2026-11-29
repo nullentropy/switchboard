@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -258,7 +259,7 @@ func TestAFolderOutsideGitOrWithoutACheckpointCannotBeAnnotated(t *testing.T) {
 func TestSessionsGetTheAnnotateToolAndItAsksForTheWhyNeverTheWhat(t *testing.T) {
 	_, zaphod, _ := driveSession(t, "Zaphod")
 	m := &mcpServer{hub: zaphod.hub}
-	res, err := m.dispatch(zaphod, rpcReq{ID: []byte("1"), Method: "tools/list"})
+	res, err := m.dispatch(context.Background(), zaphod, rpcReq{ID: []byte("1"), Method: "tools/list"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,12 +273,12 @@ func TestSessionsGetTheAnnotateToolAndItAsksForTheWhyNeverTheWhat(t *testing.T) 
 		t.Fatalf("description: %q", desc)
 	}
 	params, _ := json.Marshal(map[string]any{"name": "annotate", "arguments": noteArgs("path", drivePath, "start", 10.0, "note", minutesWhy)})
-	out, err := m.dispatch(zaphod, rpcReq{ID: []byte("2"), Method: "tools/call", Params: params})
+	out, err := m.dispatch(context.Background(), zaphod, rpcReq{ID: []byte("2"), Method: "tools/call", Params: params})
 	if err != nil || out.(map[string]any)["isError"] != nil {
 		t.Fatalf("call: %v %+v", err, out)
 	}
 	onlyNote(t, zaphod)
-	if args := strings.Join(zaphod.hub.sessionMCPArgsFor(zaphod, "http://x/mcp/t"), " "); !strings.Contains(args, "mcp__switchboard__annotate") {
+	if args := strings.Join(cleanLaunch(t, zaphod.hub.sessionMCPArgsFor(zaphod, "http://x/mcp/t")), " "); !strings.Contains(args, "mcp__switchboard__annotate") {
 		t.Fatalf("claude would ask the user before every note: %s", args)
 	}
 }
@@ -466,7 +467,7 @@ func TestNotesShowAsRowsUnderTheirLinesWithAGutterMark(t *testing.T) {
 	}
 	for _, r := range d.rows {
 		if r.note.Prop("text") == minutesWhy {
-			if r.mark.Prop("width") != 3.0 || spansText(r.act) != "Dismiss" || r.box.Prop("bg") != "$panelInset" {
+			if r.mark.Prop("width") != 3.0 || spansText(r.act) != noteSource+actGap+"Dismiss" || r.box.Prop("bg") != "$panelInset" {
 				t.Fatalf("note row: mark %v act %v bg %v", r.mark.Prop("width"), r.act.Prop("text"), r.box.Prop("bg"))
 			}
 			return
@@ -822,4 +823,22 @@ func TestConversationsMatchClaudesPatchWhereTabsBecomeSpaces(t *testing.T) {
 	if p := firstPrompt(t, inline); !strings.Contains(p, minutesWhy) {
 		t.Fatalf("a conversation started from claude's patch lost the note:\n%s", p)
 	}
+}
+
+func TestANoteSaysItIsTheAgentsReasoning(t *testing.T) {
+	_, _, _, c := annotatedDrive(t, noteArgs("path", drivePath, "start", 10.0, "note", minutesWhy))
+	d := newDiffView()
+	d.onDismiss = func(string) {}
+	d.measure = func() (float64, float64) { return 1200, 600 }
+	d.setLines(c.files[0].lines, "")
+	d.setNotes(changeSpots(c.files[0], c.notes))
+	for _, r := range d.rows {
+		if r.note.Prop("text") == minutesWhy {
+			if got := spansText(r.act); !strings.HasPrefix(got, noteSource) {
+				t.Fatalf("the note row reads %q, want it to start with %q", got, noteSource)
+			}
+			return
+		}
+	}
+	t.Fatal("no row paints the note")
 }

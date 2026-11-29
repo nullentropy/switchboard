@@ -9,7 +9,7 @@ func logToFile() string {
 	if p == "" {
 		return ""
 	}
-	f := openLog(p)
+	f := openLog(p, ownLogDir)
 	if f == nil {
 		return ""
 	}
