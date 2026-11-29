@@ -151,3 +151,34 @@ func TestTheDispatcherCanMessageAnInterruptedSession(t *testing.T) {
 	}
 	waitFor(t, a, "resumed", func(s Snapshot) bool { return s.State == NeedsYou })
 }
+
+func TestClaudeHistoryComesBackWhenTheFolderIsASymlink(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	magrathea := filepath.Join(base, "magrathea")
+	heartOfGold := filepath.Join(base, "heart-of-gold")
+	if err := os.Mkdir(magrathea, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(magrathea, heartOfGold); err != nil {
+		t.Fatal(err)
+	}
+	h := newHub(nil, "")
+	a := wallSession(t, h, Meta{Title: "Deep Thought", Cwd: heartOfGold})
+	dir := filepath.Join(home, ".claude", "projects", slugRE.ReplaceAllString(magrathea, "-"))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"type":"user","message":{"role":"user","content":"What is the answer?"}}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, a.Meta.ID+".jsonl"), []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	claudeDriver{}.history(a)
+	if u := userTexts(a.Snapshot()); len(u) == 0 || u[len(u)-1] != "What is the answer?" {
+		t.Fatalf("You rows after restart: %q", u)
+	}
+}

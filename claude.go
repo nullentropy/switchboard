@@ -448,9 +448,13 @@ func resultText(c any) string {
 
 var slugRE = regexp.MustCompile(`[^a-zA-Z0-9]`)
 
-func (claudeDriver) history(a *Agent) {
+func claudeProjectDir(cwd string) string {
 	home, _ := os.UserHomeDir()
-	f, err := os.Open(filepath.Join(home, ".claude", "projects", slugRE.ReplaceAllString(a.Meta.Cwd, "-"), a.Meta.ID+".jsonl"))
+	return filepath.Join(home, ".claude", "projects", slugRE.ReplaceAllString(realPath(cwd), "-"))
+}
+
+func (claudeDriver) history(a *Agent) {
+	f, err := os.Open(filepath.Join(claudeProjectDir(a.Meta.Cwd), a.Meta.ID+".jsonl"))
 	if err != nil {
 		return
 	}
