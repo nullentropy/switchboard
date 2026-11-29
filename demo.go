@@ -131,7 +131,8 @@ const demoInterface = `{"name": "Focus", "slots": {
     {"type": "label", "text": "{{totals.need}} need you", "props": {"color": "$stNeed", "fontSize": 14}},
     {"type": "label", "text": "{{totals.work}} in flight", "props": {"color": "$stWork", "fontSize": 14}},
     {"type": "label", "text": "{{totals.done}} done", "props": {"color": "$inkDim", "fontSize": 14}},
-    {"type": "label", "text": "${{totals.spent}} spent", "props": {"mono": true, "color": "$inkFaint", "fontSize": 13}},
+    {"type": "label", "if": "totals.spentKnown && !totals.spentPartial", "text": "${{totals.spent}} spent", "props": {"mono": true, "color": "$inkFaint", "fontSize": 13}},
+    {"type": "label", "if": "totals.spentPartial", "text": "${{totals.spent}}+ spent", "props": {"mono": true, "color": "$inkFaint", "fontSize": 13}},
     {"type": "panel", "props": {"fill": 1}},
     {"type": "sb.limits"}
   ]},

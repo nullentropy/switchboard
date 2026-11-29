@@ -319,7 +319,7 @@ func TestUIRenderEveryNodeTypeAndProp(t *testing.T) {
 	}
 
 	rowKids := row.Children()
-	if got := rowKids[0].Prop("spans").([]caution.Span)[0].Text; got != "Spent $16.70" {
+	if got := rowKids[0].Prop("spans").([]caution.Span)[0].Text; got != "Spent $4.20" {
 		t.Errorf("richtext %q", got)
 	}
 	if rowKids[1].Prop("label") != "New" || rowKids[2].Prop("value") != 0.42 || rowKids[2].Prop("width") != 80.0 {
@@ -373,7 +373,7 @@ func TestUIRenderTheBuiltInComponents(t *testing.T) {
 	}
 	r, g, bl := tokenRGB(w.v.set, "stWork")
 	if orbits := uiFindAll(dot, func(n *caution.Node) bool { return n.Prop("frag") == orbitFrag }); len(orbits) != 1 ||
-		!reflect.DeepEqual(orbits[0].Prop("uniforms"), map[string]float64{"tintR": r, "tintG": g, "tintB": bl}) {
+		!reflect.DeepEqual(orbits[0].Prop("uniforms"), orbitUniforms([3]float64{r, g, bl}, [3]float64{r, g, bl}, 0, 0)) {
 		t.Errorf("Ford's state dot is not an orbit in the working colour")
 	}
 	if got := uiTexts(limits); !slices.Contains(got, "Claude") || !slices.Contains(got, "Codex") || slices.Contains(got, "Gemini") {

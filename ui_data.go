@@ -85,10 +85,10 @@ func uiData(h *Hub, vs uiViewState) map[string]any {
 	byGoal := map[string][]any{}
 	var names []string
 	count := map[string]int{}
-	spent := 0.0
+	var spent spend
 	for _, s := range all {
 		count[groupOf(s.snap.State)]++
-		spent += s.snap.Cost
+		spent.add(s.snap)
 		if g := s.snap.Meta.Goal; g != "" {
 			if _, ok := byGoal[g]; !ok {
 				names = append(names, g)
@@ -109,7 +109,8 @@ func uiData(h *Hub, vs uiViewState) map[string]any {
 		"groups":   groups,
 		"goals":    goals,
 		"totals": map[string]any{
-			"need": float64(count["need"]), "work": float64(count["work"]), "done": float64(count["done"]), "spent": spent,
+			"need": float64(count["need"]), "work": float64(count["work"]), "done": float64(count["done"]),
+			"spent": spent.known, "spentKnown": !spent.unknown(), "spentPartial": spent.unknowns && spent.some,
 		},
 		"load": map[string]any{
 			"overloaded": load.Overloaded(), "load": load.Load1, "cores": float64(load.Cores), "freeMemory": float64(load.MemFree),

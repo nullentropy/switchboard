@@ -70,6 +70,7 @@ type View struct {
 	sel                        *Agent
 	native                     bool
 	header, statsRow, compact  *caution.Node
+	spentStat                  *caution.Node
 	goal                       string
 	doneFilter                 bool
 	doneScreen, doneList       *caution.Node
@@ -209,8 +210,9 @@ func (v *View) build() *caution.Node {
 	v.drawUpdate()
 	v.drawLimits()
 	v.compact = caution.RichText().FontSize(12).Color("$inkDim")
+	v.spentStat = v.stat("spent", "Spent")
 	v.statsRow = caution.HStack().Gap(statGap).Align("center").Kids(
-		v.stat("need", "Need you"), v.stat("work", "Working"), v.stat("done", "Done"), v.stat("spent", "Spent"),
+		v.stat("need", "Need you"), v.stat("work", "Working"), v.stat("done", "Done"), v.spentStat,
 	)
 	v.headTitle = caution.Label(appName).FontSize(15).Weight(650)
 	v.headBrand = caution.HStack().Gap(brandGap).Align("center").Kids(icon(icLayers, brandIconW, "$accent"), v.headTitle)
@@ -662,6 +664,17 @@ func (v *View) settingsChanged() {
 }
 
 func (v *View) refreshSummary() {
+	count := v.showTotals()
+	title := "Switchboard"
+	if n := count["need"]; n > 0 {
+		title = fmt.Sprintf("Switchboard (%d need you)", n)
+	}
+	v.s.SetTitle(title)
+	v.syncProjects()
+	v.fitHeader()
+}
+
+func (v *View) showTotals() map[string]int {
 	count := map[string]int{}
 	var cost spend
 	for _, a := range v.order {
@@ -682,25 +695,29 @@ func (v *View) refreshSummary() {
 	spent := cost.String()
 	v.spentW = textW(spent, 22, false)
 	v.stats["spent"].SetText(spent).SetColor(map[bool]string{true: "$ink", false: "$inkFaint"}[cost.known > 0])
+	setKid(v.statsRow, v.spentStat, !cost.unknown())
 	var spans []caution.Span
-	for _, c := range []struct{ k, label, tok string }{{"need", "need you", "stNeed"}, {"work", "working", "stWork"}, {"done", "done", "stReady"}} {
-		if count[c.k] > 0 {
-			spans = append(spans, caution.Span{Text: "● ", Color: "$" + c.tok}, caution.Span{Text: fmt.Sprintf("%d %s     ", count[c.k], c.label)})
+	gap := func() {
+		if len(spans) > 0 {
+			spans = append(spans, caution.Span{Text: "     "})
 		}
 	}
-	spans = append(spans, caution.Span{Text: spent, Color: "$inkFaint"})
+	for _, c := range []struct{ k, label, tok string }{{"need", "need you", "stNeed"}, {"work", "working", "stWork"}, {"done", "done", "stReady"}} {
+		if count[c.k] > 0 {
+			gap()
+			spans = append(spans, caution.Span{Text: "● ", Color: "$" + c.tok}, caution.Span{Text: fmt.Sprintf("%d %s", count[c.k], c.label)})
+		}
+	}
+	if !cost.unknown() {
+		gap()
+		spans = append(spans, caution.Span{Text: spent, Color: "$inkFaint"})
+	}
 	v.compactW = 0
 	for _, sp := range spans {
 		v.compactW += spacedTextW(sp.Text, 12)
 	}
 	v.compact.SetSpans(spans...)
-	title := "Switchboard"
-	if n := count["need"]; n > 0 {
-		title = fmt.Sprintf("Switchboard (%d need you)", n)
-	}
-	v.s.SetTitle(title)
-	v.syncProjects()
-	v.fitHeader()
+	return count
 }
 
 func (v *View) tick() {

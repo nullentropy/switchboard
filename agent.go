@@ -346,9 +346,11 @@ func shownCost(s Snapshot) string {
 	return fmt.Sprintf("$%.2f", s.Cost)
 }
 
+func (s spend) unknown() bool { return s.unknowns && !s.some }
+
 func (s spend) String() string {
 	switch {
-	case s.unknowns && !s.some:
+	case s.unknown():
 		return ""
 	case s.unknowns:
 		return fmt.Sprintf("$%.2f+", s.known)

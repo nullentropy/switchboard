@@ -84,8 +84,10 @@ var (
 		"goals": {Kind: List, Item: uiObject(map[string]*Field{
 			"name": uiFStr, "done": uiFBool, "sessions": uiSessionList,
 		})},
-		"totals": uiObject(map[string]*Field{"need": uiFNum, "work": uiFNum, "done": uiFNum, "spent": uiFMoney}),
-		"load":   uiObject(map[string]*Field{"overloaded": uiFBool, "load": uiFNum, "cores": uiFNum, "freeMemory": uiFNum}),
+		"totals": uiObject(map[string]*Field{
+			"need": uiFNum, "work": uiFNum, "done": uiFNum, "spent": uiFMoney, "spentKnown": uiFBool, "spentPartial": uiFBool,
+		}),
+		"load": uiObject(map[string]*Field{"overloaded": uiFBool, "load": uiFNum, "cores": uiFNum, "freeMemory": uiFNum}),
 		"limits": {Kind: List, Item: uiObject(map[string]*Field{
 			"provider": uiFStr, "name": uiFStr, "five": uiFNum, "week": uiFNum,
 			"hasFive": uiFBool, "hasWeek": uiFBool, "fiveResets": uiFStr, "weekResets": uiFStr,

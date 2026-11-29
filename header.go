@@ -127,8 +127,12 @@ func spacedTextW(s string, size float64) float64 {
 }
 
 func (v *View) headerLayout(width float64) headerLayout {
+	bigW := float64(3*statW + 2*statGap)
+	if v.spentW > 0 {
+		bigW += statGap + max(statW, v.spentW)
+	}
 	l := headerLayout{width: width, inset: v.titleInset(), slim: v.slim,
-		titleW: textW(appName, 15, false), bigW: 3*(statW+statGap) + max(statW, v.spentW), compactW: v.compactW,
+		titleW: textW(appName, 15, false), bigW: bigW, compactW: v.compactW,
 		limitWs: v.limitWs, newLongW: buttonW(v.newLong), newShortW: buttonW(newShortText)}
 	if v.projSel != nil {
 		l.projW = projSelW
