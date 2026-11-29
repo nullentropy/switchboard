@@ -281,10 +281,30 @@ type changeState struct {
 }
 
 var (
-	changeMu    sync.Mutex
-	changeStore = map[*Agent]*changeState{}
-	changeSlots = make(chan struct{}, 2)
+	changeMu     sync.Mutex
+	changeStore  = map[*Agent]*changeState{}
+	changeTimers = map[*Agent]*time.Timer{}
+	changeSlots  = make(chan struct{}, 2)
 )
+
+const changeDelay = 400 * time.Millisecond
+
+func (h *Hub) changesSoon(a *Agent) {
+	if h == nil || a == nil || a == h.Dispatcher {
+		return
+	}
+	changeMu.Lock()
+	defer changeMu.Unlock()
+	if changeTimers[a] != nil {
+		return
+	}
+	changeTimers[a] = time.AfterFunc(changeDelay, func() {
+		changeMu.Lock()
+		delete(changeTimers, a)
+		changeMu.Unlock()
+		h.refreshChanges(a)
+	})
+}
 
 func sessionBase(a *Agent) string {
 	a.mu.Lock()
@@ -369,6 +389,10 @@ func (h *Hub) computeFor(a *Agent) changes {
 
 func (h *Hub) forgetChanges(a *Agent) {
 	changeMu.Lock()
+	if t := changeTimers[a]; t != nil {
+		t.Stop()
+		delete(changeTimers, a)
+	}
 	delete(changeStore, a)
 	changeMu.Unlock()
 }

@@ -34,6 +34,10 @@ func newChangesPane(f *focusView) *changesPane {
 	p := &changesPane{f: f}
 	p.chipStat = caution.RichText().FontSize(11)
 	p.chip = caution.Panel().H(28).Radius(7).Bg("$panelAlt").Border("$edgeSoft", 1)
+	if f.a != f.v.hub.Dispatcher {
+		p.c, p.have = f.v.hub.changesOf(f.a)
+		f.v.hub.ensureChanges(f.a)
+	}
 	p.drawChip()
 	return p
 }

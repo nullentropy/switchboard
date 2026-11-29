@@ -673,11 +673,15 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 	if a != a.hub.Dispatcher && len(said) > 0 {
 		cp := a.takeCheckpoint()
 		a.mu.Lock()
+		first := firstCheckpoint(a.Meta.Checkpoints) == ""
 		for range said {
 			a.Meta.Checkpoints = append(a.Meta.Checkpoints, cp)
 		}
 		a.mu.Unlock()
 		go a.hub.save()
+		if first && cp != "" {
+			a.hub.refreshChanges(a)
+		}
 	}
 	if !running {
 		p, err := a.drv.launch(a)
@@ -740,6 +744,7 @@ func (a *Agent) Restore(n int, before string) error {
 	a.addEntry(Entry{Kind: EntryNote, Text: "Files restored to before “" + oneLine(before) + "”"})
 	a.mu.Unlock()
 	a.changed()
+	a.hub.refreshChanges(a)
 	return nil
 }
 
@@ -902,6 +907,7 @@ func (a *Agent) setDiff(id string, d []fileDiff) {
 			for _, f := range d {
 				a.edited[f.path] = true
 			}
+			a.hub.changesSoon(a)
 		}
 	}
 }
