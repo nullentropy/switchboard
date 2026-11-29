@@ -1,11 +1,21 @@
 package widget
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+
+	_ "golang.org/x/image/webp"
 )
 
 const (
@@ -28,6 +38,13 @@ const (
 	MinShaderH = 40
 	MaxShaderH = 600
 	shaderH    = 200
+
+	MaxImageBytes  = 10 << 20
+	MaxImagesBytes = 64 << 20
+	MinImageH      = 40
+	MaxImageH      = 2000
+	maxImagePixels = 64 << 20
+	imageH         = 480
 )
 
 type Widget struct {
@@ -42,6 +59,7 @@ type Widget struct {
 	Buttons  *Buttons  `json:"buttons,omitempty"`
 	Form     *Form     `json:"form,omitempty"`
 	Shader   *Shader   `json:"shader,omitempty"`
+	Image    *Image    `json:"image,omitempty"`
 }
 
 type Column struct {
@@ -126,6 +144,16 @@ type Shader struct {
 	Animate  bool               `json:"animate,omitempty"`
 }
 
+type Image struct {
+	Path      string  `json:"path"`
+	Caption   string  `json:"caption,omitempty"`
+	MaxHeight float64 `json:"max_height,omitempty"`
+	Data      []byte  `json:"-"`
+	Type      string  `json:"-"`
+	W         int     `json:"-"`
+	H         int     `json:"-"`
+}
+
 type Answer struct {
 	Clicked string            `json:"clicked,omitempty"`
 	Values  map[string]string `json:"values,omitempty"`
@@ -136,7 +164,7 @@ var (
 	fieldNameRE   = regexp.MustCompile(`^[A-Za-z0-9_]{1,40}$`)
 	uniformNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,39}$`)
 	eventRE       = regexp.MustCompile(`(?s)<switchboard-widget id="([a-z0-9_-]{1,40})" kind="([a-z]+)">(.*?)</switchboard-widget>`)
-	Kinds         = []string{"table", "progress", "keyvalue", "chart", "buttons", "form", "shader"}
+	Kinds         = []string{"table", "progress", "keyvalue", "chart", "buttons", "form", "shader", "image"}
 	tones         = []string{"", "neutral", "good", "warn", "bad"}
 )
 
@@ -226,7 +254,71 @@ func (w *Widget) check() error {
 			return missing
 		}
 		return w.Shader.check()
+	case "image":
+		if w.Image == nil {
+			return missing
+		}
+		return w.Image.check()
 	}
+	return nil
+}
+
+func (im *Image) check() error {
+	if strings.TrimSpace(im.Path) == "" {
+		return fmt.Errorf("image: path is empty")
+	}
+	if !filepath.IsAbs(im.Path) {
+		return fmt.Errorf("image: path %q is not absolute", im.Path)
+	}
+	if im.MaxHeight == 0 {
+		im.MaxHeight = imageH
+	}
+	if im.MaxHeight < MinImageH || im.MaxHeight > MaxImageH {
+		return fmt.Errorf("image: max_height %v is outside %d to %d", im.MaxHeight, MinImageH, MaxImageH)
+	}
+	im.Caption = clipRunes(im.Caption, maxCell)
+	return nil
+}
+
+func megabytes(n int) string { return fmt.Sprintf("%.1f MB", float64(n)/(1<<20)) }
+
+func (im *Image) Read() error {
+	st, err := os.Stat(im.Path)
+	if err != nil {
+		return fmt.Errorf("image: %v", err)
+	}
+	if st.IsDir() {
+		return fmt.Errorf("image: %s is a folder", im.Path)
+	}
+	if st.Size() > MaxImageBytes {
+		return fmt.Errorf("image: %s is %s; images up to %s can be shown", im.Path, megabytes(int(st.Size())), megabytes(MaxImageBytes))
+	}
+	data, err := os.ReadFile(im.Path)
+	if err != nil {
+		return fmt.Errorf("image: %v", err)
+	}
+	if err := im.Load(data); err != nil {
+		return fmt.Errorf("image: %s %v", im.Path, err)
+	}
+	return nil
+}
+
+func (im *Image) Load(data []byte) error {
+	if len(data) > MaxImageBytes {
+		return fmt.Errorf("is %s; images up to %s can be shown", megabytes(len(data)), megabytes(MaxImageBytes))
+	}
+	typ := http.DetectContentType(data)
+	if typ != "image/png" && typ != "image/jpeg" && typ != "image/gif" && typ != "image/webp" {
+		return fmt.Errorf("is not a PNG, JPEG, GIF or WebP image")
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+		return fmt.Errorf("could not be read as an image")
+	}
+	if cfg.Width*cfg.Height > maxImagePixels {
+		return fmt.Errorf("is %dx%d; images up to %d megapixels can be shown", cfg.Width, cfg.Height, maxImagePixels>>20)
+	}
+	im.Data, im.Type, im.W, im.H = data, typ, cfg.Width, cfg.Height
 	return nil
 }
 

@@ -269,6 +269,9 @@ func (h *Hub) Remove(a *Agent, dropWorktree bool) {
 	if meta.Repo != "" {
 		dropCheckpoints(meta.Repo, meta.ID)
 	}
+	if dir := imageStoreDir(h, meta.ID); dir != "" {
+		_ = os.RemoveAll(dir)
+	}
 	if dropWorktree {
 		if err := removeWorktree(meta); err != nil {
 			log.Printf("remove worktree %s: %v", meta.Worktree, err)

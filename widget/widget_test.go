@@ -34,6 +34,10 @@ func TestShowWidgetRefusesInputOutsideTheSchemaAndLimits(t *testing.T) {
 		"checkbox field":         `{"kind":"form","form":{"fields":[{"name":"ok","label":"OK","kind":"checkbox"}]}}`,
 		"series lengths differ":  `{"kind":"chart","chart":{"type":"line","series":[{"values":[1,2]},{"values":[1]}]}}`,
 		"three series":           `{"kind":"chart","chart":{"type":"bar","series":[{"values":[1]},{"values":[1]},{"values":[1]}]}}`,
+		"image without a path":   `{"kind":"image","image":{"caption":"Magrathea"}}`,
+		"relative image path":    `{"kind":"image","image":{"path":"shots/magrathea.png"}}`,
+		"image too short":        `{"kind":"image","image":{"path":"/tmp/magrathea.png","max_height":4}}`,
+		"image too tall":         `{"kind":"image","image":{"path":"/tmp/magrathea.png","max_height":4200}}`,
 	}
 	for name, js := range cases {
 		if _, err := Parse(widgetArgs(t, js)); err == nil {

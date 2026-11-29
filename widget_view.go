@@ -70,10 +70,10 @@ func (f *focusView) drawWidget(sh *shown, e Entry) {
 	sh.wid = e.Widget.ID
 	sh.body.Clear()
 	a := f.a
-	sh.body.Add(widgetCard(e, func(ans widget.Answer) { go a.AnswerWidget(e.Widget.ID, ans) }))
+	sh.body.Add(f.widgetCard(e, func(ans widget.Answer) { go a.AnswerWidget(e.Widget.ID, ans) }))
 }
 
-func widgetCard(e Entry, answer func(widget.Answer)) *caution.Node {
+func (f *focusView) widgetCard(e Entry, answer func(widget.Answer)) *caution.Node {
 	w := e.Widget
 	card := caution.VStack().Gap(10).Pad(14).Align("stretch").Border("$edge", 1).Radius(8)
 	if w.Title != "" {
@@ -94,6 +94,8 @@ func widgetCard(e Entry, answer func(widget.Answer)) *caution.Node {
 		card.Add(formWidget(w.Form, e.Answer, answer))
 	case "shader":
 		card.Add(shaderWidget(w.Shader))
+	case "image":
+		card.Add(f.imageWidget(w))
 	}
 	return card
 }

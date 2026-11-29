@@ -17,6 +17,7 @@ const widgetTriggers = "Use show_widget on your own, without waiting to be asked
 	"Show progress for work with more than about three steps, and as each step finishes call show_widget again with the same id to update it in place. " +
 	"Show a chart for numbers compared across items or over time. " +
 	"Show a keyvalue list for a short status summary at the end of a turn. " +
+	"Show an image when you have a screenshot, a before and after pair, or a GIF of a UI change, instead of describing what it looks like. " +
 	"Still write your answer in prose; the widget goes alongside it, not instead of it. " +
 	"Ask the user questions with AskUserQuestion, never with a buttons or form widget."
 
@@ -27,12 +28,19 @@ func (a *Agent) ShowWidget(args map[string]any) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if w.Image != nil {
+		if err := w.Image.Read(); err != nil {
+			return "", err
+		}
+	}
 	a.mu.Lock()
 	res, err := a.putWidget(w, true)
+	dir := imageStoreDir(a.hub, a.Meta.ID)
 	a.mu.Unlock()
 	if err != nil {
 		return "", err
 	}
+	storeWidgetImage(dir, w)
 	a.changed()
 	return res, nil
 }
@@ -54,9 +62,15 @@ func (a *Agent) putWidget(w *widget.Widget, check bool) (string, error) {
 		if check && e.Answer != nil {
 			return "", fmt.Errorf("widget %s was answered, so it cannot change; show a new widget with another id", w.ID)
 		}
+		if err := a.checkImageRoom(w); check && err != nil {
+			return "", err
+		}
 		e.Widget, e.Answer, e.Tool = w, nil, w.Kind
 		e.Rev++
 		return "updated " + w.ID, nil
+	}
+	if err := a.checkImageRoom(w); check && err != nil {
+		return "", err
 	}
 	if check && len(a.widgets) >= widget.MaxIDs {
 		return "", fmt.Errorf("this conversation already has %d widgets, the limit; update one by its id instead", widget.MaxIDs)
@@ -141,6 +155,9 @@ func (a *Agent) widgetResult(id, text string, failed bool) bool {
 	}
 	if w, err := widget.Parse(input); err == nil {
 		w.ID = wid
+		if w.Image != nil && loadWidgetImage(imageStoreDir(a.hub, a.Meta.ID), w) != nil {
+			return true
+		}
 		_, _ = a.putWidget(w, false)
 	}
 	return true
@@ -170,11 +187,12 @@ var widgetToolDef = func() map[string]any {
 	num := map[string]any{"type": "number"}
 	return map[string]any{
 		"name": widgetTool,
-		"description": "Show a widget in this conversation, in Switchboard's window: a table, progress bars, a keyvalue list, a bar or line chart, a row of buttons, a short form, or a fragment shader. " +
+		"description": "Show a widget in this conversation, in Switchboard's window: a table, progress bars, a keyvalue list, a bar or line chart, a row of buttons, a short form, a fragment shader, or an image from a file. " +
 			widgetTriggers + " " +
 			"Text in widgets is plain; markdown and links are not rendered. " +
 			"Returns \"shown <id>\" or \"updated <id>\". Call it again with the same id to replace that widget in place, for example to advance progress bars. " +
 			"Updates to one widget show at most 4 times a second, and a shader widget's animate runs on the GPU between updates, so animate it with u_time rather than repeated calls. A conversation holds at most 50 widgets. " +
+			"An image widget reads the file when you call it and keeps a copy, so it still shows after the file is deleted. Animated GIFs play. The user can click an image to see it larger. " +
 			"When the user clicks a button or submits a form, the widget locks and you get a message <switchboard-widget id=\"<id>\" kind=\"buttons\">{\"clicked\":\"<label>\"}</switchboard-widget>, " +
 			"or {\"values\":{\"<field name>\":\"<value>\"}} for a form. An answered widget cannot be changed; show a new one. Fill in only the object named by kind.",
 		"inputSchema": obj(map[string]any{
@@ -224,6 +242,11 @@ var widgetToolDef = func() map[string]any {
 				"height":  map[string]any{"type": "number", "minimum": widget.MinShaderH, "maximum": widget.MaxShaderH, "description": "Height in logical pixels, 40 to 600. Defaults to 200. The width is the conversation's width."},
 				"animate": map[string]any{"type": "boolean", "description": "Redraw every frame while visible, for shaders that use u_time. Leave out for a still image."},
 			}, "frag"),
+			"image": obj(map[string]any{
+				"path":       str("Absolute path to a PNG, JPEG, GIF or WebP file of up to 10 MB, such as a screenshot you just took. A conversation keeps at most 64 MB of images; replace an image by its id to make room."),
+				"caption":    str("A line under the image, up to 200 characters."),
+				"max_height": map[string]any{"type": "number", "minimum": widget.MinImageH, "maximum": widget.MaxImageH, "description": "Tallest it shows, in logical pixels, 40 to 2000. Defaults to 480. It also never shows wider than the conversation or larger than its own pixel size."},
+			}, "path"),
 		}, "kind"),
 	}
 }()
