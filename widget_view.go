@@ -30,11 +30,11 @@ func wtext(s string, size float64, color string, mono bool) *caution.Node {
 	return caution.RichText(caution.Span{Text: s, Mono: mono}).FontSize(size).Color(color).Selectable()
 }
 
-func (f *focusView) addWidget(e Entry) shown {
+func (f *focusView) addWidget(e Entry, idx int) shown {
 	gutter := caution.Label(f.name()).FontSize(12).Weight(600).W(72).Color("$ink")
 	slot := caution.VStack().Fill(1).Align("stretch")
 	f.list.Add(caution.HStack().Gap(12).Kids(gutter, slot))
-	sh := shown{rev: e.Rev, gutter: gutter, body: slot, idx: len(f.shown), wid: e.Widget.ID}
+	sh := shown{rev: e.Rev, gutter: gutter, body: slot, idx: idx, wid: e.Widget.ID}
 	f.drawWidget(&sh, e)
 	return sh
 }

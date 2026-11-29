@@ -38,6 +38,7 @@ type focusView struct {
 	a *Agent
 
 	node, title, stateL, sub, list, scroll, card, activity, clock, statusBar, bar, composer *caution.Node
+	feed, more                                                                              *caution.Node
 	note, noteBar                                                                           *caution.Node
 	pend                                                                                    *caution.Node
 	icon                                                                                    *stateMark
@@ -46,6 +47,9 @@ type focusView struct {
 	chg                                                                                     *changesPane
 
 	shown      []shown
+	from       int
+	earlier    []chunk
+	opened     bool
 	run        *toolRun
 	state      State
 	pendKey    string
@@ -75,8 +79,19 @@ type workTimer struct {
 type userRow struct {
 	row  *caution.Node
 	text string
+	n    int
 	done bool
 }
+
+type chunk struct {
+	node   *caution.Node
+	lo, hi int
+}
+
+const (
+	openWindow  = 100
+	earlierStep = 200
+)
 
 func (v *View) openFocus(a *Agent) {
 	if v.showFocus(a) && a.Snapshot().State != NeedsYou {
@@ -199,10 +214,10 @@ func (f *focusView) build() {
 		),
 	)
 
-	f.list = caution.VStack().Gap(16).Pad(28).Align("stretch")
+	f.feed = caution.VStack().Pad(28).Align("stretch")
 	f.pend = caution.VStack().Gap(16).Align("stretch")
 	f.scroll = caution.Scroll().StickBottom().NoFade().Kids(
-		caution.VStack().Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).Kids(f.list, f.pend))
+		caution.VStack().Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).Kids(f.feed, f.pend))
 
 	f.card = caution.Panel().Dock("bottom").H(0).Bg("$needBg").Clips()
 	f.work = caution.Panel().Dock("bottom").H(0).Bg("$panelAlt").Clips()
@@ -469,36 +484,20 @@ func (f *focusView) update(s Snapshot) {
 	f.activity.SetColor(map[bool]string{true: tok, false: "$inkDim"}[s.State == NeedsYou || s.State == Failed || s.State == Interrupted || s.State == Waiting || s.State == Background])
 	f.showWork(s.Subs)
 
-	if s.Cleared != f.cleared {
-		f.cleared = s.Cleared
-		f.list.Clear()
-		f.shown, f.run = nil, nil
+	if !f.opened || s.Cleared != f.cleared {
+		f.opened, f.cleared = true, s.Cleared
+		f.startFeed(s.Entries)
 	}
 	for i, e := range s.Entries {
 		if i >= len(f.shown) {
-			f.shown = append(f.shown, f.addEntry(e))
+			f.shown = append(f.shown, f.addEntry(s.Entries, i))
 			continue
 		}
-		if f.shown[i].rev != e.Rev {
+		if f.shown[i].built() && f.shown[i].rev != e.Rev {
 			f.refreshEntry(&f.shown[i], e)
 		}
 	}
-	for n := range f.asks {
-		u := &f.asks[n]
-		if u.done || n >= len(s.Meta.Checkpoints) {
-			continue
-		}
-		u.done = true
-		if s.Meta.Checkpoints[n] == "" {
-			continue
-		}
-		n, text := n, u.text
-		u.row.Add(caution.Panel().W(28).H(20).Kids(
-			icon(icRetry, 13, "$inkFaint").Anchor(caution.A{CenterX: px(0), CenterY: px(0)}),
-			caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Restore files to before this message").
-				OnPick(func(_, _ float64, _ *caution.Node) { f.confirmRestore(n, text) }),
-		))
-	}
+	f.markRestores(s.Meta.Checkpoints)
 
 	f.showQueued(s.Queued, s.State)
 
@@ -518,6 +517,93 @@ func (f *focusView) update(s Snapshot) {
 		}
 	}
 	f.tickClock()
+}
+
+func (sh *shown) built() bool { return sh.body != nil }
+
+func runStart(es []Entry, i int) int {
+	i = max(i, 0)
+	for i > 0 && es[i].Kind == EntryTool && es[i-1].Kind == EntryTool {
+		i--
+	}
+	return i
+}
+
+func (f *focusView) startFeed(es []Entry) {
+	f.feed.Clear()
+	f.more = caution.VStack().Align("stretch")
+	f.list = caution.VStack().Gap(16).Align("stretch")
+	f.from = runStart(es, len(es)-openWindow)
+	f.shown, f.run, f.asks, f.earlier = make([]shown, f.from), nil, nil, nil
+	for hi := f.from; hi > 0; {
+		lo := runStart(es, hi-earlierStep)
+		f.earlier = append(f.earlier, chunk{node: caution.VStack().Gap(16).Align("stretch"), lo: lo, hi: hi})
+		hi = lo
+	}
+	f.feed.Add(f.more)
+	for i := len(f.earlier) - 1; i >= 0; i-- {
+		f.feed.Add(f.earlier[i].node)
+	}
+	f.feed.Add(f.list)
+	f.drawMore()
+}
+
+func (f *focusView) drawMore() {
+	f.more.Clear()
+	if f.from == 0 {
+		return
+	}
+	label := fmt.Sprintf("Show %d earlier", f.from-f.earlier[0].lo)
+	f.more.Kids(
+		caution.HStack().Kids(caution.Button(label).Tip(fmt.Sprintf("%d earlier entries are not shown", f.from)).OnClick(f.showEarlier)),
+		caution.Panel().H(16))
+}
+
+func (f *focusView) showEarlier() {
+	if len(f.earlier) == 0 {
+		return
+	}
+	c := f.earlier[0]
+	f.earlier = f.earlier[1:]
+	snap := f.a.Snapshot()
+	es := snap.Entries
+	if snap.Cleared != f.cleared || c.hi > len(es) {
+		return
+	}
+	recent, run := f.list, f.run
+	f.list, f.run = c.node, nil
+	for i := c.lo; i < c.hi; i++ {
+		f.shown[i] = f.addEntry(es, i)
+	}
+	if f.run != nil {
+		f.fold(f.run)
+	}
+	f.list, f.run = recent, run
+	end := caution.Panel().H(16)
+	c.node.Add(end)
+	end.Reveal()
+	f.from = c.lo
+	f.drawMore()
+	f.markRestores(snap.Meta.Checkpoints)
+}
+
+func (f *focusView) markRestores(cps []string) {
+	for k := range f.asks {
+		u := &f.asks[k]
+		if u.done || u.n >= len(cps) {
+			continue
+		}
+		u.done = true
+		if cps[u.n] == "" {
+			continue
+		}
+		n, text := u.n, u.text
+		u.row.Add(caution.Panel().W(28).H(20).Kids(
+			icon(icRetry, 13, "$inkFaint").Anchor(caution.A{CenterX: px(0), CenterY: px(0)}),
+			caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Restore files to before this message").
+				OnPick(func(_, _ float64, _ *caution.Node) { f.confirmRestore(n, text) }),
+		))
+	}
 }
 
 func (f *focusView) showWork(subs []Sub) {
@@ -614,16 +700,17 @@ type toolRun struct {
 	failed, folded, open    bool
 }
 
-func (f *focusView) addEntry(e Entry) shown {
+func (f *focusView) addEntry(es []Entry, i int) shown {
+	e := es[i]
 	if e.Kind == EntryTool {
-		return f.addTool(e)
+		return f.addTool(e, i)
 	}
 	if f.run != nil {
 		f.fold(f.run)
 		f.run = nil
 	}
 	if e.Kind == EntryWidget {
-		return f.addWidget(e)
+		return f.addWidget(e, i)
 	}
 	gutter := caution.Label("").FontSize(12).Weight(600).W(72)
 	body := caution.VStack().Gap(4).Fill(1).Align("stretch")
@@ -638,7 +725,7 @@ func (f *focusView) addEntry(e Entry) shown {
 		}
 		row := f.copyMenus(caution.HStack().Gap(12).Kids(gutter, body), e.Text, []caution.Span{{Text: e.Text}})
 		f.list.Add(row)
-		f.asks = append(f.asks, userRow{row: row, text: e.Text})
+		f.asks = append(f.asks, userRow{row: row, text: e.Text, n: userIndex(es, i)})
 		return shown{rev: e.Rev, gutter: gutter, body: body}
 	case EntryNote:
 		gutter.SetText("")
@@ -686,7 +773,17 @@ func (f *focusView) confirmRestore(n int, text string) {
 	))
 }
 
-func (f *focusView) addTool(e Entry) shown {
+func userIndex(es []Entry, i int) int {
+	n := 0
+	for _, e := range es[:i] {
+		if e.Kind == EntryUser {
+			n++
+		}
+	}
+	return n
+}
+
+func (f *focusView) addTool(e Entry, idx int) shown {
 	if f.run == nil {
 		r := &toolRun{}
 		r.body = caution.VStack().Gap(2).Align("stretch")
@@ -710,7 +807,6 @@ func (f *focusView) addTool(e Entry) shown {
 	mark := newMark(f.v.set, icCircle, 12, "$inkFaint")
 	name := caution.Label(toolName(e.Tool)).FontSize(12).Color("$inkFaint")
 	timer := caution.Label("").FontSize(12).Color("$inkFaint")
-	idx := len(f.shown)
 	sum := caution.Label(clip(text, 96)).FontSize(12).Mono().Color("$inkDim").Clips()
 	stat := caution.RichText().FontSize(11).W(0)
 	hit := caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Show the output").

@@ -58,7 +58,7 @@ func TestTranscriptMessagesCarryTheCopyMenus(t *testing.T) {
 		{Kind: EntryAssistant, Text: "**hello**"},
 		{Kind: EntryError, Text: "boom"},
 	} {
-		f.addEntry(e)
+		f.addEntry([]Entry{e}, 0)
 		kids := f.list.Children()
 		row := kids[len(kids)-1]
 		if got := menuTitles(row, "context"); !slices.Equal(got, []string{"Copy message"}) {

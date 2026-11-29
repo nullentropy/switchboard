@@ -93,7 +93,7 @@ func TestChipWidthCountsATabToTheNextStop(t *testing.T) {
 func TestErrorEntriesRenderInMonospace(t *testing.T) {
 	v := openView(&Agent{}, &Agent{})
 	v.focus.list = caution.VStack()
-	sh := v.focus.addEntry(Entry{Kind: EntryError, Text: "claude exited: exit status 1"})
+	sh := v.focus.addEntry([]Entry{{Kind: EntryError, Text: "claude exited: exit status 1"}}, 0)
 	rt := findType(sh.body, wire.RichText)
 	if rt == nil {
 		t.Fatal("the error entry has no rich text")
