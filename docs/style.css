@@ -1,31 +1,43 @@
+/* Colour tokens copied from the Graphite theme in style.go. Keep the names in step with the app. */
 :root {
-  --bg: #1d2021;
-  --panel: #282828;
-  --inset: #171919;
-  --edge: #3c3836;
-  --ink: #ebdbb2;
-  --dim: #bdae93;
-  --faint: #928374;
-  --accent: #83a598;
-  --button: #458588;
-  --button-ink: #fbf1c7;
-  --yellow: #fabd2f;
+  --bg: #111317;
+  --ink: #e6e8ec;
+  --inkDim: #a0a6b1;
+  --inkFaint: #6c7380;
+  --panel: #1a1d23;
+  --panelAlt: #16191e;
+  --panelInset: #0e1013;
+  --edge: #2b3039;
+  --edgeSoft: #242830;
+  --control: #232730;
+  --controlEdge: #363c48;
+  --accent: #5b8cff;
+  --codeBg: #0e1013;
+  --stWork: #5b8cff;
+  --stNeed: #f5a524;
+  --stReady: #3ecf8e;
+  --stFail: #f0525c;
+  --stIdle: #5d6470;
+
+  --radiusCard: 12px;
+  --radiusPanel: 8px;
+  --radiusButton: 7px;
+  --radiusChip: 5px;
+  --radiusKbd: 4px;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #fbf1c7;
-    --panel: #f2e5bc;
-    --inset: #ebdbb2;
-    --edge: #d5c4a1;
-    --ink: #3c3836;
-    --dim: #504945;
-    --faint: #7c6f64;
-    --accent: #076678;
-    --button: #076678;
-    --button-ink: #fbf1c7;
-    --yellow: #b57614;
-  }
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/Inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("fonts/JetBrainsMono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
 }
 
 * { box-sizing: border-box; }
@@ -33,8 +45,10 @@
 html {
   background: var(--bg);
   color: var(--ink);
-  font: 17px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font: 16px/1.6 "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-feature-settings: "cv11", "ss01";
   -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
 }
 
 body {
@@ -46,88 +60,197 @@ body {
 header {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 1.5rem 0 0.5rem;
+  gap: 0.625rem;
+  padding: 1.25rem 0;
+  border-bottom: 1px solid var(--edgeSoft);
 }
 
-header h1 { margin: 0; font-size: 1.5rem; }
+header img { width: 32px; height: 32px; }
+header h1 { margin: 0; font-size: 1.125rem; font-weight: 650; letter-spacing: -0.01em; }
 header nav { margin-left: auto; }
 
-h2 { font-size: 1.35rem; margin: 0 0 0.5rem; }
-h3 { font-size: 1.05rem; margin: 1.5rem 0 0.25rem; }
-
-section { padding: 1.75rem 0; border-top: 1px solid var(--edge); }
-section.intro { border-top: 0; }
-
-.lead { font-size: 1.25rem; color: var(--ink); }
-p, li { color: var(--dim); }
-p { margin: 0 0 0.75rem; max-width: 46rem; }
-ul { padding-left: 1.25rem; max-width: 46rem; }
-
-a { color: var(--accent); }
-a:hover { text-decoration-thickness: 2px; }
-
-code, kbd, pre {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.9em;
+header nav a {
+  display: inline-block;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--edgeSoft);
+  border-radius: var(--radiusButton);
+  background: var(--panelAlt);
+  color: var(--inkDim);
+  font-size: 0.875rem;
+  font-weight: 550;
+  text-decoration: none;
 }
 
-code { color: var(--ink); }
+header nav a:hover { color: var(--ink); border-color: var(--controlEdge); }
 
-kbd {
-  border: 1px solid var(--edge);
-  border-radius: 4px;
-  padding: 0 0.3em;
-  background: var(--panel);
+h2 {
+  font-size: 1.3rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  margin: 0 0 0.625rem;
   color: var(--ink);
 }
 
-pre {
-  background: var(--inset);
-  border: 1px solid var(--edge);
-  border-radius: 8px;
-  padding: 0.9rem 1rem;
-  overflow-x: auto;
-  margin: 0.5rem 0 1rem;
+h3 {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 1.75rem 0 0.5rem;
 }
 
-pre code { color: var(--yellow); white-space: pre; }
+section { padding: 2.5rem 0; border-top: 1px solid var(--edgeSoft); }
+section.intro { border-top: 0; padding-top: 3rem; }
 
-.links { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; }
+/* A small state dot before a heading, as the app marks sessions on the board. */
+.st h2::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 0.6rem;
+  border-radius: 50%;
+  vertical-align: 0.18em;
+  background: var(--dot);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dot) 18%, transparent);
+}
+
+.st-work { --dot: var(--stWork); }
+.st-need { --dot: var(--stNeed); }
+.st-ready { --dot: var(--stReady); }
+.st-fail { --dot: var(--stFail); }
+
+.lead { font-size: 1.2rem; line-height: 1.5; color: var(--ink); }
+p, li { color: var(--inkDim); }
+p { margin: 0 0 0.75rem; max-width: 46rem; }
+ul { padding-left: 1.25rem; max-width: 46rem; margin: 0.5rem 0 0; }
+li { margin-bottom: 0.35rem; }
+li::marker { color: var(--inkFaint); }
+
+a { color: var(--accent); text-underline-offset: 0.18em; }
+a:hover { text-decoration-thickness: 2px; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radiusKbd); }
+
+code, kbd, pre {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85em;
+}
+
+code {
+  color: var(--ink);
+  background: var(--codeBg);
+  border-radius: var(--radiusChip);
+  padding: 0.12em 0.4em;
+}
+
+kbd {
+  display: inline-block;
+  border: 1px solid var(--edge);
+  border-radius: var(--radiusKbd);
+  padding: 0 0.4em;
+  background: var(--panelAlt);
+  color: var(--inkDim);
+  font-size: 0.8em;
+  line-height: 1.6;
+}
+
+pre {
+  background: var(--codeBg);
+  border: 1px solid var(--edgeSoft);
+  border-radius: var(--radiusPanel);
+  padding: 0.875rem 1rem;
+  overflow-x: auto;
+  margin: 0.5rem 0 0.875rem;
+}
+
+pre code { padding: 0; background: none; color: var(--ink); white-space: pre; }
+
+.links { display: flex; flex-wrap: wrap; gap: 0.625rem; margin-top: 1.25rem; }
 
 .button {
   display: inline-block;
   padding: 0.5rem 1rem;
-  border-radius: 6px;
-  background: var(--button);
-  color: var(--button-ink);
+  border: 1px solid var(--accent);
+  border-radius: var(--radiusButton);
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 0.9375rem;
   font-weight: 600;
   text-decoration: none;
 }
 
+.button:hover { filter: brightness(1.08); }
+
 .button.quiet {
-  background: transparent;
+  background: var(--control);
   color: var(--ink);
-  border: 1px solid var(--edge);
+  border-color: var(--controlEdge);
 }
 
-figure { margin: 1rem 0 0; }
+figure {
+  margin: 1.5rem 0 0;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--edgeSoft);
+  border-radius: var(--radiusCard);
+  box-shadow: 0 12px 32px -16px rgb(0 0 0 / 0.7);
+}
+
+figure a { display: block; }
 
 figure img {
   display: block;
   width: 100%;
   height: auto;
   border: 1px solid var(--edge);
-  border-radius: 8px;
+  border-radius: var(--radiusPanel);
 }
 
-main { padding-bottom: 2.5rem; }
+main { padding-bottom: 3rem; }
 
-.intro h2 { font-size: 2.1rem; line-height: 1.2; margin: 0.5rem 0 0.75rem; }
+.intro h2 { font-size: 2.25rem; line-height: 1.15; letter-spacing: -0.025em; margin: 0 0 0.75rem; }
 
 @media (max-width: 600px) {
-  html { font-size: 16px; }
-  .intro h2 { font-size: 1.6rem; }
-  .lead { font-size: 1.1rem; }
-  section { padding: 1.25rem 0; }
+  body { padding: 0 1rem; }
+  .intro h2 { font-size: 1.75rem; }
+  .lead { font-size: 1.075rem; }
+  section { padding: 1.75rem 0; }
+  section.intro { padding-top: 2rem; }
+  figure { padding: 4px; border-radius: 10px; }
+  figure img { border-radius: 6px; }
+}
+
+/* Background pixel field behind the header and hero, drawn by page.js. */
+.field {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 40rem;
+  overflow: hidden;
+  z-index: -1;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 50%, transparent);
+  mask-image: linear-gradient(to bottom, #000 50%, transparent);
+}
+
+.field canvas { display: block; image-rendering: pixelated; }
+
+/* Thinking sprites from docs/img/sprites.png, at whole-number scale --k. */
+.sprite {
+  --k: 2;
+  display: inline-block;
+  width: calc(48px * var(--k));
+  height: calc(10px * var(--k));
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  vertical-align: middle;
+}
+
+h2 .sprite { margin-left: 0.75rem; }
+
+.hero-sprite { --k: 4; display: block; margin-bottom: 1.25rem; }
+
+@media (max-width: 600px) {
+  .hero-sprite { --k: 3; margin-bottom: 1rem; }
+  .field { height: 34rem; }
 }

@@ -50,7 +50,7 @@ func (h *Hub) loadClaudeModels() {
 	if checkBin(h, "claude") != nil {
 		return
 	}
-	info, err := claudeInitialize(h.bin("claude"), "")
+	info, err := h.claudeInitialize("")
 	if err != nil {
 		return
 	}
@@ -82,10 +82,14 @@ func (h *Hub) loadCodexModels() {
 	if err != nil {
 		return
 	}
-	if cmd.Start() != nil {
+	if h.start(cmd, false) != nil {
 		return
 	}
-	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	defer func() {
+		platform.KillTree(cmd.Process)
+		_ = cmd.Wait()
+		h.reaped(cmd.Process)
+	}()
 	for _, l := range []string{
 		`{"id":1,"method":"initialize","params":{"clientInfo":{"name":"switchboard","version":"0.1"}}}`,
 		`{"method":"initialized"}`,

@@ -152,7 +152,7 @@ func TestUIDataFiltersMatchTheBoardWhileGoalsAndTotalsCountEverySession(t *testi
 	ford := uiSet(wallSession(t, h, Meta{Title: "Ford", Cwd: "/galaxy/betelgeuse", Goal: "Find the Question"}), NeedsYou, 2)
 	zaphod := uiSet(wallSession(t, h, Meta{Title: "Zaphod", Cwd: "/galaxy/betelgeuse", Goal: "Steal the Heart of Gold"}), Ready, 0.5)
 	marvin := uiSet(wallSession(t, h, Meta{Title: "Marvin", Cwd: "/galaxy/earth"}), Ready, 0.25)
-	h.doneGoals["Steal the Heart of Gold"] = true
+	h.doneGoals["Steal the Heart of Gold"] = time.Now()
 
 	d := uiData(h, uiViewState{})
 	if got, want := uiIDs(d["sessions"]), []string{ford.Meta.ID, arthur.Meta.ID, marvin.Meta.ID}; !reflect.DeepEqual(got, want) {

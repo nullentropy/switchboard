@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/binary"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -18,6 +19,7 @@ var themes = map[string]map[string]string{
 		"stWork": "#5b8cff", "stNeed": "#f5a524", "stReady": "#3ecf8e", "stFail": "#f0525c", "stIdle": "#5d6470", "stBg": "#a78bfa",
 		"phThink": "#4a5160", "phRead": "#3fa7c9", "phEdit": "#8b6cff", "phRun": "#5b8cff", "phTest": "#3ecf8e", "phNone": "#22262e",
 		"workBg": "#1f2532", "hover": "#ffffff0a", "needBg": "#2a2114", "userBg": "#1f2633", "codeBg": "#0e1013",
+		"diffAdd": "#3ecf8e", "diffAddBg": "#15291f", "diffDel": "#f0525c", "diffDelBg": "#2e171b",
 	},
 	"Paper": {
 		"bg": "#eef0f3", "ink": "#1a1d23", "inkDim": "#545c69", "inkFaint": "#8a919c",
@@ -27,6 +29,7 @@ var themes = map[string]map[string]string{
 		"stWork": "#2f6bff", "stNeed": "#d98a00", "stReady": "#169c63", "stFail": "#d93644", "stIdle": "#9aa1ab", "stBg": "#7c4dff",
 		"phThink": "#c3c8d0", "phRead": "#1f8fb5", "phEdit": "#7351f0", "phRun": "#2f6bff", "phTest": "#169c63", "phNone": "#e6e9ee",
 		"workBg": "#f2f6ff", "hover": "#0000000a", "needBg": "#fff6e5", "userBg": "#eaf0ff", "codeBg": "#f0f2f5",
+		"diffAdd": "#12804f", "diffAddBg": "#e2f5e9", "diffDel": "#c42f3c", "diffDelBg": "#fce6e8",
 	},
 	"Phosphor": {
 		"bg": "#050a06", "ink": "#9dffb0", "inkDim": "#5fc77a", "inkFaint": "#3a7a4b",
@@ -36,6 +39,7 @@ var themes = map[string]map[string]string{
 		"stWork": "#5dff86", "stNeed": "#ffd23f", "stReady": "#8dffa8", "stFail": "#ff5f56", "stIdle": "#2f5f3b", "stBg": "#4dd2c4",
 		"phThink": "#1f4a2a", "phRead": "#3fd0a0", "phEdit": "#b0ff5d", "phRun": "#5dff86", "phTest": "#8dffa8", "phNone": "#0d1a10",
 		"workBg": "#102415", "hover": "#9dffb010", "needBg": "#1c1a07", "userBg": "#0d2112", "codeBg": "#040805",
+		"diffAdd": "#8dffa8", "diffAddBg": "#0f2b16", "diffDel": "#ff7a6e", "diffDelBg": "#2b100d",
 	},
 	"Amber": {
 		"bg": "#0b0702", "ink": "#ffcf7a", "inkDim": "#c9953f", "inkFaint": "#7d5a22",
@@ -45,6 +49,7 @@ var themes = map[string]map[string]string{
 		"stWork": "#ffb347", "stNeed": "#ff6b3d", "stReady": "#ffe0a3", "stFail": "#ff4d3d", "stIdle": "#6a4c1c", "stBg": "#e8a0ff",
 		"phThink": "#4a3410", "phRead": "#ffd27a", "phEdit": "#ff9f43", "phRun": "#ffb347", "phTest": "#ffe0a3", "phNone": "#1c1306",
 		"workBg": "#251a09", "hover": "#ffcf7a10", "needBg": "#2a1206", "userBg": "#221607", "codeBg": "#080501",
+		"diffAdd": "#d8e27a", "diffAddBg": "#1e1f08", "diffDel": "#ff6a4d", "diffDelBg": "#2e0f06",
 	},
 	"Gruvbox": {
 		"bg": "#1d2021", "ink": "#ebdbb2", "inkDim": "#bdae93", "inkFaint": "#928374",
@@ -54,6 +59,7 @@ var themes = map[string]map[string]string{
 		"stWork": "#83a598", "stNeed": "#fabd2f", "stReady": "#b8bb26", "stFail": "#fb4934", "stIdle": "#7c6f64", "stBg": "#d3869b",
 		"phThink": "#504945", "phRead": "#8ec07c", "phEdit": "#d3869b", "phRun": "#83a598", "phTest": "#b8bb26", "phNone": "#32302f",
 		"workBg": "#26302f", "hover": "#ebdbb20a", "needBg": "#352a17", "userBg": "#32302f", "codeBg": "#171919",
+		"diffAdd": "#b8bb26", "diffAddBg": "#2c3020", "diffDel": "#fb4934", "diffDelBg": "#3c2221",
 	},
 }
 
@@ -76,16 +82,27 @@ func themeTokens(set Settings, name string) map[string]string {
 		return t
 	}
 	if t := set.Themes[name]; t != nil {
-		if t["stBg"] != "" {
+		if t["stBg"] != "" && t["diffAdd"] != "" {
 			return t
 		}
-		out := map[string]string{"stBg": themes["Gruvbox"]["stBg"]}
+		out := map[string]string{"stBg": themes["Gruvbox"]["stBg"],
+			"diffAdd": t["stReady"], "diffDel": t["stFail"],
+			"diffAddBg": mixHex(t["codeBg"], t["stReady"], 0.16), "diffDelBg": mixHex(t["codeBg"], t["stFail"], 0.16)}
 		for k, v := range t {
 			out[k] = v
 		}
 		return out
 	}
 	return themes["Gruvbox"]
+}
+
+func mixHex(a, b string, f float64) string {
+	ca, cb := hexRGB(a), hexRGB(b)
+	var out [3]int
+	for i := range 3 {
+		out[i] = int(math.Round((ca[i]*(1-f) + cb[i]*f) * 255))
+	}
+	return fmt.Sprintf("#%02x%02x%02x", out[0], out[1], out[2])
 }
 
 func stateToken(s State) string {
@@ -107,9 +124,14 @@ func stateToken(s State) string {
 }
 
 func tokenRGB(set Settings, tok string) (r, g, b float64) {
-	h := strings.ToLower(themeTokens(set, set.Theme)[tok])
+	v := hexRGB(themeTokens(set, set.Theme)[tok])
+	return v[0], v[1], v[2]
+}
+
+func hexRGB(h string) [3]float64 {
+	h = strings.ToLower(h)
 	if len(h) < 7 {
-		return 1, 1, 1
+		return [3]float64{1, 1, 1}
 	}
 	var v [3]float64
 	for i := range 3 {
@@ -125,12 +147,12 @@ func tokenRGB(set Settings, tok string) (r, g, b float64) {
 		}
 		v[i] = float64(x) / 255
 	}
-	return v[0], v[1], v[2]
+	return v
 }
 
 const barFrag = `
 vec4 effect(vec2 uv) {
-  float x = fract(u_time * 0.6);
+  float x = 0.5 - 0.5 * cos(u_time * 1.884956);
   float d = uv.x - x;
   float h = exp(-d * d * 60.0);
   vec3 tint = vec3(tintR, tintG, tintB);

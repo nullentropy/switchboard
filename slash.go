@@ -26,10 +26,10 @@ type claudeInit struct {
 	} `json:"models"`
 }
 
-func claudeInitialize(bin, dir string) (*claudeInit, error) {
+func (h *Hub) claudeInitialize(dir string) (*claudeInit, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := platform.CommandContext(ctx, bin, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose")
+	cmd := platform.CommandContext(ctx, h.bin("claude"), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose")
 	cmd.Dir = dir
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -43,13 +43,14 @@ func claudeInitialize(bin, dir string) (*claudeInit, error) {
 		platform.KillTree(cmd.Process)
 		return nil
 	}
-	if err := platform.StartProcess(cmd, false); err != nil {
+	if err := h.start(cmd, false); err != nil {
 		return nil, err
 	}
 	defer func() {
 		stdin.Close()
 		platform.KillTree(cmd.Process)
 		cmd.Wait()
+		h.reaped(cmd.Process)
 	}()
 	req, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": "commands", "request": map[string]any{"subtype": "initialize"}})
 	if _, err := stdin.Write(append(req, '\n')); err != nil {
@@ -88,7 +89,7 @@ func (h *Hub) commands(provider, dir string) []slashCmd {
 	if ok {
 		return cached
 	}
-	info, err := claudeInitialize(h.bin("claude"), dir)
+	info, err := h.claudeInitialize(dir)
 	if err != nil {
 		return nil
 	}

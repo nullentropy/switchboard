@@ -15,6 +15,8 @@ type tray struct {
 	chips *caution.Node
 	note  *caution.Node
 	said  int
+
+	onChange func()
 }
 
 func newTray(v *View, bg string) *tray {
@@ -118,6 +120,9 @@ func (t *tray) draw() {
 		))
 	}
 	t.box.H(t.height())
+	if t.onChange != nil {
+		t.onChange()
+	}
 }
 
 func thumbs(imgs []Image) *caution.Node {
@@ -143,7 +148,7 @@ func (v *View) dropFiles(files []caution.File, x, y float64) {
 		return
 	}
 	_, h := v.s.Viewport()
-	if v.dialog == nil && y >= h-consoleH-v.cmdTray.height() {
+	if v.dialog == nil && y >= h-consoleH-v.cmdTray.height()-v.dMsgH {
 		v.cmdTray.add(files)
 		return
 	}

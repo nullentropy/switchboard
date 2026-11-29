@@ -187,6 +187,10 @@ func claudeApply(a *Agent, p *proc, m map[string]any) bool {
 				}
 				sum := claudeSummary(name, input)
 				a.toolStart(id, name, sum, claudeStation(name, input))
+				a.setDiff(id, claudeEditDiff(name, input))
+				if bg, _ := input["run_in_background"].(bool); bg {
+					a.Entries[a.toolIdx[id]].BG = true
+				}
 				if (name == "Task" || name == "Agent") && !a.replaying {
 					if a.subs == nil {
 						a.subs = map[string]*Sub{}
@@ -221,6 +225,9 @@ func claudeApply(a *Agent, p *proc, m map[string]any) bool {
 				}
 			}
 			isErr, _ := blk["is_error"].(bool)
+			if !isErr {
+				a.setDiff(id, claudePatchDiff(toolResult(m)))
+			}
 			if a.widgetResult(id, text, isErr) {
 				changed = true
 				continue
@@ -333,6 +340,9 @@ func claudeTask(a *Agent, sub string, m map[string]any) bool {
 		}
 		s.TaskID = str("task_id")
 		s.BG = s.BG || bg
+		if i, ok := a.toolIdx[id]; ok && bg {
+			a.Entries[i].BG = true
+		}
 		if a.subs[id] == nil {
 			if a.subs == nil {
 				a.subs = map[string]*Sub{}
@@ -370,6 +380,14 @@ func claudeTask(a *Agent, sub string, m map[string]any) bool {
 		return changed
 	}
 	return false
+}
+
+func toolResult(m map[string]any) map[string]any {
+	if r, ok := m["tool_use_result"].(map[string]any); ok {
+		return r
+	}
+	r, _ := m["toolUseResult"].(map[string]any)
+	return r
 }
 
 func claudeSummary(name string, in map[string]any) string {
@@ -439,6 +457,11 @@ func (claudeDriver) history(a *Agent) {
 		}
 		if side, _ := m["isSidechain"].(bool); side {
 			continue
+		}
+		if ts, _ := m["timestamp"].(string); ts != "" {
+			if at, err := time.Parse(time.RFC3339, ts); err == nil {
+				a.lastAt = at
+			}
 		}
 		switch m["type"] {
 		case "assistant":

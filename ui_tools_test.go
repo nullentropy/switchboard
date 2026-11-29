@@ -328,3 +328,10 @@ func TestGetUIDescribesTheFormatAndReturnsSavedJSON(t *testing.T) {
 		t.Fatal("got JSON for Default")
 	}
 }
+
+func TestDemoInterfaceSaves(t *testing.T) {
+	_, m := uiToolsFixture(t)
+	if _, err := m.uiCall("save_ui", map[string]any{"interface": demoInterface}); err != nil {
+		t.Fatal(err)
+	}
+}

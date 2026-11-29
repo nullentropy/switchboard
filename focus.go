@@ -22,6 +22,10 @@ type shown struct {
 	end    time.Time
 	detail *caution.Node
 	open   bool
+	sum    *caution.Node
+	stat   *caution.Node
+	hit    *caution.Node
+	isDiff bool
 	run    *toolRun
 	idx    int
 	wid    string
@@ -39,6 +43,7 @@ type focusView struct {
 	icon                                                                                    *stateMark
 	modeSel, agentChip, effortBox                                                           *caution.Node
 	tray                                                                                    *tray
+	chg                                                                                     *changesPane
 
 	shown      []shown
 	run        *toolRun
@@ -85,6 +90,7 @@ func (v *View) showFocus(a *Agent) bool {
 			return false
 		}
 		v.focus.cancelEdit()
+		v.focus.keepDraft()
 		v.focus.node.Remove()
 		v.focus = nil
 	}
@@ -100,6 +106,7 @@ func (v *View) showFocus(a *Agent) bool {
 	if v.shell.Parent() == nil {
 		v.body.Add(v.shell)
 	}
+	caretToEnd(f.composer)
 	v.layoutRail()
 	f.update(a.Snapshot())
 	return true
@@ -111,6 +118,7 @@ func (v *View) closeFocus() {
 	}
 	v.closeDialog()
 	v.focus.cancelEdit()
+	v.focus.keepDraft()
 	v.focus.node.Remove()
 	v.shell.Remove()
 	v.focus = nil
@@ -118,15 +126,12 @@ func (v *View) closeFocus() {
 }
 
 func (v *View) setCompact(on bool) {
-	if on && v.compact.Parent() == nil {
-		v.statsRow.Remove()
-		v.header.Add(v.compact)
-		v.header.H(v.headerH(true))
-	} else if !on && v.statsRow.Parent() == nil {
-		v.compact.Remove()
-		v.header.Add(v.statsRow)
-		v.header.H(v.headerH(false))
+	v.slim = on
+	if v.uiHeadOn {
+		return
 	}
+	v.header.H(v.headerH(on))
+	v.fitHeader()
 }
 
 func (f *focusView) showAgent(s Snapshot) {
@@ -177,14 +182,16 @@ func (f *focusView) build() {
 	f.agentChip = caution.Panel().H(20)
 	f.effortBox = caution.Panel().H(28)
 	f.showAgent(snap)
+	f.chg = newChangesPane(f)
 	top := caution.Panel().Dock("top").H(56).Bg("$titlebar").Kids(
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(14), CenterY: px(0)}).Kids(
 			iconButton(icBack, "All sessions (Esc)", f.v.closeFocus)),
-		caution.VStack().Gap(3).Anchor(caution.A{Left: px(58), Right: px(440), CenterY: px(0)}).Kids(
+		caution.VStack().Gap(3).Anchor(caution.A{Left: px(58), Right: px(600), CenterY: px(0)}).Kids(
 			caution.HStack().Gap(9).Align("center").Kids(f.icon.box, f.title, f.agentChip, f.stateL),
 			f.sub,
 		),
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Right: px(14), CenterY: px(0)}).Kids(
+			f.chg.chip,
 			f.effortBox,
 			f.modeSel.W(150),
 			iconButton(icPause, "Interrupt the turn ("+platform.ModLabel+".)", a.Interrupt),
@@ -211,16 +218,21 @@ func (f *focusView) build() {
 			actBox,
 			hints([][2]string{{"Esc", "leave the message box"}, {"J K", "switch"}, {"Esc Esc", "all sessions"}}), f.clock))
 
-	f.composer = caution.Textarea("").Placeholder(f.hint()).Rows(2).EnterSends().
+	draft := f.v.hub.Draft(a)
+	f.composer = caution.Textarea(draft.Text).Placeholder(f.hint()).Rows(2).EnterSends().
 		Anchor(caution.A{Left: px(20), Right: px(120), Top: px(14), Bottom: px(14)})
 	f.mention = newMentions(f)
 	f.composer.OnInput(func(s string) {
 		f.say("")
 		f.mention.input(s)
+		f.keepDraft()
 	})
 	f.composer.OnTab(f.mention.tab)
 	f.composer.OnSubmit(f.submit)
 	f.tray = newTray(f.v, "$panel")
+	f.tray.imgs = draft.Images
+	f.tray.draw()
+	f.tray.onChange = f.keepDraft
 	f.note = caution.Label("").FontSize(12).Color("$stNeed").Anchor(caution.A{Left: px(24), Right: px(24), CenterY: px(0)})
 	f.noteBar = caution.Panel().Dock("bottom").H(0).Bg("$panel").Clips().Kids(f.note)
 	compose := caution.Panel().Dock("bottom").H(84).Bg("$panel").Kids(
@@ -245,6 +257,16 @@ func (f *focusView) build() {
 	f.node = caution.Panel().Bg("$bg").Anchor(fill()).Kids(dock)
 }
 
+func (f *focusView) keepDraft() {
+	if f.editing == 0 {
+		f.v.hub.SetDraft(f.a, Draft{Text: valueOf(f.composer), Images: f.tray.imgs})
+	}
+}
+
+func (f *focusView) restoreDraft() {
+	f.composer.SetValueNow(f.v.hub.Draft(f.a).Text)
+}
+
 func (f *focusView) submit(s string) {
 	if !f.mention.exact(s) && f.mention.tab(false, s, -1) {
 		return
@@ -262,6 +284,7 @@ func (f *focusView) send(text string) {
 	}
 	f.composer.ClearValue()
 	f.mention.input("")
+	f.keepDraft()
 	if w := strings.Fields(text); len(w) > 0 && w[0] == "/clear" && f.a != f.v.hub.Dispatcher {
 		f.say("/clear is only available in the dispatcher. Clearing a session would drop the context it needs to finish its task.")
 		return
@@ -275,6 +298,7 @@ func (f *focusView) edit(id int) {
 	if f.editing != 0 && f.editing != id {
 		f.a.EndEdit(f.editing, "", false)
 	}
+	f.keepDraft()
 	text, ok := f.a.BeginEdit(id)
 	if !ok {
 		return
@@ -294,7 +318,7 @@ func (f *focusView) editNewest() {
 func (f *focusView) saveEdit(text string) {
 	id := f.editing
 	f.editing = 0
-	f.composer.ClearValue()
+	f.restoreDraft()
 	f.say("")
 	go f.a.EndEdit(id, text, true)
 }
@@ -305,7 +329,7 @@ func (f *focusView) cancelEdit() {
 	}
 	id := f.editing
 	f.editing = 0
-	f.composer.ClearValue()
+	f.restoreDraft()
 	f.say("")
 	go f.a.EndEdit(id, "", false)
 }
@@ -315,7 +339,7 @@ func (f *focusView) sendNow() {
 	if f.editing != 0 {
 		id := f.editing
 		f.editing = 0
-		f.composer.ClearValue()
+		f.restoreDraft()
 		f.say("")
 		go func() {
 			f.a.EndEdit(id, text, true)
@@ -327,6 +351,7 @@ func (f *focusView) sendNow() {
 	f.mention.input("")
 	f.say("")
 	imgs := f.tray.take()
+	f.keepDraft()
 	go f.a.SendNowImages(text, imgs)
 }
 
@@ -686,18 +711,21 @@ func (f *focusView) addTool(e Entry) shown {
 	name := caution.Label(toolName(e.Tool)).FontSize(12).Color("$inkFaint")
 	timer := caution.Label("").FontSize(12).Color("$inkFaint")
 	idx := len(f.shown)
+	sum := caution.Label(clip(text, 96)).FontSize(12).Mono().Color("$inkDim").Clips()
+	stat := caution.RichText().FontSize(11).W(0)
+	hit := caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Show the output").
+		OnPick(func(_, _ float64, _ *caution.Node) { f.toggle(idx) })
 	row := caution.Panel().H(22).Kids(
 		mark.box.Anchor(caution.A{Left: px(-2), CenterY: px(0)}),
 		name.Anchor(caution.A{Left: px(20), CenterY: px(0)}),
-		caution.Label(clip(text, 96)).FontSize(12).Mono().Color("$inkDim").Clips().
-			Anchor(caution.A{Left: px(84), Right: px(60), CenterY: px(0)}),
+		sum.Anchor(caution.A{Left: px(84), Right: px(60), CenterY: px(0)}),
+		stat.Anchor(caution.A{Right: px(60), CenterY: px(0)}),
 		timer.Anchor(caution.A{Right: px(0), CenterY: px(0)}),
-		caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Show the output").
-			OnPick(func(_, _ float64, _ *caution.Node) { f.toggle(idx) }),
+		hit,
 	)
 	slot := caution.VStack().Align("stretch")
 	r.body.Add(caution.VStack().Gap(4).Align("stretch").Kids(row, slot))
-	sh := shown{rev: e.Rev, gutter: name, body: slot, mark: mark, timer: timer, run: r}
+	sh := shown{rev: e.Rev, gutter: name, body: slot, mark: mark, timer: timer, run: r, sum: sum, stat: stat, hit: hit}
 	f.refreshEntry(&sh, e)
 	return sh
 }
@@ -753,9 +781,53 @@ func (f *focusView) refreshEntry(sh *shown, e Entry) {
 	default:
 		sh.mark.set(f.v.set, icLoader, "$stWork")
 	}
+	f.showStat(sh, e)
+	if sh.open && sh.isDiff {
+		sh.detail.Remove()
+		f.showDiff(sh, e)
+	}
 	if e.Failed && !sh.open && e.Detail != "" {
 		f.showDetail(sh, e)
 	}
+}
+
+func (f *focusView) showStat(sh *shown, e Entry) {
+	if len(e.Diff) == 0 {
+		return
+	}
+	added, deleted := diffTotals(e.Diff)
+	w := textW(diffStat(added, deleted), 11, true) + 4
+	sh.stat.SetSpans(statSpans(added, deleted)...).W(w)
+	sh.sum.Anchor(caution.A{Left: px(84), Right: px(60 + w + 10), CenterY: px(0)})
+	sh.hit.Tip("Show the change")
+}
+
+func (f *focusView) showDiff(sh *shown, e Entry) {
+	lines, more := inlineLines(e.Diff)
+	h := float64(len(lines)) * diffRowH
+	dv := newDiffView()
+	dv.still()
+	dv.measure = func() (float64, float64) { return f.inlineW(), h }
+	dv.node.H(h).Radius(6)
+	dv.setLines(lines, "")
+	box := caution.VStack().Gap(4).Align("stretch").Fill(1).Kids(dv.node)
+	if more && f.chg != nil {
+		path := e.Diff[0].path
+		box.Add(caution.HStack().Kids(
+			caution.Panel().H(20).Kids(
+				caution.Label("Open in Changes").FontSize(12).Color("$accent").Anchor(caution.A{Left: px(4), Right: px(4), CenterY: px(0)}),
+				caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("See the whole change to "+shortPath(path)).
+					OnPick(func(_, _ float64, _ *caution.Node) { f.chg.openAt(path) }),
+			).W(textW("Open in Changes", 12, false) + 8)))
+	}
+	sh.detail = caution.HStack().Kids(caution.Panel().W(76), box)
+	sh.body.Add(sh.detail)
+	sh.open, sh.isDiff = true, true
+}
+
+func (f *focusView) inlineW() float64 {
+	w, _ := f.v.s.Viewport()
+	return w - sidebarWidth(float64(f.v.set.SidebarW)) - 2*28 - 76
 }
 
 func (f *focusView) toggle(i int) {
@@ -769,9 +841,14 @@ func (f *focusView) toggle(i int) {
 		sh.open = false
 		return
 	}
-	if i < len(es) {
-		f.showDetail(sh, es[i])
+	if i >= len(es) {
+		return
 	}
+	if e := es[i]; len(e.Diff) > 0 && !e.Failed {
+		f.showDiff(sh, e)
+		return
+	}
+	f.showDetail(sh, es[i])
 }
 
 func (f *focusView) showDetail(sh *shown, e Entry) {
@@ -795,7 +872,7 @@ func (f *focusView) showDetail(sh *shown, e Entry) {
 		caution.VStack().Pad(8).Bg("$codeBg").Radius(6).Align("stretch").Fill(1).Kids(
 			caution.RichText(spans...).FontSize(11).Selectable()))
 	sh.body.Add(sh.detail)
-	sh.open = true
+	sh.open, sh.isDiff = true, false
 }
 
 func (f *focusView) buildCard(s Snapshot) {

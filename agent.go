@@ -92,12 +92,14 @@ type Entry struct {
 	Tool   string
 	Detail string
 	Failed bool
+	BG     bool
 	Rev    int
 	Start  time.Time
 	End    time.Time
 	Widget *widget.Widget
 	Answer *widget.Answer
 	Images []Image
+	Diff   []fileDiff
 }
 
 type Option struct {
@@ -191,6 +193,7 @@ type Agent struct {
 	costBase, procCost float64
 	ctxUsed, ctxWindow int
 	replaying          bool
+	lastAt             time.Time
 	station            string
 	subs               map[string]*Sub
 	subOrder           []string
@@ -263,6 +266,7 @@ type Snapshot struct {
 	Queued         []Queued
 	Cost           float64
 	TurnFrom       time.Time
+	LastAt         time.Time
 	Err            string
 	Station        string
 	Subs           []Sub
@@ -332,7 +336,7 @@ func (a *Agent) Snapshot() Snapshot {
 	return Snapshot{
 		Meta: a.Meta, State: a.State, Activity: a.Activity, Branch: a.Branch,
 		Entries: append([]Entry(nil), a.Entries...), Pending: append([]*Pending(nil), a.Pending...),
-		Cost: a.Cost, TurnFrom: a.TurnFrom, Err: a.Err, Station: a.station, Subs: a.subList(),
+		Cost: a.Cost, TurnFrom: a.TurnFrom, LastAt: a.lastAt, Err: a.Err, Station: a.station, Subs: a.subList(),
 		Marks: append([]Mark(nil), a.marks...), CtxUsed: a.ctxUsed, CtxWindow: a.ctxWindow,
 		Cleared: a.cleared, Queued: a.queued(), ReportedEffort: a.effortSeen,
 	}
@@ -366,6 +370,9 @@ func (a *Agent) adoptSession(id string) {
 }
 
 func (a *Agent) addEntry(e Entry) int {
+	if !a.replaying {
+		a.lastAt = time.Now()
+	}
 	a.Entries = append(a.Entries, e)
 	return len(a.Entries) - 1
 }
@@ -666,13 +673,13 @@ func (a *Agent) Stop() {
 	}
 }
 
-func (a *Agent) kill() {
+func (a *Agent) release() {
 	a.mu.Lock()
 	p := a.p
 	a.stopped = true
 	a.mu.Unlock()
 	if p != nil {
-		p.end(time.Second)
+		_ = p.stdin.Close()
 	}
 }
 
@@ -778,6 +785,12 @@ func (a *Agent) toolEnd(id, detail string, failed bool) bool {
 		a.Activity = "Thinking"
 	}
 	return true
+}
+
+func (a *Agent) setDiff(id string, d []fileDiff) {
+	if i, ok := a.toolIdx[id]; ok && len(d) > 0 {
+		a.Entries[i].Diff = d
+	}
 }
 
 func (a *Agent) ask(p *Pending) {

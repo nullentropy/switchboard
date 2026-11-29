@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	caution "github.com/nullentropy/caution"
 )
@@ -140,15 +141,13 @@ func TestADoneGoalLeavesTheBoardEvenWhileTheBoardShowsOnlyThatGoal(t *testing.T)
 		t.Fatalf("after the dispatcher marked the shown goal done: filter %q, %d on the board", v.goal, len(v.shown))
 	}
 
-	v.showDone = true
-	v.filterGoal("Find the Question")
+	v.showDoneGoal("Find the Question")
 	if len(v.shown) != 1 || v.shown[0] != arthur {
-		t.Fatal("clicking the done goal did not show its sessions")
+		t.Fatal("picking the done goal did not show its sessions")
 	}
-	v.showDone = false
-	v.layoutBoard()
+	v.filterGoal("Find the Question")
 	if v.goal != "" || len(v.shown) != 1 || v.shown[0] != zaphod {
-		t.Fatalf("after hiding the done goals: filter %q, %d on the board", v.goal, len(v.shown))
+		t.Fatalf("after leaving the done goal: filter %q, %d on the board", v.goal, len(v.shown))
 	}
 }
 
@@ -227,29 +226,118 @@ func TestOpenGoalsFitOnTwoRowsAt1440Wide(t *testing.T) {
 	}
 }
 
-func TestTheDoneGoalsChipShowsDoneGoalsAsChipsAfterTheOpenOnes(t *testing.T) {
+func TestTheDoneGoalsChipOpensTheDoneGoalsScreenInsteadOfAddingChips(t *testing.T) {
 	h := newHub(map[string]string{}, filepath.Join(t.TempDir(), "state.json"))
-	v := &View{hub: h, tiles: map[*Agent]*tile{}, body: caution.Panel()}
+	v := &View{hub: h, tiles: map[*Agent]*tile{}, body: caution.Panel(), field: caution.Panel()}
 	v.buildBoard()
 	for _, g := range hitchhikerGoals[:3] {
 		v.addTile(wallSession(t, h, Meta{Title: g, Cwd: t.TempDir(), Goal: g}))
 	}
 	h.SetGoalDone("Build Earth", true, false)
 	h.SetGoalDone("Find the Question", true, false)
-	count := func() int {
-		v.layoutBoard()
-		n := 0
-		for _, r := range v.goals.Children() {
-			n += len(r.Children())
+	v.layoutBoard()
+	n := 0
+	for _, r := range v.goals.Children() {
+		n += len(r.Children())
+	}
+	if n != 2 {
+		t.Fatalf("%d chips, want the open goal and the done goals chip", n)
+	}
+	v.openDoneGoals()
+	if !v.doneOpen() || len(v.doneList.Children()) != 2 {
+		t.Fatalf("done goals screen open %v with %d rows", v.doneOpen(), len(v.doneList.Children()))
+	}
+	v.closeDoneGoals()
+	if v.doneOpen() {
+		t.Fatal("Back left the done goals screen open")
+	}
+}
+
+func TestTheDoneGoalsScreenSaysSoWhenThereAreNone(t *testing.T) {
+	h := newHub(map[string]string{}, "")
+	v := &View{hub: h, tiles: map[*Agent]*tile{}, body: caution.Panel(), field: caution.Panel()}
+	v.buildBoard()
+	v.addTile(wallSession(t, h, Meta{Title: "Arthur", Cwd: t.TempDir(), Goal: "Find the Question"}))
+	v.openDoneGoals()
+	if len(v.doneGoals()) != 0 || len(v.doneList.Children()) != 1 {
+		t.Fatalf("%d done goals, %d rows", len(v.doneGoals()), len(v.doneList.Children()))
+	}
+}
+
+func TestDoneGoalsSortNewestFirstWithUntimedGoalsByActivityAndUnknownLast(t *testing.T) {
+	now := time.Now()
+	h := newHub(map[string]string{}, "")
+	v := &View{hub: h, tiles: map[*Agent]*tile{}, body: caution.Panel()}
+	v.buildBoard()
+	session := func(goal string, active time.Time) {
+		a := wallSession(t, h, Meta{Title: goal, Cwd: t.TempDir(), Goal: goal, Created: active})
+		v.addTile(a)
+	}
+	session("Build Earth", now.Add(-48*time.Hour))
+	session("Find the Question", now.Add(-30*24*time.Hour))
+	session("Rescue the Mice", now.Add(-time.Hour))
+	session("Calm Marvin", time.Time{})
+	session("Escape the Vogons", time.Time{})
+	session("Visit Milliways", now.Add(-10*24*time.Hour))
+	h.doneGoals["Build Earth"] = now.Add(-3 * time.Hour)
+	h.doneGoals["Find the Question"] = now.Add(-20 * 24 * time.Hour)
+	h.doneGoals["Rescue the Mice"] = time.Time{}
+	h.doneGoals["Calm Marvin"] = time.Time{}
+	h.doneGoals["Escape the Vogons"] = time.Time{}
+	h.doneGoals["Visit Milliways"] = time.Time{}
+
+	var got []string
+	for _, g := range v.doneGoals() {
+		got = append(got, g.name)
+	}
+	want := []string{"Rescue the Mice", "Build Earth", "Visit Milliways", "Find the Question", "Calm Marvin", "Escape the Vogons"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("order %q, want %q", got, want)
+	}
+}
+
+func TestReopeningAGoalClearsWhenItWasDoneAndMarkingItAgainSetsANewTime(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	h := newHub(map[string]string{}, path)
+	wallSession(t, h, Meta{Title: "Arthur", Cwd: t.TempDir(), Goal: "Find the Question"})
+
+	before := time.Now()
+	h.SetGoalDone("Find the Question", true, false)
+	first := h.GoalDoneAt("Find the Question")
+	if first.Before(before) {
+		t.Fatalf("done at %v, before it was marked done", first)
+	}
+	if h.SetGoalDone("Find the Question", true, false) || !h.GoalDoneAt("Find the Question").Equal(first) {
+		t.Fatal("marking a done goal done again changed its time")
+	}
+	if at := newHub(map[string]string{}, path).GoalDoneAt("Find the Question"); !at.Equal(first) {
+		t.Fatalf("after a restart done at %v, want %v", at, first)
+	}
+
+	h.SetGoalDone("Find the Question", false, false)
+	if !h.GoalDoneAt("Find the Question").IsZero() || strings.Contains(read(t, path), "doneAt") {
+		t.Fatalf("reopening kept the done time: %s", read(t, path))
+	}
+	h.SetGoalDone("Find the Question", true, false)
+	if !h.GoalDoneAt("Find the Question").After(first) {
+		t.Fatal("marking it done again did not set a new time")
+	}
+}
+
+func TestDoneTimesReadAsAgoForAWeekThenAsADate(t *testing.T) {
+	now := time.Date(2026, 11, 28, 15, 0, 0, 0, time.Local)
+	for at, want := range map[time.Time]string{
+		now.Add(-20 * time.Second):     "just now",
+		now.Add(-5 * time.Minute):      "5m ago",
+		now.Add(-2 * time.Hour):        "2h ago",
+		now.Add(-6 * 24 * time.Hour):   "6d ago",
+		now.Add(-8 * 24 * time.Hour):   "Fri Nov 20",
+		now.Add(-400 * 24 * time.Hour): "Oct 24, 2025",
+		{}:                             "",
+	} {
+		if got := agoLabel(at, now); got != want {
+			t.Errorf("%v: %q, want %q", at, got, want)
 		}
-		return n
-	}
-	if n := count(); n != 2 {
-		t.Fatalf("with done goals hidden: %d chips, want the open goal and the toggle", n)
-	}
-	v.showDone = true
-	if n := count(); n != 4 {
-		t.Fatalf("with done goals shown: %d chips", n)
 	}
 }
 

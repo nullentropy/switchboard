@@ -2,10 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -14,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"switchboard/platform"
 	"switchboard/update"
 )
 
@@ -38,11 +41,14 @@ type Settings struct {
 }
 
 type saved struct {
-	Settings   Settings `json:"settings"`
-	Sessions   []Meta   `json:"sessions"`
-	Dispatcher *Meta    `json:"dispatcher,omitempty"`
-	DoneGoals  []string `json:"doneGoals,omitempty"`
-	UIStarts   int      `json:"uiStarts,omitempty"`
+	Settings   Settings             `json:"settings"`
+	Sessions   []Meta               `json:"sessions"`
+	Dispatcher *Meta                `json:"dispatcher,omitempty"`
+	DoneGoals  []string             `json:"doneGoals,omitempty"`
+	DoneAt     map[string]time.Time `json:"doneAt,omitempty"`
+	UIStarts   int                  `json:"uiStarts,omitempty"`
+	Drafts     map[string]string    `json:"drafts,omitempty"`
+	BarDraft   string               `json:"barDraft,omitempty"`
 }
 
 type Hub struct {
@@ -52,7 +58,7 @@ type Hub struct {
 	mu        sync.Mutex
 	settings  Settings
 	agents    []*Agent
-	doneGoals map[string]bool
+	doneGoals map[string]time.Time
 	views     map[*View]struct{}
 	saveMu    sync.Mutex
 
@@ -62,6 +68,8 @@ type Hub struct {
 	claudeModels []string
 	limits       map[string]Limits
 	quitting     atomic.Bool
+	procMu       sync.Mutex
+	procs        map[*os.Process]struct{}
 	interrupted  []*Agent
 	updateTag    string
 	updateAsked  bool
@@ -71,10 +79,13 @@ type Hub struct {
 	mcp          *mcpServer
 	uiStarts     int
 	uiSkip       bool
+	drafts       map[*Agent]Draft
+	barDraft     Draft
+	draftSave    *time.Timer
 }
 
 func newHub(bins map[string]string, path string) *Hub {
-	h := &Hub{bins: bins, path: path, views: map[*View]struct{}{}, doneGoals: map[string]bool{},
+	h := &Hub{bins: bins, path: path, views: map[*View]struct{}{}, doneGoals: map[string]time.Time{}, procs: map[*os.Process]struct{}{},
 		settings: Settings{Theme: "Gruvbox", Sounds: true, Mode: "default"}}
 	b, err := os.ReadFile(path)
 	if path != "" && err == nil {
@@ -84,11 +95,16 @@ func newHub(bins map[string]string, path string) *Hub {
 		} else {
 			h.settings = s.Settings
 			h.uiStarts = s.UIStarts
+			h.drafts = map[*Agent]Draft{}
+			h.barDraft = Draft{Text: s.BarDraft}
 			for _, g := range s.DoneGoals {
-				h.doneGoals[g] = true
+				h.doneGoals[g] = s.DoneAt[g]
 			}
 			if s.Dispatcher != nil {
 				h.Dispatcher = newAgent(h, *s.Dispatcher)
+				if t := s.Drafts[s.Dispatcher.ID]; t != "" {
+					h.drafts[h.Dispatcher] = Draft{Text: t}
+				}
 				if s.Dispatcher.Launched {
 					h.Dispatcher.drv.history(h.Dispatcher)
 				}
@@ -104,6 +120,9 @@ func newHub(bins map[string]string, path string) *Hub {
 				}
 				go a.refreshBranch()
 				h.agents = append(h.agents, a)
+				if t := s.Drafts[m.ID]; t != "" {
+					h.drafts[a] = Draft{Text: t}
+				}
 			}
 		}
 	}
@@ -261,11 +280,13 @@ func (h *Hub) Remove(a *Agent, dropWorktree bool) {
 			break
 		}
 	}
+	delete(h.drafts, a)
 	m := h.mcp
 	h.mu.Unlock()
 	if m != nil {
 		m.forget(a)
 	}
+	h.forgetChanges(a)
 	h.save()
 	h.each(func(v *View) { v.agentRemoved(a) })
 }
@@ -273,7 +294,14 @@ func (h *Hub) Remove(a *Agent, dropWorktree bool) {
 func (h *Hub) GoalDone(name string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return name != "" && h.doneGoals[name]
+	_, ok := h.doneGoals[name]
+	return name != "" && ok
+}
+
+func (h *Hub) GoalDoneAt(name string) time.Time {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.doneGoals[name]
 }
 
 func (h *Hub) goalSessions(name string) []*Agent {
@@ -294,13 +322,15 @@ func (h *Hub) SetGoalDone(name string, done bool, byUser bool) bool {
 		return false
 	}
 	h.mu.Lock()
-	changed := h.doneGoals[name] != done
+	_, was := h.doneGoals[name]
+	changed := was != done
 	if h.doneGoals == nil {
-		h.doneGoals = map[string]bool{}
+		h.doneGoals = map[string]time.Time{}
 	}
-	if done {
-		h.doneGoals[name] = true
-	} else {
+	switch {
+	case done && !was:
+		h.doneGoals[name] = time.Now()
+	case !done:
 		delete(h.doneGoals, name)
 	}
 	h.mu.Unlock()
@@ -392,16 +422,40 @@ func (h *Hub) Rename(a *Agent, title string) {
 // StopAll ends every process on quit. Each session keeps the state it had
 // before, so the next launch shows it.
 func (h *Hub) StopAll() {
+	h.procMu.Lock()
 	h.quitting.Store(true)
-	var wg sync.WaitGroup
+	h.procMu.Unlock()
+	h.save()
 	for _, a := range append(h.Agents(), h.Dispatcher) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			a.kill()
-		}()
+		a.release()
 	}
-	wg.Wait()
+	h.procMu.Lock()
+	list := slices.Collect(maps.Keys(h.procs))
+	h.procMu.Unlock()
+	platform.EndTrees(list, quitGrace)
+}
+
+const quitGrace = 2 * time.Second
+
+var errQuitting = errors.New("Switchboard is quitting")
+
+func (h *Hub) start(cmd *exec.Cmd, low bool) error {
+	h.procMu.Lock()
+	defer h.procMu.Unlock()
+	if h.quitting.Load() {
+		return errQuitting
+	}
+	if err := platform.StartProcess(cmd, low); err != nil {
+		return err
+	}
+	h.procs[cmd.Process] = struct{}{}
+	return nil
+}
+
+func (h *Hub) reaped(p *os.Process) {
+	h.procMu.Lock()
+	delete(h.procs, p)
+	h.procMu.Unlock()
 }
 
 // takeInterrupted returns the sessions that were mid-turn when Switchboard
@@ -441,16 +495,34 @@ func (h *Hub) save() {
 	h.saveMu.Lock()
 	defer h.saveMu.Unlock()
 	h.mu.Lock()
-	s := saved{Settings: h.settings, UIStarts: h.uiStarts}
+	s := saved{Settings: h.settings, UIStarts: h.uiStarts, BarDraft: savedDraft(h.barDraft)}
 	agents := append([]*Agent(nil), h.agents...)
 	done := maps.Clone(h.doneGoals)
+	drafts := maps.Clone(h.drafts)
 	h.mu.Unlock()
+	keepDraft := func(a *Agent) {
+		if t := savedDraft(drafts[a]); t != "" {
+			if s.Drafts == nil {
+				s.Drafts = map[string]string{}
+			}
+			s.Drafts[a.Meta.ID] = t
+		}
+	}
 	for _, a := range agents {
 		a.mu.Lock()
 		s.Sessions = append(s.Sessions, a.Meta)
-		if g := a.Meta.Goal; done[g] {
-			s.DoneGoals = append(s.DoneGoals, g)
-			delete(done, g)
+		keepDraft(a)
+		if g := a.Meta.Goal; g != "" {
+			if at, ok := done[g]; ok {
+				s.DoneGoals = append(s.DoneGoals, g)
+				if !at.IsZero() {
+					if s.DoneAt == nil {
+						s.DoneAt = map[string]time.Time{}
+					}
+					s.DoneAt[g] = at
+				}
+				delete(done, g)
+			}
 		}
 		a.mu.Unlock()
 	}
@@ -458,6 +530,7 @@ func (h *Hub) save() {
 	if d := h.Dispatcher; d != nil {
 		d.mu.Lock()
 		m := d.Meta
+		keepDraft(d)
 		d.mu.Unlock()
 		s.Dispatcher = &m
 	}
@@ -507,6 +580,7 @@ func (h *Hub) done(a *Agent) {
 		h.flushReports()
 		return
 	}
+	h.refreshChanges(a)
 	s := a.Snapshot()
 	switch {
 	case s.State == Failed:

@@ -55,7 +55,7 @@ func startProc(a *Agent, bin string, args []string, onLine func([]byte)) (*proc,
 	}
 	p := &proc{cmd: cmd, stdin: stdin, stderr: &tailBuf{max: 4096}, done: make(chan struct{}), waits: map[string]chan rpcMsg{}}
 	cmd.Stderr = p.stderr
-	if err := platform.StartProcess(cmd, a != a.hub.Dispatcher); err != nil {
+	if err := a.hub.start(cmd, a != a.hub.Dispatcher); err != nil {
 		return nil, fmt.Errorf("start %s: %w", bin, err)
 	}
 	go func() {
@@ -65,6 +65,7 @@ func startProc(a *Agent, bin string, args []string, onLine func([]byte)) (*proc,
 			onLine(sc.Bytes())
 		}
 		err := cmd.Wait()
+		a.hub.reaped(cmd.Process)
 		close(p.done)
 		a.exited(p, err)
 	}()
@@ -91,21 +92,6 @@ func (p *proc) stop() {
 			platform.KillTree(p.cmd.Process)
 		}
 	}()
-}
-
-func (p *proc) end(grace time.Duration) {
-	_ = p.stdin.Close()
-	platform.TerminateTree(p.cmd.Process)
-	select {
-	case <-p.done:
-		return
-	case <-time.After(grace):
-	}
-	platform.KillTree(p.cmd.Process)
-	select {
-	case <-p.done:
-	case <-time.After(grace):
-	}
 }
 
 func (p *proc) envelope(m map[string]any) map[string]any {

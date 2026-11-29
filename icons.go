@@ -211,9 +211,22 @@ const shimmerFrag = `
 vec4 effect(vec2 uv) {
   vec4 c = src(uv);
   float x = mix(-60.0, u_w + 60.0, fract(u_time / 3.2));
-  float band = exp(-pow((uv.x * u_res.x - x) / 28.0, 2.0));
+  float d = (uv.x * u_res.x - x) / 28.0;
+  float band = exp(-d * d);
   c.rgb = mix(c.rgb, vec3(u_r, u_g, u_b) * c.a, band * 0.55);
   return c;
+}`
+
+const pulseFrag = `
+vec4 effect(vec2 uv) {
+  vec2 p = uv * u_res;
+  vec2 q = abs(p - 0.5 * u_res) - (0.5 * u_res - rad);
+  float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
+  float m = clamp(0.5 - d, 0.0, 1.0);
+  float a = 0.07 * (0.5 - 0.5 * cos(u_time * 1.5708));
+  float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  vec3 c = mix(vec3(baseR, baseG, baseB), vec3(tintR, tintG, tintB), a) + (n - 0.5) * 0.996 / 255.0;
+  return vec4(c * m, m);
 }`
 
 type glint struct {

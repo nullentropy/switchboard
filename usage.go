@@ -181,7 +181,13 @@ func limitColor(p float64) string {
 	return "$inkDim"
 }
 
-const limitBarW = 32
+const (
+	limitBarW     = 32
+	limitLabelGap = 5
+	limitGroupGap = 10
+)
+
+func limitMeterW(label string) float64 { return textW(label, 12, false) + limitLabelGap + limitBarW }
 
 func limitBar(window string, used float64, resets, now time.Time) (float64, string) {
 	tip := fmt.Sprintf("%s window %.0f%% used", window, used)
@@ -201,26 +207,33 @@ func limitMeter(label, window string, used float64, resets time.Time) *caution.N
 	if w := limitBarW * fill; w > 0 {
 		bar.Add(caution.Panel().W(max(w, 2.5)).H(5).Radius(2.5).Bg(limitColor(used)).Anchor(caution.A{Left: px(0), CenterY: px(0)}))
 	}
-	return caution.HStack().Gap(5).Align("center").Tip(tip).Kids(
+	return caution.HStack().Gap(limitLabelGap).Align("center").Tip(tip).Kids(
 		caution.Label(label).FontSize(12).Color("$inkFaint"), bar)
 }
 
 func (v *View) drawLimits() {
 	all := v.hub.Limits()
-	v.limitsBox.Clear()
+	v.limitGroups, v.limitWs = nil, nil
 	for _, p := range providers {
 		l, ok := all[p]
 		if !ok || (!l.HasFive && !l.HasWeek) {
 			continue
 		}
-		group := caution.HStack().Gap(10).Align("center").Kids(
+		group := caution.HStack().Gap(limitGroupGap).Align("center").Kids(
 			caution.Label(providerName(p)).FontSize(12).Color("$inkFaint"))
+		w := textW(providerName(p), 12, false)
 		if l.HasFive {
 			group.Add(limitMeter("5h", "5-hour", l.Five, l.FiveResets))
+			w += limitGroupGap + limitMeterW("5h")
 		}
 		if l.HasWeek {
 			group.Add(limitMeter("7d", "Weekly", l.Week, l.WeekResets))
+			w += limitGroupGap + limitMeterW("7d")
 		}
-		v.limitsBox.Add(group)
+		v.limitGroups = append(v.limitGroups, group)
+		v.limitWs = append(v.limitWs, w)
+	}
+	if v.header != nil {
+		v.fitHeader()
 	}
 }

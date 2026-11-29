@@ -33,38 +33,83 @@ func readPid(t *testing.T, path string) int {
 	return 0
 }
 
-func TestQuittingMidTurnEndsTheAgentAndTheCommandsItStartedPromptly(t *testing.T) {
-	dir := t.TempDir()
+func goneWithin(pid int, d time.Duration) bool {
+	deadline := time.Now().Add(d)
+	for alive(pid) {
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return true
+}
+
+func writeFake(t *testing.T, dir, script string) string {
+	t.Helper()
 	bin := filepath.Join(dir, "claude")
-	script := "#!/bin/sh\ntrap '' TERM\nsleep 600 &\necho $! > " + dir + "/tool\necho $$ > " + dir + "/agent\ncat > /dev/null\nwait\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+script), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	return bin
+}
+
+func TestQuittingMidTurnEndsTheAgentAndEveryCommandItStartedPromptly(t *testing.T) {
+	dir := t.TempDir()
+	bin := writeFake(t, dir, "trap '' TERM\n"+
+		"sleep 600 &\necho $! > "+dir+"/tool\n"+
+		"perl -e 'use POSIX; POSIX::setsid(); $SIG{TERM} = \"IGNORE\"; exec @ARGV' sleep 601 &\necho $! > "+dir+"/detached\n"+
+		"echo $$ > "+dir+"/agent\ncat > /dev/null\nwait\n")
 	h := newHub(map[string]string{"claude": bin}, "")
 	a, err := h.New(Meta{Cwd: dir, Mode: "default"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	go a.Send("compute the question to the ultimate answer")
-	agent, tool := readPid(t, filepath.Join(dir, "agent")), readPid(t, filepath.Join(dir, "tool"))
+	pids := map[string]int{}
+	for _, name := range []string{"agent", "tool", "detached"} {
+		pids[name] = readPid(t, filepath.Join(dir, name))
+	}
 	t.Cleanup(func() {
-		_ = syscall.Kill(agent, syscall.SIGKILL)
-		_ = syscall.Kill(tool, syscall.SIGKILL)
+		for _, pid := range pids {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
 	})
 
 	start := time.Now()
 	h.StopAll()
-	if took := time.Since(start); took > 5*time.Second {
+	if took := time.Since(start); took > 3*time.Second {
 		t.Fatalf("StopAll took %s", took)
 	}
-	if alive(agent) {
-		t.Fatalf("the agent process %d is still running after StopAll returned", agent)
+	for name, pid := range pids {
+		if !goneWithin(pid, 200*time.Millisecond) {
+			t.Errorf("the %s process %d is still running after quit", name, pid)
+		}
 	}
-	deadline := time.Now().Add(time.Second)
-	for alive(tool) && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
+}
+
+func TestQuittingEndsAModelProbeThatHasNotAnswered(t *testing.T) {
+	dir := t.TempDir()
+	bin := writeFake(t, dir, "echo $$ > "+dir+"/probe\nexec sleep 600\n")
+	h := newHub(map[string]string{"claude": bin}, "")
+	go h.loadClaudeModels()
+	probe := readPid(t, filepath.Join(dir, "probe"))
+	t.Cleanup(func() { _ = syscall.Kill(probe, syscall.SIGKILL) })
+
+	start := time.Now()
+	h.StopAll()
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("StopAll took %s", took)
 	}
-	if alive(tool) {
-		t.Fatalf("the agent's command %d is still running after quit", tool)
+	if !goneWithin(probe, 200*time.Millisecond) {
+		t.Fatalf("the model probe %d is still running after quit", probe)
+	}
+}
+
+func TestQuittingWithNothingRunningIsImmediate(t *testing.T) {
+	h := newHub(map[string]string{"claude": "true"}, "")
+	start := time.Now()
+	h.StopAll()
+	if took := time.Since(start); took > 100*time.Millisecond {
+		t.Fatalf("StopAll took %s with nothing running", took)
 	}
 }

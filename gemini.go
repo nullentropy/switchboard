@@ -230,10 +230,6 @@ func geminiContent(call map[string]any) string {
 			t, _ := inner["text"].(string)
 			b.WriteString(t)
 			b.WriteByte('\n')
-		case "diff":
-			path, _ := cm["path"].(string)
-			newText, _ := cm["newText"].(string)
-			fmt.Fprintf(&b, "%s\n%s\n", shortPath(path), newText)
 		}
 	}
 	return b.String()
@@ -325,6 +321,7 @@ func (d *geminiDriver) finish(a *Agent, id string, up map[string]any) bool {
 	if status != "completed" && status != "failed" {
 		return false
 	}
+	a.setDiff(id, geminiDiffs(up))
 	return a.toolEnd(id, geminiContent(up), status == "failed")
 }
 

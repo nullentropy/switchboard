@@ -87,8 +87,11 @@ func (v *View) display() []*Agent {
 }
 
 func (v *View) layoutBoard() {
-	if v.goal != "" && !v.showDone && v.hub.GoalDone(v.goal) {
+	if v.goal != "" && !v.doneFilter && v.hub.GoalDone(v.goal) {
 		v.goal = ""
+	}
+	if v.doneOpen() {
+		v.drawDoneGoals()
 	}
 	disp := v.display()
 	v.shown = disp
@@ -276,49 +279,34 @@ func (v *View) layoutGoals() {
 			caution.ContextItem{Title: "Remove", OnPick: func() { v.confirmRemoveGoal(name) }},
 		), w)
 	}
+	if v.doneFilter && v.hub.GoalDone(v.goal) {
+		name := v.goal
+		title := clip(name, 28)
+		add(caution.Panel().H(30).Radius(15).Border("$accent", 1).Clips().Kids(
+			caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(name+"  ·  Showing this done goal's sessions  ·  Esc shows all").
+				OnPick(func(_, _ float64, _ *caution.Node) { v.filterGoal(name) }),
+			caution.HStack().Gap(7).Align("center").Anchor(caution.A{Left: px(12), CenterY: px(0)}).Kids(
+				icon(icCheck, 13, "$inkFaint"),
+				caution.Label(title).FontSize(13).Weight(600).Color("$inkDim"),
+			),
+		).Context(
+			caution.ContextItem{Title: "Reopen", OnPick: func() { go v.hub.SetGoalDone(name, false, true) }},
+			caution.ContextItem{Title: "Remove", OnPick: func() { v.confirmRemoveGoal(name) }},
+		), 12+13+7+textW(title, 13, false)+12)
+	}
 	if len(done) > 0 {
 		label := fmt.Sprintf("%d done goals", len(done))
 		if len(done) == 1 {
 			label = "1 done goal"
 		}
-		tip, act := "Show done goals", "show"
-		if v.showDone {
-			tip, act = "Hide done goals", "hide"
-		}
 		add(caution.Panel().H(30).Radius(15).Border("$edgeSoft", 1).Clips().Kids(
-			caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(tip).OnPick(func(_, _ float64, _ *caution.Node) {
-				v.showDone = !v.showDone
-				v.layoutBoard()
-			}),
+			caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Show the done goals").
+				OnPick(func(_, _ float64, _ *caution.Node) { v.openDoneGoals() }),
 			caution.HStack().Gap(7).Align("center").Anchor(caution.A{Left: px(12), CenterY: px(0)}).Kids(
 				icon(icCheck, 13, "$inkDim"),
 				caution.Label(label).FontSize(12).Weight(600).Color("$inkDim"),
-				caution.Label(act).FontSize(11).Color("$inkFaint"),
 			),
-		), 12+13+7+textW(label, 12, false)+7+textW(act, 11, false)+8)
-	}
-	if v.showDone {
-		for _, g := range done {
-			name := g.name
-			tip, border := name+"  ·  Show this goal's sessions", "$edgeSoft"
-			if v.goal == name {
-				tip, border = name+"  ·  Showing this goal's sessions  ·  Esc shows all", "$accent"
-			}
-			tip += "  ·  Right-click to Reopen or Remove"
-			title := clip(name, 28)
-			count := fmt.Sprint(len(g.states))
-			add(caution.Panel().H(30).Radius(15).Border(border, 1).Clips().Kids(
-				caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(tip).OnPick(func(_, _ float64, _ *caution.Node) { v.filterGoal(name) }),
-				caution.HStack().Gap(7).Align("center").Anchor(caution.A{Left: px(12), CenterY: px(0)}).Kids(
-					icon(icCheck, 13, "$inkFaint"),
-					caution.Label(title).FontSize(13).Weight(600).Color("$inkDim"),
-					caution.Label(count).FontSize(12).Color("$inkFaint"),
-				),
-			).Context(
-				caution.ContextItem{Title: "Reopen", OnPick: func() { go v.hub.SetGoalDone(name, false, true) }},
-				caution.ContextItem{Title: "Remove", OnPick: func() { v.confirmRemoveGoal(name) }},
-			), 12+13+7+textW(title, 13, false)+7+textW(count, 12, false)+8)
-		}
+		), 12+13+7+textW(label, 12, false)+12)
 	}
 	for _, r := range wrapChips(widths, v.goalsWidth(), 8) {
 		v.goals.Add(caution.HStack().Gap(8).Align("center").Kids(chips[r[0]:r[1]]...))
@@ -593,6 +581,8 @@ func (v *View) bindKeys() {
 			v.openRename(a)
 		}
 	})
+	s.OnKey("c", v.toggleChanges)
+	s.OnKey(platform.ModKey+"+shift+c", v.toggleChanges)
 	s.OnKey("/", v.openPalette)
 	s.OnKey("shift+/", v.openShortcuts)
 	s.OnKey("?", v.openShortcuts)
@@ -601,8 +591,12 @@ func (v *View) bindKeys() {
 		switch {
 		case v.focus != nil && v.focus.editing != 0:
 			v.focus.cancelEdit()
+		case v.focus != nil && v.focus.chg.isOpen():
+			v.focus.chg.close()
 		case v.focus != nil:
 			v.closeFocus()
+		case v.doneOpen():
+			v.closeDoneGoals()
 		case v.goal != "":
 			v.filterGoal(v.goal)
 		case v.project != "":
@@ -621,6 +615,7 @@ type paletteItem struct {
 }
 
 func (v *View) filterGoal(name string) {
+	v.doneFilter = false
 	if v.goal == name {
 		v.goal = ""
 	} else {
@@ -673,6 +668,7 @@ func (v *View) paletteItems() []paletteItem {
 		{"Write a message", platform.ModLabel + "L", icSend, v.focusInput, "Actions"},
 		{"Next session that needs you", platform.ModLabel + "J", icHand, v.nextWaiting, "Actions"},
 		{"All sessions", platform.ModLabel + "0", icLayers, v.closeFocus, "Actions"},
+		{"Show done goals", "", icCheck, v.openDoneGoals, "Actions"},
 		{"Keyboard shortcuts", "?", icKeys, v.openShortcuts, "Actions"},
 		{"Settings", platform.ModLabel + ",", icSettings, v.openSettings, "Actions"},
 		{"Check for updates", "", icRetry, v.checkForUpdates, "Actions"},
@@ -893,7 +889,7 @@ func (v *View) buildEmpty() *caution.Node {
 	} {
 		ex := ex
 		examples.Add(caution.Panel().H(40).Bg("$panel").Radius(8).Border("$edgeSoft", 1).Kids(
-			caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { v.cmd.SetValueNow(ex); v.cmd.Focus() }),
+			caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { v.cmd.SetValueNow(ex); v.keepBarDraft(); v.cmd.Focus() }),
 			caution.HStack().Gap(10).Align("center").Anchor(caution.A{Left: px(14), Right: px(14), CenterY: px(0)}).Kids(
 				icon(icSparkles, 14, "$accent"),
 				caution.Label(ex).FontSize(13).Color("$inkDim"),
@@ -924,10 +920,10 @@ func (v *View) openShortcuts() {
 		{"A  " + platform.ModLabel + "Y", "Allow what the selected or first waiting session asks"}, {platform.ShiftLabel + "A  " + platform.ShiftLabel + platform.ModLabel + "Y", "Always allow it for that session"},
 		{"D  " + platform.ShiftLabel + platform.ModLabel + "D", "Deny it"}, {platform.ModLabel + "J", "Jump to the next session that needs you"}, {".", "Interrupt the turn"},
 		{platform.ModLabel + "E", "Edit the newest pending message"}, {platform.ShiftLabel + platform.ModLabel + "E", "Interrupt and send pending messages now"},
-		{"R", "Rename"}, {platform.ModLabel + platform.BackspaceLabel, "Remove"}, {"Esc", "Leave the message box, then back to all sessions"}, {platform.ModLabel + ",", "Settings"},
+		{"C  " + platform.ShiftLabel + platform.ModLabel + "C", "Show what the session changed in its folder"}, {"R", "Rename"}, {platform.ModLabel + platform.BackspaceLabel, "Remove"}, {"Esc", "Leave the message box, then back to all sessions"}, {platform.ModLabel + ",", "Settings"},
 	} {
 		rows.Add(caution.HStack().Kids(kbd(h[0])))
 		rows.Add(caution.Label(h[1]).FontSize(13).Color("$inkDim"))
 	}
-	v.showDialog(caution.Dialog("Keyboard shortcuts").CardSize(520, 590).Kids(rows))
+	v.showDialog(caution.Dialog("Keyboard shortcuts").CardSize(520, 620).Kids(rows))
 }

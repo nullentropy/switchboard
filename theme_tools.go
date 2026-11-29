@@ -19,6 +19,7 @@ var tokenRoles = map[string]string{
 	"phRun": "activity strip: running commands", "phTest": "activity strip: testing", "phNone": "activity strip: nothing",
 	"workBg": "working tile fill", "hover": "hover tint, usually translucent", "needBg": "needs-you card fill",
 	"userBg": "your messages and the open session's row", "codeBg": "code blocks",
+	"diffAdd": "added lines in diffs", "diffAddBg": "added line fill in diffs", "diffDel": "removed lines in diffs", "diffDelBg": "removed line fill in diffs",
 }
 
 var hexColor = regexp.MustCompile(`^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)

@@ -263,14 +263,18 @@ func (d *codexDriver) item(a *Agent, it map[string]any, done bool) bool {
 	status, _ := it["status"].(string)
 	detail, _ := it["aggregatedOutput"].(string)
 	if typ == "fileChange" {
-		var b strings.Builder
 		changes, _ := it["changes"].([]any)
-		for _, c := range changes {
-			ch, _ := c.(map[string]any)
-			diff, _ := ch["diff"].(string)
-			b.WriteString(diff)
+		if ds := codexChangeDiffs(changes); len(ds) > 0 {
+			a.setDiff(id, ds)
+		} else {
+			var b strings.Builder
+			for _, c := range changes {
+				ch, _ := c.(map[string]any)
+				diff, _ := ch["diff"].(string)
+				b.WriteString(diff)
+			}
+			detail = b.String()
 		}
-		detail = b.String()
 	}
 	if e, ok := it["error"].(map[string]any); ok {
 		detail, _ = e["message"].(string)

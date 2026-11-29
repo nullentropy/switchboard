@@ -5,11 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Switchboard: stop babysitting terminals</title>
 <meta name="description" content="Your agents do the work. Switchboard lets you know, politely, when one of them needs you.">
-<meta name="color-scheme" content="dark light">
+<meta name="color-scheme" content="dark">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<script src="img/sprites.js" defer></script>
+<script src="page.js" defer></script>
 </head>
 <body>
+<div class="field" aria-hidden="true"></div>
 <header>
   <img src="icon.svg" alt="" width="40" height="40">
   <h1>Switchboard</h1>
@@ -18,6 +21,7 @@
 
 <main>
 <section class="intro">
+  <span class="sprite hero-sprite" aria-hidden="true"></span>
   <h2>Stop babysitting terminals.</h2>
   <p class="lead">Your agents do the work. Switchboard lets you know, politely, when one of them needs you.</p>
   <p class="links">
@@ -26,27 +30,27 @@
   </p>
   <figure><a href="img/board.webp">
     <img src="img/board.webp" width="1600" height="1000"
-      alt="The Switchboard board: one session waiting for approval, five working, one failed, and a goal called Find the Question with three sessions."></a>
+      alt="The Switchboard board: one session waiting for approval, five working, one failed, a goal called Find the Question with three sessions, a chip for one done goal, and the dispatcher's last message above the input."></a>
   </figure>
 </section>
 
-<section>
+<section class="st st-need">
   <h2>Nothing slips past you</h2>
   <p>Claude Code, Codex and Gemini, all on one board.
   Whoever is waiting on you is always on top, which is more than can be said for most queues.</p>
 </section>
 
-<section>
+<section class="st st-ready">
   <h2>Undo is built in</h2>
   <p>Every message is a checkpoint. If a turn goes sideways, rewind the files and carry on as if nothing happened. Mostly harmless, fully reversible.</p>
   <figure><a href="img/session.webp">
     <img src="img/session.webp" width="1600" height="1000" loading="lazy"
-      alt="An open Gemini session showing its messages and tool calls, with the list of other sessions on the left."></a>
+      alt="An open Claude session showing its messages, tool calls and a running helper, with the list of other sessions on the left."></a>
   </figure>
 </section>
 
-<section>
-  <h2>Delegate the delegating</h2>
+<section class="st st-work">
+  <h2>Delegate the delegating <span class="sprite" aria-hidden="true"></span></h2>
   <p>Tell the dispatcher what you want. It staffs the job and calls you when it's done. It does not hold meetings about it.</p>
   <p>Every move it makes is an MCP tool call into Switchboard.</p>
   <figure><a href="img/dispatcher.webp">

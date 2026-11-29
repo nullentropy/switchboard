@@ -15,11 +15,12 @@ type tile struct {
 	v *View
 	a *Agent
 
-	icon, miniIcon                                                     *stateMark
-	node, title, agent, badge, status, trail, where, meta, action, bar *caution.Node
-	card, row, fix, edge, mini, miniTitle, miniAgent, miniLine         *caution.Node
-	trailRow, miniBadge, miniMeta                                      *caution.Node
-	statusFX                                                           glint
+	icon, miniIcon                                                       *stateMark
+	node, title, agent, badge, status, trail, where, meta, action, pulse *caution.Node
+	card, row, fix, mini, miniTitle, miniAgent, miniLine                 *caution.Node
+	trailRow, miniBadge, miniMeta, diff                                  *caution.Node
+	statusFX                                                             glint
+	targets                                                              []*caution.Node
 
 	snap     Snapshot
 	state    State
@@ -91,6 +92,7 @@ func newTile(v *View, a *Agent) *tile {
 	t.trail = caution.Label("").FontSize(12).Mono().Color("$inkFaint").Clips().Fill(1)
 	t.where = caution.Label("").FontSize(11).Color("$inkFaint").Clips().Fill(1)
 	t.meta = caution.Label("").FontSize(11).Mono().Color("$inkFaint")
+	t.diff = changeTag()
 	t.action = caution.HStack().Gap(6).Align("center")
 	t.fix = caution.HStack().Gap(8).Align("center").H(0)
 	t.trailRow = caution.HStack().Align("center").H(18).Clips().Kids(t.trail)
@@ -100,13 +102,12 @@ func newTile(v *View, a *Agent) *tile {
 		caution.HStack().Align("center").Kids(t.status),
 		t.fix,
 		t.trailRow,
-		caution.HStack().Gap(10).Align("center").H(28).Kids(t.where, t.meta, t.action),
+		caution.HStack().Gap(10).Align("center").H(28).Kids(t.where, t.diff, t.meta, t.action),
 	)
 	ctx := v.sessionMenu(a)
-	t.edge = caution.Panel().W(3)
-	t.node = caution.Panel().H(tileH).Bg("$panel").Radius(tileRadius).Border("$edgeSoft", 1).Clips().
-		Kids(caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { open() }), t.edge, content).
-		Context(ctx...)
+	t.pulse = caution.Panel()
+	t.node = caution.Panel().Radius(tileRadius).Clips().H(tileH).Context(ctx...).Kids(
+		t.pulse, caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { open() }), content)
 
 	t.miniIcon = newMark(v.set, icCheck, 15, "$stReady")
 	t.miniTitle = caution.Label("").FontSize(13).Weight(600)
@@ -121,6 +122,8 @@ func newTile(v *View, a *Agent) *tile {
 			caution.HStack().Kids(caution.Panel().W(19), t.miniLine),
 		),
 	).Context(ctx...)
+	t.showChanges(v.hub.changesOf(a))
+	v.hub.ensureChanges(a)
 	return t
 }
 
@@ -163,10 +166,11 @@ func (t *tile) update(s Snapshot) {
 		t.pendKey = key
 		t.buildAction(s)
 		t.buildFix(s)
-		t.card, t.row = nil, nil
+		t.card, t.row, t.targets = nil, nil, nil
 		if s.State == NeedsYou && len(s.Pending) > 0 {
-			t.card = t.inboxCard(s)
-			t.row = t.inboxRow(s)
+			t.card, t.row = t.inboxCard(s), t.inboxRow(s)
+			t.targets = []*caution.Node{t.card, t.row}
+			t.setTarget(false)
 		}
 		t.restyle()
 	}
@@ -219,15 +223,12 @@ func (t *tile) setSelected(on bool) {
 }
 
 func (t *tile) setTarget(on bool) {
-	for _, n := range []*caution.Node{t.card, t.row} {
-		if n == nil {
-			continue
-		}
-		if on {
-			n.Border("$accent", 2)
-		} else {
-			n.Border("$edgeSoft", 1)
-		}
+	ring, rw := "$edgeSoft", 1.0
+	if on {
+		ring, rw = "$stNeed", 2.0
+	}
+	for _, n := range t.targets {
+		n.Bg("$needBg").Border(ring, rw)
 	}
 }
 
@@ -266,8 +267,11 @@ func (t *tile) updateTrail(s Snapshot) {
 			continue
 		}
 		step := trailLabel(e)
-		if e.Failed {
-			step += " ✗"
+		switch {
+		case e.Failed:
+			step += " failed"
+		case e.BG:
+			step += " in background"
 		}
 		steps = append(steps, step)
 	}
@@ -472,9 +476,8 @@ func (t *tile) inboxCard(s Snapshot) *caution.Node {
 	if !s.TurnFrom.IsZero() {
 		waited = elapsed(time.Since(s.TurnFrom))
 	}
-	return caution.Panel().H(76).Bg("$needBg").Radius(12).Border("$edgeSoft", 1).Clips().Kids(
+	return caution.Panel().Radius(12).Clips().H(76).Kids(
 		caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { t.v.select_(a); t.v.openFocus(a) }),
-		caution.Panel().W(4).Bg("$stNeed").RadiusCorners(10, 0, 0, 10).Anchor(caution.A{Left: px(2), Top: px(2), Bottom: px(2)}),
 		caution.HStack().Gap(14).Align("center").Anchor(caution.A{Left: px(18), Right: px(16), Top: px(0), Bottom: px(0)}).Kids(
 			icon(icHand, 18, "$stNeed"),
 			caution.VStack().Gap(6).Fill(1).Kids(
@@ -523,9 +526,8 @@ func (t *tile) inboxRow(s Snapshot) *caution.Node {
 			caution.Button("Allow  A").Primary().OnClick(func() { a.Answer(p.ReqID, true, false, nil) }),
 		}
 	}
-	return caution.Panel().H(52).Bg("$needBg").Radius(10).Border("$edgeSoft", 1).Clips().Kids(
+	return caution.Panel().Radius(10).Clips().H(52).Kids(
 		caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { t.v.select_(a); t.v.openFocus(a) }),
-		caution.Panel().W(4).Bg("$stNeed").RadiusCorners(8, 0, 0, 8).Anchor(caution.A{Left: px(2), Top: px(2), Bottom: px(2)}),
 		caution.HStack().Gap(12).Align("center").Anchor(caution.A{Left: px(16), Right: px(12), Top: px(0), Bottom: px(0)}).Kids(
 			icon(icHand, 16, "$stNeed"),
 			caution.Label(clip(s.Meta.Title, 22)).FontSize(13).Weight(620),
@@ -573,11 +575,6 @@ func (t *tile) restyle() {
 	if t.state == Working || t.state == Starting {
 		bg = "$workBg"
 	}
-	edge := bg
-	if t.state == Failed {
-		edge = "$stFail"
-	}
-	t.node.Bg(bg)
 	title := "$ink"
 	if t.state == Ready || t.state == Stopped {
 		title = "$inkDim"
@@ -587,17 +584,21 @@ func (t *tile) restyle() {
 	if t.selected {
 		border, bw = "$accent", 2.0
 	}
-	t.node.Border(border, bw)
 	t.mini.Border(border, bw)
-	t.edge.Bg(edge).Anchor(caution.A{Left: px(bw), Top: px(tileRadius), Bottom: px(tileRadius)})
-	if t.bar != nil {
-		t.bar.Remove()
-		t.bar = nil
+	switch {
+	case !t.selected:
+	case t.state == Failed:
+		border = "$stFail"
+	case t.state == Working || t.state == Starting:
+		border = "$stWork"
 	}
+	t.node.Bg(bg).Border(border, bw)
+	t.pulse.Clear()
+	t.pulse.Anchor(caution.A{Left: px(bw), Top: px(bw), Right: px(bw), Bottom: px(bw)})
 	if t.state == Working || t.state == Starting {
 		r, g, b := tokenRGB(t.v.set, "stWork")
-		t.bar = caution.Shader(caution.FX{Frag: barFrag, Animate: true, Uniforms: map[string]float64{"tintR": r, "tintG": g, "tintB": b}}).H(2).
-			Anchor(caution.A{Left: px(tileRadius), Right: px(tileRadius), Top: px(bw)})
-		t.node.Add(t.bar)
+		wr, wg, wb := tokenRGB(t.v.set, "workBg")
+		t.pulse.Add(caution.Shader(caution.FX{Frag: pulseFrag, Animate: true, Uniforms: map[string]float64{
+			"tintR": r, "tintG": g, "tintB": b, "baseR": wr, "baseG": wg, "baseB": wb, "rad": tileRadius - bw}}).Anchor(fill()))
 	}
 }

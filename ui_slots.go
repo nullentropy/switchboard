@@ -155,13 +155,15 @@ func (v *View) mountHeader(data map[string]any) {
 			return
 		}
 		v.uiHeadOn = false
+		v.uiHead = nil
 		v.header.Clear()
 		v.uiPark.Clear()
 		stats := v.statsRow
-		if v.focus != nil {
+		if v.slim {
 			stats = v.compact
 		}
-		v.header.H(v.headerH(v.focus != nil)).Kids(v.headBrand, stats, v.headRight)
+		v.header.H(v.headerH(v.slim)).Kids(v.headBrand, stats, v.headRight)
+		v.fitHeader()
 		return
 	}
 	v.header.Clear()
@@ -169,15 +171,13 @@ func (v *View) mountHeader(data map[string]any) {
 		v.uiHeadOn = true
 		v.uiPark.Kids(v.statsRow, v.compact)
 	}
-	inset := 0.0
-	if v.native {
-		inset = 72
-	}
 	h := v.headerH(false)
 	if x, ok := head.Prop("height").(float64); ok && x > 0 {
 		h = x
 	}
-	v.header.H(h).Add(head.Anchor(caution.A{Left: px(inset), Right: px(0), Top: px(0), Bottom: px(0)}))
+	v.uiHead = head
+	v.placeHeader()
+	v.header.H(h).Add(head)
 }
 
 func (v *View) mountEmpty(data map[string]any) {

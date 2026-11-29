@@ -136,7 +136,8 @@ func snapshotTree(dir string) (string, error) {
 	}
 	defer os.Remove(f.Name())
 	seeded := false
-	if idx, err := git(dir, nil, "rev-parse", "--path-format=absolute", "--git-path", "index"); err == nil {
+	idx, err := git(dir, nil, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err == nil {
 		if src, err := os.Open(idx); err == nil {
 			_, err = io.Copy(f, src)
 			src.Close()
@@ -144,6 +145,10 @@ func snapshotTree(dir string) (string, error) {
 		}
 	}
 	f.Close()
+	if st, err := os.Stat(idx); seeded && err == nil {
+		// Git trusts a cached entry unless it is as new as the index file, so a fresh copy would hide same-size edits made in the second of the last index write.
+		_ = os.Chtimes(f.Name(), st.ModTime(), st.ModTime())
+	}
 	if !seeded {
 		os.Remove(f.Name())
 	}
