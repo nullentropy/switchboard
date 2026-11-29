@@ -161,6 +161,7 @@ type Meta struct {
 	Cost        *float64          `json:"cost,omitempty"`
 	TurnBy      string            `json:"turnBy,omitempty"`
 	Touched     map[string]string `json:"touched,omitempty"`
+	Tools       map[string]string `json:"tools,omitempty"`
 }
 
 type driver interface {
@@ -642,7 +643,9 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 		a.procCost = 0
 	}
 	running := a.p != nil
+	toolsMoved := false
 	if !running {
+		toolsMoved = a.noteToolChanges()
 		a.stopped = false
 		a.procModel = a.Meta.Model
 		a.effortSeen = ""
@@ -665,6 +668,9 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 	a.Meta.ResumeAt = time.Time{}
 	goal := a.Meta.Goal
 	a.mu.Unlock()
+	if toolsMoved {
+		go a.hub.save()
+	}
 	a.hub.reopenGoal(goal)
 	if old != nil {
 		old.stop()

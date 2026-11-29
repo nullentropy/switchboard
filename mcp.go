@@ -184,9 +184,9 @@ func (m *mcpServer) dispatch(session *Agent, req rpcReq) (any, error) {
 		return map[string]any{}, nil
 	case "tools/list":
 		if session != nil {
-			return map[string]any{"tools": []map[string]any{widgetToolDef, annotateToolDef}}, nil
+			return map[string]any{"tools": sessionTools()}, nil
 		}
-		return map[string]any{"tools": append(append(append(append(append([]map[string]any(nil), toolDefs...), themeToolDefs...), spriteToolDefs...), uiToolDefs...), widgetToolDef)}, nil
+		return map[string]any{"tools": dispatcherTools()}, nil
 	case "tools/call":
 		var p struct {
 			Name      string         `json:"name"`
