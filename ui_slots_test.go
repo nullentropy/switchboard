@@ -59,15 +59,16 @@ func uiSlotFixture(t *testing.T, sessions bool, ifaces map[string]string, on str
 	}
 	h.settings.Interface = on
 	v := &View{hub: h, set: h.Settings(), tiles: map[*Agent]*tile{}, cols: 3, stats: map[string]*caution.Node{}}
-	v.wall = caution.Scroll().Kids(v.buildBoard())
+	v.boardPark = caution.Panel().H(boardParkH)
+	v.wall = caution.Scroll().Kids(v.buildBoard(), park(v.boardPark))
 	v.emptyGo = caution.VStack().Kids(caution.Label("No sessions yet"))
 	v.empty = v.emptyGo
 	v.field = caution.Panel().Kids(v.wall)
 	v.headBrand = caution.HStack().Kids(caution.Label("Switchboard"))
 	v.headRight = caution.HStack()
 	v.statsRow, v.compact = caution.HStack().Kids(caution.Label("Need you")), caution.RichText()
-	v.header = caution.Panel().Kids(v.headBrand, v.statsRow, v.headRight)
 	v.uiBar, v.uiPark, v.rule = caution.Panel().H(0), caution.Panel(), caution.Panel()
+	v.header = caution.Panel().Kids(park(v.uiPark), v.headBrand, v.statsRow, v.headRight)
 	v.body = caution.Panel().Kids(v.field)
 	v.root = caution.DockPanel().Kids(v.header, v.uiBar, v.rule, v.body)
 	v.cmd = caution.TextField("")
@@ -96,6 +97,18 @@ func (w *uiSlotWorld) openRail(a *Agent) {
 	w.v.layoutRail()
 }
 
+func wallKids(v *View) []*caution.Node {
+	return slices.DeleteFunc(v.wall.Children(), func(n *caution.Node) bool { return n == v.boardPark.Parent() })
+}
+
+func wallTexts(v *View) []string {
+	var out []string
+	for _, n := range wallKids(v) {
+		out = append(out, uiTexts(n)...)
+	}
+	return out
+}
+
 func uiHasText(texts []string, sub string) bool {
 	return slices.ContainsFunc(texts, func(s string) bool { return strings.Contains(s, sub) })
 }
@@ -116,7 +129,7 @@ func TestUISlotsDefaultKeepsTheGoWindow(t *testing.T) {
 	if v.ui != nil {
 		t.Fatal("Default should load no interface")
 	}
-	if kids := v.wall.Children(); len(kids) != 1 || kids[0] != v.boardStack {
+	if kids := wallKids(v); len(kids) != 1 || kids[0] != v.boardStack {
 		t.Fatal("the wall should hold the Go board")
 	}
 	if v.headBrand.Parent() != v.header || v.statsRow.Parent() != v.header {
@@ -137,7 +150,7 @@ func TestUISlotsAnInterfaceReplacesEverySlot(t *testing.T) {
 	if !uiHasText(head, "HEAD 1 need") || v.headBrand.Parent() == v.header || v.statsRow.Parent() == v.header {
 		t.Fatalf("header: %v", head)
 	}
-	wall := uiTexts(v.wall)
+	wall := wallTexts(v)
 	if !uiHasText(wall, "BOARD") || !uiHasText(wall, "B Arthur") || !uiHasText(wall, "B Ford") {
 		t.Fatalf("board: %v", wall)
 	}
@@ -157,7 +170,7 @@ func TestUISlotsAnInterfaceReplacesEverySlot(t *testing.T) {
 func TestUISlotsATileSlotFillsTheGoBoard(t *testing.T) {
 	src := `{"name": "Tiles", "slots": {"tile": {"type": "label", "text": "TILE {{s.title}}"}}}`
 	w := uiSlotFixture(t, true, map[string]string{"Tiles": src}, "Tiles")
-	texts := uiTexts(w.v.wall)
+	texts := wallTexts(w.v)
 	if !uiHasText(texts, "TILE Ford") || !uiHasText(texts, "WORKING") {
 		t.Fatalf("the Go board should hold the scripted tile: %v", texts)
 	}
@@ -169,7 +182,7 @@ func TestUISlotsATileSlotFillsTheGoBoard(t *testing.T) {
 func TestUISlotsABoardWithAnInboxGetsNoSecondOne(t *testing.T) {
 	src := `{"name": "Inbox", "slots": {"board": {"type": "vstack", "kids": [{"type": "sb.inbox"}, {"type": "label", "text": "MINE"}]}}}`
 	w := uiSlotFixture(t, true, map[string]string{"Inbox": src}, "Inbox")
-	if texts := uiTexts(w.v.wall); uiCount(texts, "NEEDS YOU") != 1 || !uiHasText(texts, "MINE") {
+	if texts := wallTexts(w.v); uiCount(texts, "NEEDS YOU") != 1 || !uiHasText(texts, "MINE") {
 		t.Fatalf("board: %v", texts)
 	}
 }
@@ -194,7 +207,7 @@ func TestUISlotsAFailingSlotFallsBackWithANotice(t *testing.T) {
 	if !uiHasText(uiTexts(v.uiBar), "Broken interface's header failed") || v.headBrand.Parent() != v.header {
 		t.Fatalf("header: bar %v", uiTexts(v.uiBar))
 	}
-	wall := uiTexts(v.wall)
+	wall := wallTexts(v)
 	if !uiHasText(wall, "interface's board failed") || !uiHasText(wall, `no session "nobody"`) || !uiHasText(wall, "Ford") || !uiHasText(wall, "NEEDS YOU") {
 		t.Fatalf("board: %v", wall)
 	}
@@ -204,7 +217,7 @@ func TestUISlotsAFailingSlotFallsBackWithANotice(t *testing.T) {
 	}
 
 	tiles := uiSlotFixture(t, true, map[string]string{"Broken": `{"name": "Broken", "slots": {"tile": {"type": "sb.stateDot", "props": {"session": "nobody"}}}}`}, "Broken")
-	if wall := uiTexts(tiles.v.wall); uiCount(wall, "interface's tile failed") != 1 || !uiHasText(wall, "Ford") {
+	if wall := wallTexts(tiles.v); uiCount(wall, "interface's tile failed") != 1 || !uiHasText(wall, "Ford") {
 		t.Fatalf("tile: %v", wall)
 	}
 
@@ -219,7 +232,7 @@ func TestUISlotsAnInterfaceThatDoesNotParseShowsDefaultWithANotice(t *testing.T)
 	if bar := uiTexts(w.v.uiBar); !uiHasText(bar, "The Bad interface could not load") || !uiHasText(bar, "marquee") {
 		t.Fatalf("bar: %v", bar)
 	}
-	if kids := w.v.wall.Children(); len(kids) != 1 || kids[0] != w.v.boardStack {
+	if kids := wallKids(w.v); len(kids) != 1 || kids[0] != w.v.boardStack {
 		t.Fatal("the Go board should show")
 	}
 }
@@ -232,10 +245,10 @@ func TestUISlotsSwitchingBackToDefaultRestoresTheGoWindow(t *testing.T) {
 	if v.ui != nil || v.headBrand.Parent() != v.header || v.statsRow.Parent() != v.header || len(v.uiPark.Children()) != 0 {
 		t.Fatal("the Go header should be back")
 	}
-	if kids := v.wall.Children(); len(kids) != 1 || kids[0] != v.boardStack {
+	if kids := wallKids(v); len(kids) != 1 || kids[0] != v.boardStack {
 		t.Fatal("the Go board should be back")
 	}
-	if texts := uiTexts(v.wall); uiHasText(texts, "failed") || !uiHasText(texts, "Ford") {
+	if texts := wallTexts(v); uiHasText(texts, "failed") || !uiHasText(texts, "Ford") {
 		t.Fatalf("board: %v", texts)
 	}
 	if v.uiBar.Prop("height") != 0.0 || len(v.uiBar.Children()) != 0 {

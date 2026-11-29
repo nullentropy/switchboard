@@ -1,7 +1,6 @@
 package main
 
 import (
-	"slices"
 	"strings"
 
 	caution "github.com/nullentropy/caution"
@@ -180,12 +179,5 @@ func setKid(parent, n *caution.Node, on bool) {
 		parent.Add(n)
 	case !on && n.Parent() == parent:
 		n.Remove()
-	}
-}
-
-func setKids(parent *caution.Node, kids []*caution.Node) {
-	if !slices.Equal(parent.Children(), kids) {
-		parent.Clear()
-		parent.Kids(kids...)
 	}
 }

@@ -15,7 +15,34 @@ type section struct {
 	head, body *caution.Node
 	count      *caution.Node
 	node       *caution.Node
+	more       *caution.Node
+	moreText   *caution.Node
+	slot       boardSlot
 	inbox      bool
+	shown      bool
+}
+
+type boardSlot struct{ box, gap *caution.Node }
+
+func newBoardSlot() boardSlot {
+	return boardSlot{caution.VStack().Gap(26).Align("stretch"), caution.Panel().H(0)}
+}
+
+func setKids(n *caution.Node, want []*caution.Node) {
+	keep := map[*caution.Node]bool{}
+	for _, k := range want {
+		keep[k] = true
+	}
+	for _, k := range n.Children() {
+		if !keep[k] {
+			k.Remove()
+		}
+	}
+	for i, k := range want {
+		if kids := n.Children(); i >= len(kids) || kids[i] != k {
+			n.Insert(i, k)
+		}
+	}
 }
 
 func groupOf(s State) string {
@@ -42,11 +69,13 @@ func miniGroup(g string) bool { return g == "done" || g == "idle" }
 
 func (v *View) buildBoard() *caution.Node {
 	v.goals = caution.VStack().Gap(8).Align("start")
+	v.goalChips, v.goalLines = nil, nil
+	v.notesSlot, v.goalsSlot = newBoardSlot(), newBoardSlot()
 	v.sections = nil
 	for _, sc := range []struct{ key, title string }{
 		{"need", "Needs you"}, {"work", "Working"}, {"bg", "Background work"}, {"wait", "Waiting for limit"}, {"fail", "Failed"}, {"int", "Interrupted"}, {"done", "Done"}, {"idle", "Ended"},
 	} {
-		s := &section{key: sc.key, title: sc.title, inbox: sc.key == "need"}
+		s := &section{key: sc.key, title: sc.title, inbox: sc.key == "need", slot: newBoardSlot()}
 		s.count = caution.Label("").FontSize(11).Weight(600).Color("$inkFaint")
 		s.head = caution.HStack().Gap(8).Align("center").Kids(
 			caution.Label(strings.ToUpper(sc.title)).FontSize(11).Weight(650).Color("$inkDim"),
@@ -59,6 +88,12 @@ func (v *View) buildBoard() *caution.Node {
 		switch {
 		case s.inbox:
 			s.body = caution.VStack().Gap(8).Align("stretch")
+			s.moreText = caution.Label("").FontSize(13).Color("$inkDim")
+			s.more = caution.Panel().H(40).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Kids(
+				caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { v.nextWaiting() }),
+				caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(16), CenterY: px(0)}).Kids(
+					s.moreText, kbd(platform.ModLabel+"J")),
+			)
 		case miniGroup(sc.key):
 			s.body = caution.Grid(gridCols(v.cols + 1)).ColGap(10).RowGap(10)
 		default:
@@ -67,9 +102,42 @@ func (v *View) buildBoard() *caution.Node {
 		s.node = caution.VStack().Gap(10).Align("stretch").Kids(s.head, s.body)
 		v.sections = append(v.sections, s)
 	}
-	v.boardStack = caution.VStack().Pad(wallPad).Gap(26).Align("stretch").
-		Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
+	v.boardStack = caution.VStack().Pad(wallPad).Gap(0).Align("stretch").
+		Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).
+		Kids(v.notesSlot.box, v.goalsSlot.box)
+	for _, s := range v.sections {
+		v.boardStack.Add(s.slot.box)
+	}
 	return v.boardStack
+}
+
+func (v *View) fillBoard(notes []*caution.Node) {
+	slots := []boardSlot{v.notesSlot, v.goalsSlot}
+	content := [][]*caution.Node{notes, nil}
+	if len(v.goals.Children()) > 0 {
+		content[1] = []*caution.Node{v.goals}
+	}
+	for _, s := range v.sections {
+		slots = append(slots, s.slot)
+		if s.shown {
+			content = append(content, []*caution.Node{s.node})
+		} else {
+			content = append(content, nil)
+		}
+	}
+	last := -1
+	for i, c := range content {
+		if len(c) > 0 {
+			last = i
+		}
+	}
+	for i, sl := range slots {
+		kids := append([]*caution.Node(nil), content[i]...)
+		if len(kids) > 0 && i < last {
+			kids = append(kids, sl.gap)
+		}
+		setKids(sl.box, kids)
+	}
 }
 
 func (v *View) display() []*Agent {
@@ -118,17 +186,10 @@ func (v *View) layoutBoard() {
 			}
 		}
 	}
-	v.boardStack.Clear()
 	v.layoutGoals()
-	if len(v.goals.Children()) > 0 {
-		v.boardStack.Add(v.goals)
-	}
 	idx := map[*Agent]int{}
 	for i, a := range disp {
 		idx[a] = i
-	}
-	for _, s := range v.sections {
-		s.body.Clear()
 	}
 	waiting := 0
 	for _, a := range disp {
@@ -138,6 +199,7 @@ func (v *View) layoutBoard() {
 	}
 	for _, s := range v.sections {
 		n := 0
+		var kids []*caution.Node
 		for _, a := range disp {
 			t := v.tiles[a]
 			if groupOf(t.state) != s.key {
@@ -148,27 +210,25 @@ func (v *View) layoutBoard() {
 			switch {
 			case s.inbox && n > 5:
 			case s.inbox && waiting > 3 && t.row != nil:
-				s.body.Add(t.row)
+				kids = append(kids, t.row)
 			case s.inbox && t.card != nil:
-				s.body.Add(t.card)
+				kids = append(kids, t.card)
 			case tiles[a] != nil:
-				s.body.Add(tiles[a])
+				kids = append(kids, tiles[a])
 			case miniGroup(s.key):
-				s.body.Add(t.mini)
+				kids = append(kids, t.mini)
 			default:
-				s.body.Add(t.node)
+				kids = append(kids, t.node)
 			}
 		}
 		if s.inbox && n > 5 {
-			s.body.Add(caution.Panel().H(40).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Kids(
-				caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { v.nextWaiting() }),
-				caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(16), CenterY: px(0)}).Kids(
-					caution.Label(fmt.Sprintf("%d more waiting", n-5)).FontSize(13).Color("$inkDim"), kbd(platform.ModLabel+"J")),
-			))
+			s.moreText.SetText(fmt.Sprintf("%d more waiting", n-5))
+			kids = append(kids, s.more)
 		}
-		if n > 0 {
+		setKids(s.body, kids)
+		s.shown = n > 0
+		if s.shown {
 			s.count.SetText(fmt.Sprint(n))
-			v.boardStack.Add(s.node)
 		}
 	}
 	if v.sel != nil && v.tiles[v.sel] == nil {
@@ -233,14 +293,48 @@ func (v *View) goalRows() (open, done []*goalRow) {
 	return open, done
 }
 
+type goalChip struct {
+	node, glass, row, count, hand *caution.Node
+	tip, text, border             string
+	w                             float64
+}
+
+func (c *goalChip) set(tip, count, border string, w float64, need bool) {
+	if c.tip != tip {
+		c.glass.Tip(tip)
+		c.tip = tip
+	}
+	if c.text != count {
+		c.count.SetText(count)
+		c.text = count
+	}
+	if c.border != border {
+		c.node.Border(border, 1)
+		c.border = border
+	}
+	if c.w != w {
+		c.node.W(w)
+		c.w = w
+	}
+	setKid(c.row, c.hand, need)
+}
+
 func (v *View) layoutGoals() {
-	v.goals.Clear()
 	open, done := v.goalRows()
+	was := v.goalChips
+	v.goalChips = map[string]*goalChip{}
 	var chips []*caution.Node
 	var widths []float64
-	add := func(n *caution.Node, w float64) {
-		chips = append(chips, n.W(w))
+	add := func(key string, w float64, build func(c *goalChip) *caution.Node) *goalChip {
+		c := was[key]
+		if c == nil {
+			c = &goalChip{glass: caution.Glass().HoverFill("$hover").Anchor(fill())}
+			c.node = build(c)
+		}
+		v.goalChips[key] = c
+		chips = append(chips, c.node)
 		widths = append(widths, w)
+		return c
 	}
 	for _, g := range open {
 		name := g.name
@@ -261,56 +355,68 @@ func (v *View) layoutGoals() {
 		tip += "  ·  Right-click for Goal done or Remove"
 		title := clip(name, 28)
 		count := fmt.Sprint(len(g.states))
-		row := caution.HStack().Gap(7).Align("center").Anchor(caution.A{Left: px(12), CenterY: px(0)}).Kids(
-			icon(icTarget, 13, "$accent"),
-			caution.Label(title).FontSize(13).Weight(620),
-			caution.Label(count).FontSize(12).Color("$inkDim"),
-		)
 		w := 12 + 13 + 7 + textW(title, 13, false) + 7 + textW(count, 12, false) + 8
 		if need > 0 {
-			row.Add(icon(icHand, 12, "$stNeed"))
 			w += 7 + 12
 		}
-		add(caution.Panel().H(30).Bg("$panel").Radius(15).Border(border, 1).Clips().Kids(
-			caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(tip).OnPick(func(_, _ float64, _ *caution.Node) { v.filterGoal(name) }),
-			row,
-		).Context(
-			caution.ContextItem{Title: "Goal done", OnPick: func() { v.markGoalDone(name) }},
-			caution.ContextItem{Title: "Remove", OnPick: func() { v.confirmRemoveGoal(name) }},
-		), w)
+		add("open|"+name, w, func(c *goalChip) *caution.Node {
+			c.count = caution.Label("").FontSize(12).Color("$inkDim")
+			c.hand = icon(icHand, 12, "$stNeed")
+			c.row = caution.HStack().Gap(7).Align("center").Anchor(caution.A{Left: px(12), CenterY: px(0)}).Kids(
+				icon(icTarget, 13, "$accent"),
+				caution.Label(title).FontSize(13).Weight(620),
+				c.count,
+			)
+			return caution.Panel().H(30).Bg("$panel").Radius(15).Clips().Kids(
+				c.glass.OnPick(func(_, _ float64, _ *caution.Node) { v.filterGoal(name) }),
+				c.row,
+			).Context(
+				caution.ContextItem{Title: "Goal done", OnPick: func() { v.markGoalDone(name) }},
+				caution.ContextItem{Title: "Remove", OnPick: func() { v.confirmRemoveGoal(name) }},
+			)
+		}).set(tip, count, border, w, need > 0)
 	}
 	if v.doneFilter && v.hub.GoalDone(v.goal) {
 		name := v.goal
 		title := clip(name, 28)
-		add(caution.Panel().H(30).Radius(15).Border("$accent", 1).Clips().Kids(
-			caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(name+"  ·  Showing this done goal's sessions  ·  Esc shows all").
-				OnPick(func(_, _ float64, _ *caution.Node) { v.filterGoal(name) }),
-			caution.HStack().Gap(7).Align("center").Anchor(caution.A{Left: px(12), CenterY: px(0)}).Kids(
-				icon(icCheck, 13, "$inkFaint"),
-				caution.Label(title).FontSize(13).Weight(600).Color("$inkDim"),
-			),
-		).Context(
-			caution.ContextItem{Title: "Reopen", OnPick: func() { go v.hub.SetGoalDone(name, false, true) }},
-			caution.ContextItem{Title: "Remove", OnPick: func() { v.confirmRemoveGoal(name) }},
-		), 12+13+7+textW(title, 13, false)+12)
+		w := 12 + 13 + 7 + textW(title, 13, false) + 12
+		add("filter|"+name, w, func(c *goalChip) *caution.Node {
+			return caution.Panel().H(30).Radius(15).Border("$accent", 1).W(w).Clips().Kids(
+				c.glass.Tip(name+"  ·  Showing this done goal's sessions  ·  Esc shows all").OnPick(func(_, _ float64, _ *caution.Node) { v.filterGoal(name) }),
+				caution.HStack().Gap(7).Align("center").Anchor(caution.A{Left: px(12), CenterY: px(0)}).Kids(
+					icon(icCheck, 13, "$inkFaint"),
+					caution.Label(title).FontSize(13).Weight(600).Color("$inkDim"),
+				),
+			).Context(
+				caution.ContextItem{Title: "Reopen", OnPick: func() { go v.hub.SetGoalDone(name, false, true) }},
+				caution.ContextItem{Title: "Remove", OnPick: func() { v.confirmRemoveGoal(name) }},
+			)
+		})
 	}
 	if len(done) > 0 {
 		label := fmt.Sprintf("%d done goals", len(done))
 		if len(done) == 1 {
 			label = "1 done goal"
 		}
-		add(caution.Panel().H(30).Radius(15).Border("$edgeSoft", 1).Clips().Kids(
-			caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Show the done goals").
-				OnPick(func(_, _ float64, _ *caution.Node) { v.openDoneGoals() }),
-			caution.HStack().Gap(7).Align("center").Anchor(caution.A{Left: px(12), CenterY: px(0)}).Kids(
-				icon(icCheck, 13, "$inkDim"),
-				caution.Label(label).FontSize(12).Weight(600).Color("$inkDim"),
-			),
-		), 12+13+7+textW(label, 12, false)+12)
+		w := 12 + 13 + 7 + textW(label, 12, false) + 12
+		add("done|"+label, w, func(c *goalChip) *caution.Node {
+			return caution.Panel().H(30).Radius(15).Border("$edgeSoft", 1).W(w).Clips().Kids(
+				c.glass.Tip("Show the done goals").OnPick(func(_, _ float64, _ *caution.Node) { v.openDoneGoals() }),
+				caution.HStack().Gap(7).Align("center").Anchor(caution.A{Left: px(12), CenterY: px(0)}).Kids(
+					icon(icCheck, 13, "$inkDim"),
+					caution.Label(label).FontSize(12).Weight(600).Color("$inkDim"),
+				),
+			)
+		})
 	}
-	for _, r := range wrapChips(widths, v.goalsWidth(), 8) {
-		v.goals.Add(caution.HStack().Gap(8).Align("center").Kids(chips[r[0]:r[1]]...))
+	rows := wrapChips(widths, v.goalsWidth(), 8)
+	for len(v.goalLines) < len(rows) {
+		v.goalLines = append(v.goalLines, caution.HStack().Gap(8).Align("center"))
 	}
+	for i, r := range rows {
+		setKids(v.goalLines[i], chips[r[0]:r[1]])
+	}
+	setKids(v.goals, v.goalLines[:len(rows)])
 }
 
 func (v *View) goalsWidth() float64 {

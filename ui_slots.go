@@ -106,7 +106,7 @@ func uiNotice(name, slot, err string) *caution.Node {
 	if slot != "" {
 		text = fmt.Sprintf("The %s interface's %s failed, so the default shows here: %s", name, uiSlotNames[slot], err)
 	}
-	return caution.Panel().H(28).Bg("$panelAlt").Radius(6).Border("$stFail", 1).Tip(text).Kids(
+	return caution.Panel().H(28).Bg("$panelAlt").Radius(6).Border("$stFail", 1).Tip(text).NoFade().Kids(
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(10), Right: px(10), CenterY: px(0)}).Kids(
 			icon(icFail, 12, "$stFail"),
 			caution.Label(text).FontSize(12).Color("$inkDim").Clips().Fill(1),
@@ -155,21 +155,28 @@ func (v *View) mountHeader(data map[string]any) {
 			return
 		}
 		v.uiHeadOn = false
+		v.uiHead.Remove()
 		v.uiHead = nil
-		v.header.Clear()
-		v.uiPark.Clear()
 		stats := v.statsRow
 		if v.slim {
 			stats = v.compact
 		}
 		v.header.H(v.headerH(v.slim)).Kids(v.headBrand, stats, v.headRight)
+		v.uiPark.Clear()
 		v.fitHeader()
 		return
 	}
-	v.header.Clear()
+	if v.uiHead != nil {
+		v.uiHead.Remove()
+	}
 	if !v.uiHeadOn {
 		v.uiHeadOn = true
-		v.uiPark.Kids(v.statsRow, v.compact)
+		v.uiPark.H(v.headerH(v.slim))
+		for _, n := range []*caution.Node{v.headBrand, v.statsRow, v.compact, v.headRight} {
+			if n.Parent() == v.header {
+				v.uiPark.Add(n)
+			}
+		}
 	}
 	h := v.headerH(false)
 	if x, ok := head.Prop("height").(float64); ok && x > 0 {
@@ -188,9 +195,9 @@ func (v *View) mountEmpty(data map[string]any) {
 	want := v.emptyGo
 	if slot := v.uiSlot("empty"); slot != nil {
 		if out, err := renderUI(v, v, slot, data, nil); err == nil {
-			want = caution.Panel().Anchor(fill()).Kids(out)
+			want = caution.Panel().Anchor(fill()).NoFade().Kids(out)
 		} else {
-			want = caution.Panel().Anchor(fill()).Kids(v.emptyGo,
+			want = caution.Panel().Anchor(fill()).NoFade().Kids(v.emptyGo,
 				uiNotice(v.ui.name, "empty", err.Error()).Anchor(caution.A{Left: px(wallPad), Right: px(wallPad), Top: px(wallPad)}))
 		}
 	}
@@ -203,35 +210,39 @@ func (v *View) mountEmpty(data map[string]any) {
 func (v *View) mountBoard(data map[string]any, notes []*caution.Node) {
 	slot := v.uiSlot("board")
 	if slot == nil {
-		v.showBoardNode(v.boardStack, notes)
+		v.showBoard(notes)
 		return
 	}
 	out, err := renderUI(v, v, slot, data, nil)
 	if err != nil {
-		v.showBoardNode(v.boardStack, append([]*caution.Node{uiNotice(v.ui.name, "board", err.Error())}, notes...))
+		v.showBoard(append([]*caution.Node{uiNotice(v.ui.name, "board", err.Error())}, notes...))
 		return
 	}
-	holder := caution.VStack().Gap(0).Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
+	holder := v.wall.Add(caution.VStack().Gap(0).Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).NoFade())
+	v.boardPark.Add(v.boardStack)
+	v.fillBoard(nil)
 	if !v.ui.inbox {
 		if inbox := v.sections[0].node; inbox.Parent() != nil {
-			inbox.Remove()
-			holder.Add(caution.VStack().Pad(wallPad).Align("stretch").Kids(inbox))
+			holder.Add(caution.VStack().Pad(wallPad).Align("stretch")).Add(inbox)
 		}
 	}
 	holder.Add(out)
-	v.wall.Clear()
-	v.wall.Add(holder)
+	v.clearWall(holder)
 }
 
-func (v *View) showBoardNode(n *caution.Node, notes []*caution.Node) {
-	if len(notes) > 0 {
-		kids := n.Children()
-		n.Clear()
-		n.Kids(append(notes, kids...)...)
+func (v *View) showBoard(notes []*caution.Node) {
+	if v.boardStack.Parent() != v.wall {
+		v.wall.Add(v.boardStack)
+		v.clearWall(v.boardStack)
 	}
-	if n.Parent() != v.wall {
-		v.wall.Clear()
-		v.wall.Add(n)
+	v.fillBoard(notes)
+}
+
+func (v *View) clearWall(keep *caution.Node) {
+	for _, k := range v.wall.Children() {
+		if k != keep && k != v.boardPark.Parent() {
+			k.Remove()
+		}
 	}
 }
 

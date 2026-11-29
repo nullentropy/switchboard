@@ -9,10 +9,10 @@ import (
 
 func openView(open *Agent, d *Agent) *View {
 	v := &View{hub: &Hub{Dispatcher: d}, cmd: caution.TextField(""), body: caution.Panel(),
-		header: caution.Panel(), statsRow: caution.Panel(), compact: caution.Panel()}
+		header: caution.Panel(), statsRow: caution.Panel(), compact: caution.Panel(), headBrand: caution.HStack()}
 	v.shell = caution.Panel()
 	v.body.Add(v.shell)
-	v.header.Add(v.compact)
+	v.header.Kids(v.headBrand, v.compact)
 	v.focus = &focusView{v: v, a: open, node: caution.Panel(), composer: caution.Textarea(""), tray: newTray(v, "$panel")}
 	v.shell.Add(v.focus.node)
 	v.showDialog(caution.Panel())

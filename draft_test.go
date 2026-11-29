@@ -18,8 +18,8 @@ func draftView(t *testing.T, path string) (*View, *Agent, *Agent) {
 
 func boardView(h *Hub) *View {
 	v := &View{hub: h, tiles: map[*Agent]*tile{}, set: h.Settings(), body: caution.Panel(),
-		header: caution.Panel(), statsRow: caution.Panel(), compact: caution.Panel()}
-	v.header.Add(v.statsRow)
+		header: caution.Panel(), statsRow: caution.Panel(), compact: caution.Panel(), headBrand: caution.HStack()}
+	v.header.Kids(v.headBrand, v.statsRow)
 	v.console = v.buildConsole()
 	v.cmdTray = newTray(v, "$titlebar")
 	v.restoreBarDraft()

@@ -20,6 +20,13 @@ var px = caution.Px
 
 func fill() caution.A { return caution.A{Left: px(0), Right: px(0), Top: px(0), Bottom: px(0)} }
 
+const boardParkH = 100000
+
+func park(in *caution.Node) *caution.Node {
+	return caution.Panel().Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).H(0).Clips().
+		Kids(in.Anchor(caution.A{Left: px(0), Right: px(0)}))
+}
+
 const (
 	tileW    = 380.0
 	tileH    = 138.0
@@ -45,7 +52,11 @@ type View struct {
 
 	root, body, wall, empty    *caution.Node
 	area, field                *caution.Node
-	boardStack, goals          *caution.Node
+	boardStack, boardPark      *caution.Node
+	goals                      *caution.Node
+	goalChips                  map[string]*goalChip
+	goalLines                  []*caution.Node
+	notesSlot, goalsSlot       boardSlot
 	sections                   []*section
 	stats                      map[string]*caution.Node
 	console                    *caution.Node
@@ -200,15 +211,16 @@ func (v *View) build() *caution.Node {
 	v.newBtn = caution.Button(v.newLong).Primary().Tip("Or double-click empty space").OnClick(v.openNew)
 	v.headRight = caution.HStack().Gap(rightGap).Align("center").Anchor(caution.A{Right: px(headerPadR), CenterY: px(0)})
 	s.OnFullscreen(v.setFullscreen)
-	v.header = caution.Panel().Dock("top").H(v.headerH(false)).Bg("$titlebar").WindowDrag().Kids(v.headBrand, v.headRight)
+	v.uiPark = caution.Panel()
+	v.header = caution.Panel().Dock("top").H(v.headerH(false)).Bg("$titlebar").WindowDrag().Kids(park(v.uiPark), v.headBrand, v.headRight)
 	v.fitHeader()
 	v.rule = caution.Panel().Dock("top").H(1).Bg("$edgeSoft")
 	v.uiBar = caution.Panel().Dock("top").H(0).Bg("$bg")
-	v.uiPark = caution.Panel()
 	v.loadUI()
 
 	v.cols = colsFor(s.Viewport())
-	v.wall = caution.Scroll().Anchor(fill()).Kids(v.buildBoard())
+	v.boardPark = caution.Panel().H(boardParkH)
+	v.wall = caution.Scroll().Anchor(fill()).Kids(v.buildBoard(), park(v.boardPark))
 	v.emptyGo = v.buildEmpty()
 	v.empty = v.emptyGo
 

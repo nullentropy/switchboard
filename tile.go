@@ -207,11 +207,23 @@ func (t *tile) buildFix(s Snapshot) {
 }
 
 func (t *tile) setBadge(n int) {
-	t.badge.Clear()
-	t.miniBadge.Clear()
+	keys := ""
 	if n >= 1 && n <= 9 {
-		t.badge.Add(kbd(fmt.Sprintf("%s%d", platform.ModLabel, n)))
-		t.miniBadge.Add(kbd(fmt.Sprintf("%s%d", platform.ModLabel, n)))
+		keys = fmt.Sprintf("%s%d", platform.ModLabel, n)
+	}
+	setKbd(t.badge, keys)
+	setKbd(t.miniBadge, keys)
+}
+
+func setKbd(box *caution.Node, keys string) {
+	kids := box.Children()
+	switch {
+	case keys == "":
+		box.Clear()
+	case len(kids) == 0:
+		box.Add(kbd(keys))
+	case kids[0].Children()[0].Prop("text") != keys:
+		kids[0].Children()[0].SetText(keys)
 	}
 }
 

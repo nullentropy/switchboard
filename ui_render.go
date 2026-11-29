@@ -54,11 +54,11 @@ func renderUI(v *View, act uiActor, root *uiscript.Node, data map[string]any, se
 	}
 	switch len(nodes) {
 	case 0:
-		return caution.Panel(), nil
+		return caution.Panel().NoFade(), nil
 	case 1:
-		return nodes[0], nil
+		return nodes[0].NoFade(), nil
 	}
-	return caution.VStack().Gap(0).Align("stretch").Kids(nodes...), nil
+	return caution.VStack().Gap(0).Align("stretch").Kids(nodes...).NoFade(), nil
 }
 
 func uiDo(act uiActor, h *Hub, a uiscript.Action) {

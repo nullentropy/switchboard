@@ -143,6 +143,7 @@ func (v *View) closeFocus() {
 func (v *View) setCompact(on bool) {
 	v.slim = on
 	if v.uiHeadOn {
+		v.uiPark.H(v.headerH(on))
 		return
 	}
 	v.header.H(v.headerH(on))

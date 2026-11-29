@@ -131,7 +131,7 @@ func TestRemovingTheOpenSessionFromItsConversationOpensItsNeighbour(t *testing.T
 	d, one, two, three := &Agent{}, &Agent{}, &Agent{}, &Agent{}
 	v := railView(d, one, two, three)
 	v.focus = nil
-	v.header, v.statsRow, v.compact = caution.Panel(), caution.Panel(), caution.Panel()
+	v.header, v.statsRow, v.compact, v.headBrand = caution.Panel(), caution.Panel(), caution.Panel(), caution.HStack()
 	v.layoutBoard()
 	v.openFocus(two)
 	v.removeTile(two)
