@@ -534,7 +534,7 @@ func (r *uiRenderer) component(n *uiscript.Node, sc *uiscript.Scope) (*caution.N
 		t.update(s)
 		return t.node, nil
 	case "sb.stateDot":
-		return newMark(r.v.set, stateIcon(s.State), 14, "$"+stateToken(s.State)).box, nil
+		return newMark(r.v.set, nil, stateIcon(s.State), 14, "$"+stateToken(s.State)).box, nil
 	case "sb.sprite":
 		return r.sprite(a, s), nil
 	case "sb.activity":

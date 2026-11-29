@@ -129,9 +129,9 @@ func TestAWorkingMarkOrbitsInTheThemesWorkColourAndRetintsWithTheTheme(t *testin
 	dark, light := Settings{Theme: "Gruvbox"}, Settings{Theme: "Paper"}
 	tint := func(set Settings) map[string]float64 {
 		r, g, b := tokenRGB(set, "stWork")
-		return map[string]float64{"tintR": r, "tintG": g, "tintB": b}
+		return orbitUniforms([3]float64{r, g, b}, [3]float64{r, g, b}, 0, 0)
 	}
-	m := newMark(dark, icLoader, 14, "$stWork")
+	m := newMark(dark, nil, icLoader, 14, "$stWork")
 	if m.orbit == nil || m.glyph.Prop("text") != "" || !reflect.DeepEqual(m.orbit.Prop("uniforms"), tint(dark)) {
 		t.Fatalf("working mark: orbit %v glyph %q", m.orbit, m.glyph.Prop("text"))
 	}

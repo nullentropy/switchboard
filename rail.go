@@ -141,7 +141,7 @@ func (v *View) railOrder() ([]*Agent, bool) {
 
 func (v *View) newRow(a *Agent) *railRow {
 	r := &railRow{
-		icon:  newMark(v.set, "", 14, "$inkDim"),
+		icon:  newMark(v.set, v.later(), "", 14, "$inkDim"),
 		title: caution.Label("").FontSize(13).Weight(600),
 		agent: icon("", 12, "$inkFaint"),
 		line:  caution.Label("").FontSize(12).Color("$inkDim"),

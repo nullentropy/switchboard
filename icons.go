@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"strings"
+	"time"
 
 	caution "github.com/nullentropy/caution"
 )
@@ -95,34 +96,55 @@ vec2 orbitAt(float t, float k) {
   return vec2(th, v);
 }
 
+float stroke(vec2 q, vec2 a, vec2 b, float f) {
+  vec2 e = mix(a, b, clamp(f, 0.0, 1.0)) - a;
+  vec2 d = q - a;
+  float h = clamp(dot(d, e) / max(dot(e, e), 1e-6), 0.0, 1.0);
+  return f > 0.0 ? length(d - e * h) : 1e3;
+}
+
+float ink(float d, float hw, float em) {
+  return clamp(0.5 - (d - hw) * em / 0.7, 0.0, 1.0);
+}
+
 vec4 effect(vec2 uv) {
-  vec2 p = (uv - 0.5) * u_res;
+  float em = min(u_res.x, u_res.y) - 4.0;
+  float pop = sin(3.1415927 * clamp((prog - 0.62) / 0.38, 0.0, 1.0));
+  vec2 p = (uv - 0.5) * u_res / (1.0 + 0.12 * pop * step(kind, 1.5));
   float s = 0.5 * min(u_res.x, u_res.y);
   // every rate below is a whole multiple of 2pi/7, so wrapping here is seamless and keeps sin() precise in long sessions
   float t = mod(u_time, 7.0);
   float w = 0.8975979;
   float d = length(p);
   float phi = atan(p.y, p.x);
-  float r = s * (0.62 + 0.035 * sin(2.0 * w * t));
+  float ring = step(kind, 1.5);
+  float gather = smoothstep(0.0, 0.5, prog);
+  float spiral = smoothstep(0.0, 0.45, prog) * (1.0 - ring);
+  float fade = 1.0 - smoothstep(0.3, 0.55, prog);
+  float calm = 1.0 - smoothstep(0.0, 0.2, prog);
+  float r = mix(s * (0.62 + 0.035 * sin(2.0 * w * t)), 0.418 * em, gather * ring) * pow(1.0 - spiral, 1.5);
   float g = (d - r) / 0.9;
   vec3 tint = vec3(tintR, tintG, tintB);
   vec3 kx = cross(vec3(0.57735), tint) * 0.2474;
   vec3 kd = vec3(dot(vec3(0.33333), tint)) * 0.0311 + tint * 0.9689;
-  vec3 warm = clamp(kd + kx, 0.0, 1.0);
-  vec3 cool = clamp(kd - kx, 0.0, 1.0);
-  float a = 0.05 * exp(-g * g);
+  vec3 hue = smoothstep(0.05, 0.45, prog) * (vec3(toR, toG, toB) - tint);
+  vec3 warm = clamp(kd + kx + hue, 0.0, 1.0);
+  vec3 cool = clamp(kd - kx + hue, 0.0, 1.0);
+  float a = 0.05 * exp(-g * g) * fade;
   vec3 col = tint * a;
+  float laid = 0.0;
   for (int i = 0; i < 3; i++) {
     float k = float(i);
     vec2 o = orbitAt(t, k);
-    float th = o.x;
+    float th = o.x + 5.0 * spiral * spiral;
     float lag = mod(th - phi, 6.28318);
+    laid = max(laid, ring * smoothstep(0.0, 0.25, gather * 2.3 - lag));
     float tw = max(0.1 * s * exp(-lag * 0.9), 0.4);
     float e = (d - r) / tw;
-    float tail = 0.8 * exp(-lag * 4.5 / o.y) * exp(-e * e);
+    float tail = 0.8 * exp(-lag * 4.5 * (1.0 - 0.8 * gather * ring) / o.y) * exp(-e * e) * fade;
     vec2 q = p - r * vec2(cos(th), sin(th));
     float h = dot(q, q) / (s * s);
-    float head = exp(-h * 70.0) + 0.2 * exp(-h * 22.0);
+    float head = (exp(-h * 70.0) + 0.2 * exp(-h * 22.0)) * (1.0 - smoothstep(0.42, 0.55, prog));
     a += tail + head;
     col += mix(cool, warm, exp(-lag * 0.9)) * tail + warm * head;
     for (int j = 0; j < 2; j++) {
@@ -134,7 +156,7 @@ vec4 effect(vec2 uv) {
       float sa = orbitAt(ts, k).x + (rnd - 0.5) * 0.6;
       float sr = s * (0.62 + 0.035 * sin(2.0 * w * ts) + age * (0.2 + 0.16 * rnd));
       vec2 sq = p - sr * vec2(cos(sa), sin(sa));
-      float spark = 0.75 * (1.0 - age) * (1.0 - age) * exp(-dot(sq, sq) / (s * s) * 110.0);
+      float spark = 0.75 * (1.0 - age) * (1.0 - age) * exp(-dot(sq, sq) / (s * s) * 110.0) * calm;
       a += spark;
       col += warm * spark;
     }
@@ -144,57 +166,159 @@ vec4 effect(vec2 uv) {
     vec2 m = p - r * vec2(cos(mid), sin(mid));
     vec2 am = abs(m) / s;
     float star = exp(-dot(am, am) * 220.0) + 0.45 * (exp(-am.x * 7.0 - am.y * am.y * 600.0) + exp(-am.y * 7.0 - am.x * am.x * 600.0));
-    float glint = 0.6 * exp(-12.0 * (1.0 + cm)) * star;
+    float glint = 0.6 * exp(-12.0 * (1.0 + cm)) * star * calm;
     a += glint;
     col += mix(warm, vec3(1.0), 0.3) * glint;
   }
   float alpha = clamp(a, 0.0, 1.0);
   col = min(col * (alpha / max(a, 0.0001)), vec3(alpha));
-  return vec4(col, alpha);
+  if (prog <= 0.0) {
+    return vec4(col, alpha);
+  }
+  vec2 f = vec2(p.x, -p.y) / em;
+  float hw = 0.0417;
+  float mark = ink(abs(length(f) - 0.418), hw, em) * max(laid, smoothstep(0.38, 0.5, prog)) * ring;
+  float drawn = smoothstep(0.4, 0.82, prog);
+  float lines;
+  if (kind < 0.5) {
+    vec2 l = vec2(-0.169, -0.001), v = vec2(-0.064, -0.106), rt = vec2(0.166, 0.124);
+    float cut = 0.31;
+    lines = min(stroke(f, l, v, drawn / cut), stroke(f, v, rt, (drawn - cut) / (1.0 - cut)));
+  } else if (kind < 1.5) {
+    float x = 0.1243;
+    lines = min(stroke(f, vec2(-x, x), vec2(x, -x), drawn * 2.0), stroke(f, vec2(x, x), vec2(-x, -x), drawn * 2.0 - 1.0));
+  } else {
+    float b = clamp((prog - 0.42) / 0.58, 0.0, 1.0);
+    float wave = abs(length(f) - 0.5 * sqrt(b)) / (0.02 + 0.08 * b);
+    float core = dot(f, f) / (0.0004 + 0.03 * b);
+    mark = (exp(-wave * wave) * 0.8 + exp(-core)) * (1.0 - b) * (1.0 - b) * step(0.001, b);
+    lines = 1e3;
+  }
+  mark = max(mark, ink(lines, hw, em));
+  vec3 to = vec3(toR, toG, toB);
+  return vec4(to * mark + col * (1.0 - mark), mark + alpha * (1.0 - mark));
 }`
 
 const stillFrag = `vec4 effect(vec2 uv) { return src(uv); }`
 
+const (
+	landFor  = 560 * time.Millisecond
+	landStep = 16 * time.Millisecond
+)
+
+var landKind = map[string]float64{icCheck: 0, icFail: 1, icHand: 2}
+
 type stateMark struct {
 	box, glyph, orbit *caution.Node
-	color             string
+	after             func(time.Duration, func())
+	size              float64
+	shown, color      string
 	tint              [3]float64
+	landed            time.Time
+	gen               int
 }
 
-func newMark(set Settings, glyph string, size float64, color string) *stateMark {
-	m := &stateMark{glyph: icon("", size, color).Anchor(caution.A{CenterX: px(0), CenterY: px(0)})}
+func newMark(set Settings, after func(time.Duration, func()), glyph string, size float64, color string) *stateMark {
+	m := &stateMark{after: after, size: size, glyph: icon("", size, color).Anchor(caution.A{CenterX: px(0), CenterY: px(0)})}
 	m.box = caution.Panel().W(size + 4).H(size + 4).Kids(m.glyph)
 	m.set(set, glyph, color)
 	return m
 }
 
+func (m *stateMark) landing() bool { return !m.landed.IsZero() }
+
 func (m *stateMark) set(set Settings, glyph, color string) {
-	m.color = color
-	if glyph != icLoader {
-		if m.orbit != nil {
-			m.orbit.Remove()
-			m.orbit = nil
-		}
-		m.glyph.SetText(glyph).SetColor(color)
-		return
+	from := m.shown
+	m.shown = glyph
+	switch _, lands := landKind[glyph]; {
+	case glyph == icLoader:
+		m.spin(set, color)
+	case m.landing() && glyph == from && color == m.color:
+	case lands && from == icLoader && m.orbit != nil && m.after != nil && !reduceMotion():
+		m.land(set, glyph, color)
+	default:
+		m.still(glyph, color)
 	}
-	m.glyph.SetText("")
+}
+
+func (m *stateMark) spin(set Settings, color string) {
+	m.color = color
+	m.glyph.SetText("").FontSize(m.size)
 	if m.orbit == nil {
 		m.tint = markTint(set, color)
-		m.orbit = caution.Shader(caution.FX{Frag: orbitFrag, Animate: true, Uniforms: tintUniforms(m.tint)}).Anchor(fill())
+		m.orbit = caution.Shader(caution.FX{Frag: orbitFrag, Animate: true, Uniforms: orbitUniforms(m.tint, m.tint, 0, 0)}).Anchor(fill())
 		m.box.Add(m.orbit)
+		return
+	}
+	if m.landing() {
+		m.stop()
+		m.tint = markTint(set, color)
+		m.orbit.SetUniforms(orbitUniforms(m.tint, m.tint, 0, 0))
 		return
 	}
 	m.retint(set)
 }
 
+func (m *stateMark) land(set Settings, glyph, color string) {
+	m.color = color
+	m.landed = clock()
+	m.gen++
+	m.orbit.SetUniforms(orbitUniforms(m.tint, markTint(set, color), landKind[glyph], 0))
+	m.next()
+}
+
+func (m *stateMark) next() {
+	gen := m.gen
+	m.after(landStep, func() { m.step(gen) })
+}
+
+func (m *stateMark) step(gen int) {
+	if gen != m.gen {
+		return
+	}
+	p := float64(clock().Sub(m.landed)) / float64(landFor)
+	if p >= 1 {
+		m.still(m.shown, m.color)
+		return
+	}
+	m.orbit.SetUniforms(map[string]float64{"prog": p})
+	if b := (p - 0.42) / 0.58; landKind[m.shown] == 2 && b > 0 {
+		m.glyph.SetText(m.shown).SetColor(m.color).FontSize(m.size * (0.5 + 0.5*overshoot(b)))
+	}
+	m.next()
+}
+
+func overshoot(x float64) float64 {
+	x--
+	return 1 + x*x*(2.7*x+1.7)
+}
+
+func (m *stateMark) stop() {
+	m.landed = time.Time{}
+	m.gen++
+}
+
+func (m *stateMark) still(glyph, color string) {
+	m.stop()
+	m.color = color
+	if m.orbit != nil {
+		m.orbit.Remove()
+		m.orbit = nil
+	}
+	m.glyph.SetText(glyph).SetColor(color).FontSize(m.size)
+}
+
 func (m *stateMark) retint(set Settings) {
+	if m.landing() {
+		m.still(m.shown, m.color)
+		return
+	}
 	if m.orbit == nil {
 		return
 	}
 	if tint := markTint(set, m.color); tint != m.tint {
 		m.tint = tint
-		m.orbit.SetUniforms(tintUniforms(tint))
+		m.orbit.SetUniforms(orbitUniforms(tint, tint, 0, 0))
 	}
 }
 
@@ -203,8 +327,9 @@ func markTint(set Settings, color string) [3]float64 {
 	return [3]float64{r, g, b}
 }
 
-func tintUniforms(c [3]float64) map[string]float64 {
-	return map[string]float64{"tintR": c[0], "tintG": c[1], "tintB": c[2]}
+func orbitUniforms(from, to [3]float64, kind, prog float64) map[string]float64 {
+	return map[string]float64{"tintR": from[0], "tintG": from[1], "tintB": from[2],
+		"toR": to[0], "toG": to[1], "toB": to[2], "kind": kind, "prog": prog}
 }
 
 const shimmerFrag = `

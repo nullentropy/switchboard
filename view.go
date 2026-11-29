@@ -136,6 +136,13 @@ func mountView(hub *Hub, native bool) func(s *caution.Session) *caution.Node {
 	}
 }
 
+func (v *View) later() func(time.Duration, func()) {
+	if v.s == nil {
+		return nil
+	}
+	return func(d time.Duration, fn func()) { time.AfterFunc(d, func() { v.s.Update(fn) }) }
+}
+
 func (v *View) stat(key, label string) *caution.Node {
 	n := caution.Label("0").FontSize(22).Weight(650)
 	v.stats[key] = n

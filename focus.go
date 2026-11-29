@@ -194,7 +194,7 @@ func (f *focusView) build() {
 	f.modeSel = caution.Select(modeLabels, indexOf(modes, snap.Meta.Mode)).Tip("Permission mode").
 		OnSelect(func(i int) { go a.SetMode(modes[i]) })
 
-	f.icon = newMark(f.v.set, stateIcon(snap.State), 16, "$stWork")
+	f.icon = newMark(f.v.set, f.v.later(), stateIcon(snap.State), 16, "$stWork")
 	f.agentChip = caution.Panel().H(20)
 	f.effortBox = caution.Panel().H(28)
 	f.showAgent(snap)
@@ -806,7 +806,7 @@ func (f *focusView) addTool(e Entry, idx int) shown {
 	if text == "" {
 		text = e.Tool
 	}
-	mark := newMark(f.v.set, icCircle, 12, "$inkFaint")
+	mark := newMark(f.v.set, f.v.later(), icCircle, 12, "$inkFaint")
 	name := caution.Label(toolName(e.Tool)).FontSize(12).Color("$inkFaint")
 	timer := caution.Label("").FontSize(12).Color("$inkFaint")
 	sum := caution.Label(clip(text, 96)).FontSize(12).Mono().Color("$inkDim").Clips()

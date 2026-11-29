@@ -83,7 +83,7 @@ func (v *View) sessionMenu(a *Agent) []caution.ContextItem {
 func newTile(v *View, a *Agent) *tile {
 	t := &tile{v: v, a: a, state: -1}
 	open := func() { v.select_(a); v.openFocus(a) }
-	t.icon = newMark(v.set, icLoader, 18, "$stWork")
+	t.icon = newMark(v.set, v.later(), "", 18, "$stWork")
 	t.title = caution.Label("").FontSize(14).Weight(620)
 	t.agent = caution.HStack()
 	t.badge = caution.HStack()
@@ -109,7 +109,7 @@ func newTile(v *View, a *Agent) *tile {
 	t.node = caution.Panel().Radius(tileRadius).Clips().H(tileH).Context(ctx...).Kids(
 		t.pulse, caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { open() }), content)
 
-	t.miniIcon = newMark(v.set, icCheck, 15, "$stReady")
+	t.miniIcon = newMark(v.set, v.later(), "", 15, "$stReady")
 	t.miniTitle = caution.Label("").FontSize(13).Weight(600)
 	t.miniAgent = icon(icSparkles, 11, "$inkFaint")
 	t.miniLine = caution.Label("").FontSize(12).Color("$inkDim").Clips().Fill(1)
