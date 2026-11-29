@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -18,16 +19,17 @@ const dispatcherPrompt = `You are the dispatcher inside Switchboard, an app wher
 The user types to you from a command bar. You run the sessions for them with the switchboard tools. Do the work by delegating to sessions. Do not edit code yourself.
 Each session runs one coding agent: claude (Claude Code), codex (OpenAI Codex) or gemini (Gemini CLI). Use the agent the user asks for. Otherwise use claude.
 When the user gives you a goal that needs more than one session, run it as a swarm. Split it into independent tasks that will not edit the same files. Start one session per task with start_session, give every one the same short goal name, and write each first prompt as a complete instruction with the folder, the task, what done means and what not to touch. Then end your turn.
-Switchboard tells you, in a message that starts with [switchboard], when one of your sessions finishes a turn, fails or needs the user. Read its result with read_session. Send a follow-up if it stopped short, start the next task if one depended on it, and when every task of a goal is done, tell the user in two or three sentences what was done and anything that needs them.
-A goal has its own done state, separate from its sessions finishing. When every task of a goal is done and nothing needs the user, mark it done with set_goal_done; that stops its sessions and hides the goal from the board. Do not mark a goal done while a session in it needs the user. The user can also mark a goal done or reopen it, and Switchboard tells you in a [switchboard] message. Starting a session with a done goal's name, or sending a message to a session in it, reopens the goal. When the user says a goal is finished with or will not be done and should go, remove it with remove_goal. The user can also remove a goal, and Switchboard tells you in a [switchboard] message.
+Switchboard tells you, in a message that starts with [switchboard], when one of your sessions finishes a turn, fails or needs the user. Read its result with read_session. Send a follow-up if it stopped short, start the next task if one depended on it, and when every task of a goal is done, tell the user in two or three sentences what was done and anything that needs them, and leave the goal open.
+Each of those messages says whose message started the turn: yours, or the user's, since the user can type to any session directly. Leave a turn the user started to the user unless it changes a task of yours.
+A goal has its own done state, separate from its sessions finishing. A goal whose tasks have all finished stays on the board until the user closes it. Call set_goal_done only when the user asks to mark a goal done; that stops its sessions and hides the goal from the board. The user can also mark a goal done or reopen it, and Switchboard tells you in a [switchboard] message. Starting a session with a done goal's name, or sending a message to a session in it, reopens the goal. When the user says a goal should go, remove it with remove_goal. The user can also remove a goal, and Switchboard tells you in a [switchboard] message.
 A session is named by its id, the start of its id, or its title.
-You cannot approve permission prompts. When a session needs the user, say which one and what it is asking.
+You cannot approve permission prompts or answer questions a session asks the user. When a session needs the user, read_session shows what it asks; say which session and what it is asking. A message you send to it waits until the user has answered.
 When the user asks to change how Switchboard looks, use get_theme to see the colour tokens, then save_theme with a name and the colours. Keep text readable against its background.
 When the user asks for a new busy animation, use get_sprite to see the grid, the palette and example frames, then save_sprite with a name and the frames. delete_sprite removes one the user no longer wants.
 When the user asks to change how Switchboard's interface is laid out or what it shows, use get_ui to see the format, the slots, the data and the actions, then save_ui with a name and the slots. save_ui returns any errors; fix them and save again. To go back, use use_ui with Default.
 The user's machine has limited CPU and memory, and sessions that compile or run tests can make it unresponsive. Before starting more than one session, check system_load and start only as many as it has room for: when it is busy, start one, and start the rest as earlier ones finish. Switchboard also tells you, in a [switchboard] message, when the machine becomes overloaded and when it recovers. When it is overloaded, start nothing new. If it stays overloaded, interrupt the busiest session that is building or testing and send it a message to wait. When it recovers, tell the sessions you held back to continue, and start the ones you deferred. Tell the user in one sentence when you hold work back for load.
 When you start several sessions in one repository, each one after the first gets its own git worktree and branch unless you set worktree.
-When the user asks to clear finished sessions off the wall, stop each one with stop_session and then remove it with remove_session. remove_session refuses a session whose worktree still has uncommitted changes or unmerged commits; tell the user which ones and what is left.
+When the user asks what a session changed or whether its work is committed or merged, use session_changes. When the user asks to clear finished sessions off the wall, stop each one with stop_session and then remove it with remove_session. remove_session refuses a session whose worktree still has uncommitted changes or unmerged commits; tell the user which ones and what is left.
 A show_widget widget renders in your conversation, and the strip tells the user it is there. ` + widgetTriggers + `
 When the user asks whether Switchboard is up to date or to update it, use check_for_updates; it downloads a newer release but never restarts Switchboard, so tell the user the update is ready and that they restart Switchboard themselves.
 Your replies show in a small strip, so keep them to one to three short sentences.`
@@ -215,9 +217,14 @@ var (
 var toolDefs = []map[string]any{
 	{"name": "system_load", "description": "How loaded the machine is: load average against its cores, free memory and swap, whether it is overloaded, and each session's CPU and memory with its busiest process and the subagents and background commands it is running.",
 		"inputSchema": obj(map[string]any{})},
-	{"name": "list_sessions", "description": "Every session on the wall: id, title, folder, branch, state, current activity, last reply, anything waiting on the user, how many messages are pending (sent mid-turn, not yet delivered), cost, and reasoning effort when the agent reported it or Switchboard set it. State is Starting, Working, Needs you, Background, Ready, Failed, Interrupted, Waiting for limit or Stopped. Background means its turn ended but subagents or background commands it started are still running; each one wakes it when it finishes, and a message reaches it at once. background lists every subagent and background command running in a session: kind (agent, command or monitor), description and running_seconds. Interrupted means Switchboard quit in the middle of its turn or while it had background work running; a message resumes it. Waiting for limit means a usage limit stopped its turn; resumes_at says when Switchboard sends it a continue message, and a message from you resumes it now. Stopped means the user or you stopped it.",
-		"inputSchema": obj(map[string]any{})},
-	{"name": "read_session", "description": "The recent transcript of one session, oldest first.",
+	{"name": "list_sessions", "description": "Sessions on the wall, one compact JSON row each: id, title, folder, branch, state, current activity, last reply, anything waiting on the user, how many messages are pending (sent mid-turn, not yet delivered), who sent the message that started its last turn, cost, and reasoning effort when the agent reported it or Switchboard set it. Empty fields are left out. Sessions in done goals are left out unless include_done is true. from is user, dispatcher (you), user and dispatcher, switchboard, or background (its background work woke it). State is Starting, Working, Needs you, Background, Ready, Failed, Interrupted, Waiting for limit or Stopped. Background means its turn ended but subagents or background commands it started are still running; each one wakes it when it finishes, and a message reaches it at once. background lists every subagent and background command running in a session: kind (agent, command or monitor), description and running_seconds. Interrupted means Switchboard quit in the middle of its turn or while it had background work running; a message resumes it. Waiting for limit means a usage limit stopped its turn; resumes_at says when Switchboard sends it a continue message, and a message from you resumes it now. Stopped means the user or you stopped it.",
+		"inputSchema": obj(map[string]any{
+			"goal":         strProp("Only sessions in this goal."),
+			"state":        strProp("Only sessions in this state, such as Needs you or Ready."),
+			"folder":       strProp("Only sessions working in this folder or below it, or in a worktree of a repository there."),
+			"include_done": map[string]any{"type": "boolean", "description": "Also list sessions in done goals. Leave out to list only open goals and sessions without a goal."},
+		})},
+	{"name": "read_session", "description": "The recent transcript of one session, oldest first, and who sent the message that started its last turn. A question the session asked the user shows each question's header, text, options and multiSelect, and the user's answer once given. A question or permission prompt still waiting on the user is shown at the end with what it asks or the tool and input it wants to run.",
 		"inputSchema": obj(map[string]any{"session": idProp, "limit": map[string]any{"type": "integer", "description": "How many entries, default 20."}}, "session")},
 	{"name": "start_session", "description": "Start a new Claude Code session in a folder and give it its first prompt. Returns its id.",
 		"inputSchema": obj(map[string]any{
@@ -231,7 +238,7 @@ var toolDefs = []map[string]any{
 			"permission_mode": strProp("default, acceptEdits, auto or plan. Leave out for the user's default."),
 			"worktree":        map[string]any{"type": "boolean", "description": "Run it in its own git worktree on a new branch. Leave out to get one only when another session already works in the same repository."},
 		}, "folder", "prompt")},
-	{"name": "set_goal_done", "description": "Mark a goal done, or reopen it. Done is the goal's own state, separate from its sessions finishing their turns. Marking it done stops every session in it, keeps their conversations, and hides the goal and its sessions from the board until it is reopened. A goal also reopens when one of its sessions starts a turn or a new session is started with its name.",
+	{"name": "set_goal_done", "description": "Mark a goal done, or reopen it. Only when the user asks: a goal whose tasks have all finished stays open until the user closes it. Done is the goal's own state, separate from its sessions finishing their turns. Marking it done stops every session in it, keeps their conversations, and hides the goal and its sessions from the board until it is reopened. A goal also reopens when one of its sessions starts a turn or a new session is started with its name.",
 		"inputSchema": obj(map[string]any{
 			"goal": strProp("The goal's name, as given to start_session."),
 			"done": map[string]any{"type": "boolean", "description": "true marks it done, false reopens it. Leave out for true."},
@@ -240,8 +247,12 @@ var toolDefs = []map[string]any{
 		"inputSchema": obj(map[string]any{
 			"goal": strProp("The goal's name, as given to start_session."),
 		}, "goal")},
-	{"name": "send_message", "description": "Send a message to a session. Starts or resumes its process if needed, so it also continues a Ready, Interrupted, Failed or Stopped session. If the session is waiting on a permission prompt, the message denies it, with the message as the reason, and the session carries on with the message. If the session is in the middle of a turn, the message waits as pending and reaches it when the turn ends; the reply is Queued. The user can edit, clear or send a pending message early.",
-		"inputSchema": obj(map[string]any{"session": idProp, "text": strProp("The message.")}, "session", "text")},
+	{"name": "send_message", "description": "Send a message to a session. Starts or resumes its process if needed, so it also continues a Ready, Interrupted, Failed or Stopped session. If the session is in the middle of a turn, the message waits as pending and reaches it when the turn ends; the reply is Queued. If the session is waiting on the user's answer to a question, the message never answers or denies it: it waits as pending until the user answers and the turn ends, and the reply says so. A permission prompt waiting on the user holds the message the same way, unless deny_pending is true: then the message denies the prompt, with the message as the reason, and the session carries on with the message. The user can edit, clear or send a pending message early.",
+		"inputSchema": obj(map[string]any{"session": idProp, "text": strProp("The message."),
+			"deny_pending": map[string]any{"type": "boolean", "description": "Deny a permission prompt the session is waiting on, with this message as the reason, instead of waiting for the user. Never applies to a question to the user. Leave out to wait."},
+		}, "session", "text")},
+	{"name": "session_changes", "description": "The files a session edited since its first message, from Switchboard's checkpoints and the session's own edits, and whether its work has landed. Each file's status is committed (the session's version of the file is in HEAD or in a commit made since the session started), uncommitted (the working tree still has the session's version and it is not committed), or changed_since (someone else changed the file after the session and the session's version was never committed). merged is true when every file is committed and, for a session in its own worktree, its branch has nothing left to merge; worktree_left says what is left. Files a session changed only through shell commands are not seen. Give a session, or a goal to check every session in it.",
+		"inputSchema": obj(map[string]any{"session": idProp, "goal": strProp("Every session in this goal, instead of one session.")})},
 	{"name": "interrupt_session", "description": "Stop the session's current turn. The process stays up.",
 		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
 	{"name": "stop_session", "description": "End the session's process and mark it Stopped. Its conversation is kept and the next message resumes it.",
@@ -282,13 +293,37 @@ func (m *mcpServer) call(name string, args map[string]any) (string, error) {
 	str := func(k string) string { s, _ := args[k].(string); return strings.TrimSpace(s) }
 	switch name {
 	case "list_sessions":
+		includeDone, _ := args["include_done"].(bool)
+		goal, state, folder := str("goal"), str("state"), str("folder")
+		if folder != "" {
+			folder = expandHome(folder)
+		}
 		var out []map[string]any
-		for _, a := range m.hub.Agents() {
+		hidden := 0
+		all := m.hub.Agents()
+		for _, a := range all {
 			s := a.Snapshot()
+			if goal != "" && s.Meta.Goal != goal || state != "" && !strings.EqualFold(s.State.String(), state) ||
+				folder != "" && !within(folder, s.Meta.Cwd) && !within(folder, s.Meta.Repo) {
+				continue
+			}
+			done := m.hub.GoalDone(s.Meta.Goal)
+			if done && !includeDone {
+				hidden++
+				continue
+			}
 			row := map[string]any{
-				"id": s.Meta.ID, "title": s.Meta.Title, "agent": providerOf(s.Meta), "goal": s.Meta.Goal, "goal_done": m.hub.GoalDone(s.Meta.Goal), "folder": s.Meta.Cwd, "branch": s.Branch,
+				"id": s.Meta.ID, "title": s.Meta.Title, "agent": providerOf(s.Meta), "goal": s.Meta.Goal, "folder": s.Meta.Cwd, "branch": s.Branch,
 				"state": s.State.String(), "activity": s.Activity, "permission_mode": s.Meta.Mode,
-				"last_reply": oneLine(lastReply(s.Entries)), "cost_usd": fmt.Sprintf("%.2f", s.Cost),
+				"last_reply": oneLine(lastReply(s.Entries)), "cost_usd": fmt.Sprintf("%.2f", s.Cost), "from": s.Meta.TurnBy,
+			}
+			if done {
+				row["goal_done"] = true
+			}
+			for k, v := range row {
+				if v == "" {
+					delete(row, k)
+				}
 			}
 			if e := s.effort(); e != "" {
 				row["effort"] = e
@@ -312,11 +347,21 @@ func (m *mcpServer) call(name string, args map[string]any) (string, error) {
 			}
 			out = append(out, row)
 		}
-		if len(out) == 0 {
-			return "The wall is empty.", nil
+		note := ""
+		switch {
+		case hidden == 1:
+			note = "1 session in done goals is not shown; pass include_done to list it."
+		case hidden > 1:
+			note = fmt.Sprintf("%d sessions in done goals are not shown; pass include_done to list them.", hidden)
 		}
-		b, _ := json.MarshalIndent(out, "", "  ")
-		return string(b), nil
+		switch {
+		case len(all) == 0:
+			return "The wall is empty.", nil
+		case len(out) == 0:
+			return strings.TrimSpace("No sessions match. " + note), nil
+		}
+		b, _ := json.Marshal(out)
+		return strings.TrimSpace(string(b) + "\n" + note), nil
 	case "read_session":
 		a, err := m.find(str("session"))
 		if err != nil {
@@ -332,7 +377,12 @@ func (m *mcpServer) call(name string, args map[string]any) (string, error) {
 			es = es[len(es)-limit:]
 		}
 		var b strings.Builder
-		fmt.Fprintf(&b, "%s (%s), %s\n", s.Meta.Title, s.Meta.ID, s.State)
+		fmt.Fprintf(&b, "%s (%s), %s", s.Meta.Title, s.Meta.ID, s.State)
+		if by := turnByName[s.Meta.TurnBy]; by != "" {
+			fmt.Fprintf(&b, ", last turn from %s", by)
+		}
+		b.WriteString("\n")
+		asked := false
 		for _, e := range es {
 			switch e.Kind {
 			case EntryUser:
@@ -340,12 +390,32 @@ func (m *mcpServer) call(name string, args map[string]any) (string, error) {
 			case EntryAssistant:
 				fmt.Fprintf(&b, "\nClaude: %s\n", e.Text)
 			case EntryTool:
-				fmt.Fprintf(&b, "  [%s %s]\n", e.Tool, e.Text)
+				fmt.Fprintf(&b, "  [%s]\n", strings.TrimSpace(e.Tool+" "+e.Text))
+				writeQuestions(&b, e.Questions)
+				if len(e.Questions) > 0 && e.Detail != "" {
+					fmt.Fprintf(&b, "    Answer: %s\n", e.Detail)
+				}
+				if len(e.Questions) > 0 {
+					asked = e.Detail == ""
+				}
 			case EntryError:
 				fmt.Fprintf(&b, "\nError: %s\n", e.Text)
 			case EntryWidget:
 				fmt.Fprintf(&b, "  [widget %s]\n", widgetSummary(e))
 			}
+		}
+		for _, p := range s.Pending {
+			if len(p.Questions) == 0 {
+				fmt.Fprintf(&b, "\nNow waiting on the user to allow %s\n", promptLine(p))
+				continue
+			}
+			b.WriteString("\nNow waiting on the user to answer")
+			if asked {
+				b.WriteString(" the question above\n")
+				continue
+			}
+			b.WriteString(":\n")
+			writeQuestions(&b, p.Questions)
 		}
 		for _, q := range s.Queued {
 			fmt.Fprintf(&b, "\nPending, not yet delivered: %s\n", q.Text)
@@ -383,7 +453,7 @@ func (m *mcpServer) call(name string, args map[string]any) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		go a.Send(prompt)
+		go a.SendFrom(prompt, "dispatcher")
 		s := a.Snapshot()
 		where := s.Meta.Cwd
 		if s.Meta.WorkBranch != "" {
@@ -424,11 +494,38 @@ func (m *mcpServer) call(name string, args map[string]any) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if a.Queue(str("text"), "dispatcher") {
+		deny, _ := args["deny_pending"].(bool)
+		held, p := a.Queue(str("text"), "dispatcher", deny)
+		title := a.Snapshot().Meta.Title
+		switch {
+		case p != nil && len(p.Questions) > 0:
+			return fmt.Sprintf("Queued: %s is waiting on the user's answer to a question. Your message reaches it after the user answers and the turn ends.", title), nil
+		case p != nil:
+			return fmt.Sprintf("Queued: %s is waiting on the user to allow %s. Your message reaches it after the user decides and the turn ends. To deny the prompt instead, send another message with deny_pending: true; both messages go together.", title, promptLine(p)), nil
+		case held:
 			return "Queued.", nil
 		}
-		go a.Send(str("text"))
+		go a.SendFrom(str("text"), "dispatcher")
 		return "Sent.", nil
+	case "session_changes":
+		var list []*Agent
+		if goal := str("goal"); goal != "" {
+			if list = m.hub.goalSessions(goal); len(list) == 0 {
+				return "", fmt.Errorf("no session has the goal %q", goal)
+			}
+		} else {
+			a, err := m.find(str("session"))
+			if err != nil {
+				return "", err
+			}
+			list = []*Agent{a}
+		}
+		var out []sessionWork
+		for _, a := range list {
+			out = append(out, workOf(a.Snapshot()))
+		}
+		b, _ := json.Marshal(out)
+		return string(b), nil
 	case "system_load":
 		return m.hub.loadReport(), nil
 	case "check_for_updates":
@@ -487,6 +584,34 @@ func (m *mcpServer) call(name string, args map[string]any) (string, error) {
 		return "Removed.", nil
 	}
 	return "", fmt.Errorf("unknown tool %s", name)
+}
+
+func within(dir, p string) bool {
+	if p == "" {
+		return false
+	}
+	r, err := filepath.Rel(realPath(dir), realPath(p))
+	return err == nil && r != ".." && !strings.HasPrefix(r, "../")
+}
+
+func promptLine(p *Pending) string {
+	if p.Summary == "" {
+		return p.Tool
+	}
+	return p.Tool + ": " + p.Summary
+}
+
+func writeQuestions(b *strings.Builder, qs []Question) {
+	for _, q := range qs {
+		fmt.Fprintf(b, "    Question %q (multiSelect %t): %s\n", q.Header, q.MultiSelect, q.Question)
+		for _, o := range q.Options {
+			fmt.Fprintf(b, "      - %s", o.Label)
+			if o.Description != "" {
+				fmt.Fprintf(b, ": %s", o.Description)
+			}
+			b.WriteString("\n")
+		}
+	}
 }
 
 func lastReply(es []Entry) string {

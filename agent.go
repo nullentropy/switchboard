@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -87,19 +88,20 @@ const (
 )
 
 type Entry struct {
-	Kind   EntryKind
-	Text   string
-	Tool   string
-	Detail string
-	Failed bool
-	BG     bool
-	Rev    int
-	Start  time.Time
-	End    time.Time
-	Widget *widget.Widget
-	Answer *widget.Answer
-	Images []Image
-	Diff   []fileDiff
+	Kind      EntryKind
+	Text      string
+	Tool      string
+	Detail    string
+	Failed    bool
+	BG        bool
+	Rev       int
+	Start     time.Time
+	End       time.Time
+	Widget    *widget.Widget
+	Answer    *widget.Answer
+	Images    []Image
+	Diff      []fileDiff
+	Questions []Question
 }
 
 type Option struct {
@@ -134,24 +136,26 @@ type Queued struct {
 }
 
 type Meta struct {
-	ID          string    `json:"id"`
-	Provider    string    `json:"provider,omitempty"`
-	Thread      string    `json:"thread,omitempty"`
-	Title       string    `json:"title"`
-	Cwd         string    `json:"cwd"`
-	Model       string    `json:"model,omitempty"`
-	Effort      string    `json:"effort,omitempty"`
-	Mode        string    `json:"mode"`
-	Parent      string    `json:"parent,omitempty"`
-	Goal        string    `json:"goal,omitempty"`
-	Repo        string    `json:"repo,omitempty"`
-	Worktree    string    `json:"worktree,omitempty"`
-	WorkBranch  string    `json:"workBranch,omitempty"`
-	Checkpoints []string  `json:"checkpoints,omitempty"`
-	Created     time.Time `json:"created"`
-	Launched    bool      `json:"launched"`
-	Last        string    `json:"last,omitempty"`
-	ResumeAt    time.Time `json:"resumeAt,omitzero"`
+	ID          string            `json:"id"`
+	Provider    string            `json:"provider,omitempty"`
+	Thread      string            `json:"thread,omitempty"`
+	Title       string            `json:"title"`
+	Cwd         string            `json:"cwd"`
+	Model       string            `json:"model,omitempty"`
+	Effort      string            `json:"effort,omitempty"`
+	Mode        string            `json:"mode"`
+	Parent      string            `json:"parent,omitempty"`
+	Goal        string            `json:"goal,omitempty"`
+	Repo        string            `json:"repo,omitempty"`
+	Worktree    string            `json:"worktree,omitempty"`
+	WorkBranch  string            `json:"workBranch,omitempty"`
+	Checkpoints []string          `json:"checkpoints,omitempty"`
+	Created     time.Time         `json:"created"`
+	Launched    bool              `json:"launched"`
+	Last        string            `json:"last,omitempty"`
+	ResumeAt    time.Time         `json:"resumeAt,omitzero"`
+	TurnBy      string            `json:"turnBy,omitempty"`
+	Touched     map[string]string `json:"touched,omitempty"`
 }
 
 type driver interface {
@@ -191,6 +195,7 @@ type Agent struct {
 	toolIdx    map[string]int
 
 	costBase, procCost float64
+	edited             map[string]bool
 	ctxUsed, ctxWindow int
 	replaying          bool
 	lastAt             time.Time
@@ -397,10 +402,11 @@ func (a *Agent) enqueueWith(text, from string, imgs []Image) {
 	a.queue = append(a.queue, Queued{ID: a.queueID, Text: text, From: from, Images: imgs})
 }
 
-func (a *Agent) Queue(text, from string) bool {
+func (a *Agent) Queue(text, from string, denyPending bool) (bool, *Pending) {
 	text = strings.TrimSpace(text)
 	a.mu.Lock()
-	held := text != "" && (a.busy() || a.editing != 0)
+	waiting := a.blockingPrompt(denyPending)
+	held := text != "" && (a.busy() || a.editing != 0 || waiting != nil)
 	if held {
 		a.enqueue(text, from)
 	}
@@ -408,7 +414,45 @@ func (a *Agent) Queue(text, from string) bool {
 	if held {
 		a.changed()
 	}
-	return held
+	return held, waiting
+}
+
+func (a *Agent) blockingPrompt(denyPending bool) *Pending {
+	var hold *Pending
+	for _, p := range a.Pending {
+		if len(p.Questions) > 0 {
+			return p
+		}
+		if !denyPending && hold == nil {
+			hold = p
+		}
+	}
+	return hold
+}
+
+func turnSource(msgs []Queued) string {
+	var user, disp, sb bool
+	for _, q := range msgs {
+		switch q.From {
+		case "dispatcher":
+			disp = true
+		case "switchboard":
+			sb = true
+		default:
+			user = true
+		}
+	}
+	switch {
+	case user && disp:
+		return "user and dispatcher"
+	case user:
+		return "user"
+	case disp:
+		return "dispatcher"
+	case sb:
+		return "switchboard"
+	}
+	return ""
 }
 
 func (a *Agent) ClearQueued(id int) {
@@ -504,7 +548,7 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 	text = strings.TrimSpace(text)
 	has := text != "" || len(imgs) > 0
 	a.mu.Lock()
-	if a.busy() || a.editing != 0 {
+	if a.busy() || a.editing != 0 || (from == "dispatcher" && a.blockingPrompt(true) != nil) {
 		if has {
 			a.enqueueWith(text, from, imgs)
 		}
@@ -548,6 +592,7 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 		a.effortSeen = ""
 	}
 	a.State = Starting
+	a.Meta.TurnBy = turnSource(msgs)
 	joined := strings.Join(texts, "\n\n")
 	send := joined
 	if a.note != "" {
@@ -790,6 +835,14 @@ func (a *Agent) toolEnd(id, detail string, failed bool) bool {
 func (a *Agent) setDiff(id string, d []fileDiff) {
 	if i, ok := a.toolIdx[id]; ok && len(d) > 0 {
 		a.Entries[i].Diff = d
+		if !a.replaying {
+			if a.edited == nil {
+				a.edited = map[string]bool{}
+			}
+			for _, f := range d {
+				a.edited[f.path] = true
+			}
+		}
 	}
 }
 
@@ -812,12 +865,16 @@ func (a *Agent) turnEnd(errText string) {
 		a.State = Background
 	}
 	go a.refreshBranch()
+	if len(a.edited) > 0 {
+		go a.noteEdits(slices.Collect(maps.Keys(a.edited)))
+		a.edited = nil
+	}
 	if a.editing == 0 && len(a.queue) > 0 {
 		go a.flush()
 		return
 	}
 	if a.State == Background {
-		go a.hub.report(a, "finished its turn, "+strings.ToLower(waitingOn(a.subList())))
+		go a.hub.report(a, "finished its turn"+turnByReport[a.Meta.TurnBy]+", "+strings.ToLower(waitingOn(a.subList())))
 		return
 	}
 	go a.hub.done(a)
@@ -839,6 +896,7 @@ func (a *Agent) wake() {
 	a.State = Working
 	a.Activity = "Thinking"
 	a.TurnFrom = time.Now()
+	a.Meta.TurnBy = "background"
 }
 
 func (a *Agent) settle() {

@@ -72,7 +72,7 @@ func TestARestartShowsEachSessionsLastStateAndOnlyAnExplicitStopAsStopped(t *tes
 	}
 
 	out, err := (&mcpServer{hub: h2}).call("list_sessions", nil)
-	if err != nil || !strings.Contains(out, `"state": "Interrupted"`) {
+	if err != nil || !strings.Contains(out, `"state":"Interrupted"`) {
 		t.Fatalf("list_sessions after restart: %v %s", err, out)
 	}
 }

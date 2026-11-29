@@ -111,7 +111,7 @@ func (a *Agent) resumeLimit() {
 	waiting := a.State == Waiting
 	a.mu.Unlock()
 	if waiting {
-		a.SendFrom(limitNote, "")
+		a.SendFrom(limitNote, "switchboard")
 	}
 }
 

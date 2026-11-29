@@ -187,6 +187,9 @@ func claudeApply(a *Agent, p *proc, m map[string]any) bool {
 				}
 				sum := claudeSummary(name, input)
 				a.toolStart(id, name, sum, claudeStation(name, input))
+				if name == "AskUserQuestion" {
+					a.Entries[a.toolIdx[id]].Questions = claudeQuestions(input)
+				}
 				a.setDiff(id, claudeEditDiff(name, input))
 				if bg, _ := input["run_in_background"].(bool); bg {
 					a.Entries[a.toolIdx[id]].BG = true
@@ -280,8 +283,7 @@ func claudeApply(a *Agent, p *proc, m map[string]any) bool {
 		pd.Suggestions, _ = req["permission_suggestions"].([]any)
 		pd.CanAlways = len(pd.Suggestions) > 0
 		if name == "AskUserQuestion" {
-			raw, _ := json.Marshal(input["questions"])
-			_ = json.Unmarshal(raw, &pd.Questions)
+			pd.Questions = claudeQuestions(input)
 		}
 		a.ask(pd)
 		return true
@@ -388,6 +390,13 @@ func toolResult(m map[string]any) map[string]any {
 	}
 	r, _ := m["toolUseResult"].(map[string]any)
 	return r
+}
+
+func claudeQuestions(input map[string]any) []Question {
+	var qs []Question
+	raw, _ := json.Marshal(input["questions"])
+	_ = json.Unmarshal(raw, &qs)
+	return qs
 }
 
 func claudeSummary(name string, in map[string]any) string {

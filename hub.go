@@ -481,9 +481,9 @@ const resumeBackgroundNote = "[switchboard] Switchboard restarted while your bac
 func (h *Hub) Resume(list []*Agent) {
 	for _, a := range list {
 		if s := a.Snapshot(); s.State == Interrupted && s.Meta.Last == "background" {
-			go a.Send(resumeBackgroundNote)
+			go a.SendFrom(resumeBackgroundNote, "switchboard")
 		} else if s.State == Interrupted {
-			go a.Send(resumeNote)
+			go a.SendFrom(resumeNote, "switchboard")
 		}
 	}
 }
@@ -588,7 +588,7 @@ func (h *Hub) done(a *Agent) {
 	case len(s.Entries) > 0 && s.Entries[len(s.Entries)-1].Kind == EntryError:
 		h.report(a, "stopped with an error: "+oneLine(s.Entries[len(s.Entries)-1].Text))
 	default:
-		h.report(a, "finished its turn")
+		h.report(a, "finished its turn"+turnByReport[s.Meta.TurnBy])
 	}
 }
 
