@@ -154,6 +154,7 @@ type Meta struct {
 	Launched    bool              `json:"launched"`
 	Last        string            `json:"last,omitempty"`
 	ResumeAt    time.Time         `json:"resumeAt,omitzero"`
+	Cost        *float64          `json:"cost,omitempty"`
 	TurnBy      string            `json:"turnBy,omitempty"`
 	Touched     map[string]string `json:"touched,omitempty"`
 }
@@ -196,6 +197,7 @@ type Agent struct {
 
 	costBase, procCost float64
 	edited             map[string]bool
+	costUnknown        bool
 	ctxUsed, ctxWindow int
 	replaying          bool
 	lastAt             time.Time
@@ -270,6 +272,7 @@ type Snapshot struct {
 	Pending        []*Pending
 	Queued         []Queued
 	Cost           float64
+	CostUnknown    bool
 	TurnFrom       time.Time
 	LastAt         time.Time
 	Err            string
@@ -293,7 +296,56 @@ func newID() string {
 func newAgent(h *Hub, m Meta) *Agent {
 	a := &Agent{hub: h, Meta: m, State: Stopped, toolIdx: map[string]int{}}
 	a.drv = driverFor(m.Provider)
+	if m.Cost != nil {
+		a.Cost, a.costBase = *m.Cost, *m.Cost
+	} else {
+		a.costUnknown = m.Launched
+	}
+	if m.Provider == "codex" || m.Provider == "gemini" {
+		a.costUnknown = true
+	}
+	a.Meta.Cost = nil
 	return a
+}
+
+func (a *Agent) savedMeta() Meta {
+	m := a.Meta
+	if !a.costUnknown {
+		c := a.Cost
+		m.Cost = &c
+	}
+	return m
+}
+
+type spend struct {
+	known          float64
+	some, unknowns bool
+}
+
+func (s *spend) add(snap Snapshot) {
+	if snap.CostUnknown {
+		s.unknowns = true
+		return
+	}
+	s.known += snap.Cost
+	s.some = true
+}
+
+func shownCost(s Snapshot) string {
+	if s.CostUnknown || s.Cost <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("$%.2f", s.Cost)
+}
+
+func (s spend) String() string {
+	switch {
+	case s.unknowns && !s.some:
+		return ""
+	case s.unknowns:
+		return fmt.Sprintf("$%.2f+", s.known)
+	}
+	return fmt.Sprintf("$%.2f", s.known)
 }
 
 func (a *Agent) changed() {
@@ -341,7 +393,7 @@ func (a *Agent) Snapshot() Snapshot {
 	return Snapshot{
 		Meta: a.Meta, State: a.State, Activity: a.Activity, Branch: a.Branch,
 		Entries: append([]Entry(nil), a.Entries...), Pending: append([]*Pending(nil), a.Pending...),
-		Cost: a.Cost, TurnFrom: a.TurnFrom, LastAt: a.lastAt, Err: a.Err, Station: a.station, Subs: a.subList(),
+		Cost: a.Cost, CostUnknown: a.costUnknown, TurnFrom: a.TurnFrom, LastAt: a.lastAt, Err: a.Err, Station: a.station, Subs: a.subList(),
 		Marks: append([]Mark(nil), a.marks...), CtxUsed: a.ctxUsed, CtxWindow: a.ctxWindow,
 		Cleared: a.cleared, Queued: a.queued(), ReportedEffort: a.effortSeen,
 	}

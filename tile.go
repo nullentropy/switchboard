@@ -28,7 +28,7 @@ type tile struct {
 	trailKey string
 	selected bool
 	turnFrom time.Time
-	cost     float64
+	cost     string
 }
 
 func icon(glyph string, size float64, color string) *caution.Node {
@@ -132,7 +132,7 @@ func (t *tile) update(s Snapshot) {
 	stateChanged := s.State != t.state
 	t.state = s.State
 	t.turnFrom = s.TurnFrom
-	t.cost = s.Cost
+	t.cost = shownCost(s)
 	tok := "$" + stateToken(s.State)
 	t.icon.set(t.v.set, stateIcon(s.State), tok)
 	t.title.SetText(clip(s.Meta.Title, 26))
@@ -550,12 +550,12 @@ func (t *tile) tickClock() {
 	if c := ctxText(t.snap.CtxUsed, t.snap.CtxWindow); c != "" {
 		parts = append(parts, c)
 	}
-	if t.cost > 0 {
-		parts = append(parts, fmt.Sprintf("$%.2f", t.cost))
+	if t.cost != "" {
+		parts = append(parts, t.cost)
 	}
 	t.meta.SetText(strings.Join(parts, " · "))
-	if t.cost > 0 {
-		t.miniMeta.SetText(fmt.Sprintf("$%.2f", t.cost))
+	if t.cost != "" {
+		t.miniMeta.SetText(t.cost)
 	}
 }
 

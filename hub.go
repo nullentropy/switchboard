@@ -511,7 +511,7 @@ func (h *Hub) save() {
 	}
 	for _, a := range agents {
 		a.mu.Lock()
-		s.Sessions = append(s.Sessions, a.Meta)
+		s.Sessions = append(s.Sessions, a.savedMeta())
 		keepDraft(a)
 		if g := a.Meta.Goal; g != "" {
 			if at, ok := done[g]; ok {
@@ -530,7 +530,7 @@ func (h *Hub) save() {
 	sort.Strings(s.DoneGoals)
 	if d := h.Dispatcher; d != nil {
 		d.mu.Lock()
-		m := d.Meta
+		m := d.savedMeta()
 		keepDraft(d)
 		d.mu.Unlock()
 		s.Dispatcher = &m

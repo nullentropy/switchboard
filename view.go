@@ -644,11 +644,11 @@ func (v *View) settingsChanged() {
 
 func (v *View) refreshSummary() {
 	count := map[string]int{}
-	cost := 0.0
+	var cost spend
 	for _, a := range v.order {
 		if t := v.tiles[a]; t != nil {
 			count[groupOf(t.state)]++
-			cost += t.cost
+			cost.add(t.snap)
 		}
 	}
 	for _, k := range []string{"need", "work", "done"} {
@@ -660,9 +660,9 @@ func (v *View) refreshSummary() {
 		}
 		v.stats[k].SetText(fmt.Sprint(count[k])).SetColor(c)
 	}
-	spent := fmt.Sprintf("$%.2f", cost)
+	spent := cost.String()
 	v.spentW = textW(spent, 22, false)
-	v.stats["spent"].SetText(spent).SetColor(map[bool]string{true: "$ink", false: "$inkFaint"}[cost > 0])
+	v.stats["spent"].SetText(spent).SetColor(map[bool]string{true: "$ink", false: "$inkFaint"}[cost.known > 0])
 	var spans []caution.Span
 	for _, c := range []struct{ k, label, tok string }{{"need", "need you", "stNeed"}, {"work", "working", "stWork"}, {"done", "done", "stReady"}} {
 		if count[c.k] > 0 {

@@ -14,7 +14,7 @@ type doneGoal struct {
 	at       time.Time
 	stamped  bool
 	sessions int
-	cost     float64
+	cost     spend
 	preview  string
 }
 
@@ -43,7 +43,7 @@ func (v *View) doneGoals() []doneGoal {
 			list = append(list, g)
 		}
 		g.sessions++
-		g.cost += t.snap.Cost
+		g.cost.add(t.snap)
 		if at := t.snap.lastActive(); g.sessions == 1 || at.After(latest[name]) {
 			latest[name] = at
 			g.preview = oneLine(lastReply(t.snap.Entries))
@@ -172,7 +172,7 @@ func (v *View) drawDoneGoals() {
 				),
 				caution.Label(when).FontSize(12).Color("$inkDim").Tip(tip),
 				caution.Label(sessions).FontSize(12).Color("$inkFaint"),
-				caution.Label(fmt.Sprintf("$%.2f", g.cost)).FontSize(12).Mono().Color("$inkFaint"),
+				caution.Label(g.cost.String()).FontSize(12).Mono().Color("$inkFaint"),
 				caution.Button("Reopen").Tip("Put "+name+" back on the board").OnClick(func() { go v.hub.SetGoalDone(name, false, true) }),
 				caution.Button("Remove").OnClick(func() { v.confirmRemoveGoal(name) }),
 			),

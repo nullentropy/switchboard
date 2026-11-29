@@ -217,7 +217,7 @@ var (
 var toolDefs = []map[string]any{
 	{"name": "system_load", "description": "How loaded the machine is: load average against its cores, free memory and swap, whether it is overloaded, and each session's CPU and memory with its busiest process and the subagents and background commands it is running.",
 		"inputSchema": obj(map[string]any{})},
-	{"name": "list_sessions", "description": "Sessions on the wall, one compact JSON row each: id, title, folder, branch, state, current activity, last reply, anything waiting on the user, how many messages are pending (sent mid-turn, not yet delivered), who sent the message that started its last turn, cost, and reasoning effort when the agent reported it or Switchboard set it. Empty fields are left out. Sessions in done goals are left out unless include_done is true. from is user, dispatcher (you), user and dispatcher, switchboard, or background (its background work woke it). State is Starting, Working, Needs you, Background, Ready, Failed, Interrupted, Waiting for limit or Stopped. Background means its turn ended but subagents or background commands it started are still running; each one wakes it when it finishes, and a message reaches it at once. background lists every subagent and background command running in a session: kind (agent, command or monitor), description and running_seconds. Interrupted means Switchboard quit in the middle of its turn or while it had background work running; a message resumes it. Waiting for limit means a usage limit stopped its turn; resumes_at says when Switchboard sends it a continue message, and a message from you resumes it now. Stopped means the user or you stopped it.",
+	{"name": "list_sessions", "description": "Sessions on the wall, one compact JSON row each: id, title, folder, branch, state, current activity, last reply, anything waiting on the user, how many messages are pending (sent mid-turn, not yet delivered), who sent the message that started its last turn, cost when it is known, and reasoning effort when the agent reported it or Switchboard set it. Empty fields are left out. Sessions in done goals are left out unless include_done is true. from is user, dispatcher (you), user and dispatcher, switchboard, or background (its background work woke it). State is Starting, Working, Needs you, Background, Ready, Failed, Interrupted, Waiting for limit or Stopped. Background means its turn ended but subagents or background commands it started are still running; each one wakes it when it finishes, and a message reaches it at once. background lists every subagent and background command running in a session: kind (agent, command or monitor), description and running_seconds. Interrupted means Switchboard quit in the middle of its turn or while it had background work running; a message resumes it. Waiting for limit means a usage limit stopped its turn; resumes_at says when Switchboard sends it a continue message, and a message from you resumes it now. Stopped means the user or you stopped it.",
 		"inputSchema": obj(map[string]any{
 			"goal":         strProp("Only sessions in this goal."),
 			"state":        strProp("Only sessions in this state, such as Needs you or Ready."),
@@ -315,7 +315,7 @@ func (m *mcpServer) call(name string, args map[string]any) (string, error) {
 			row := map[string]any{
 				"id": s.Meta.ID, "title": s.Meta.Title, "agent": providerOf(s.Meta), "goal": s.Meta.Goal, "folder": s.Meta.Cwd, "branch": s.Branch,
 				"state": s.State.String(), "activity": s.Activity, "permission_mode": s.Meta.Mode,
-				"last_reply": oneLine(lastReply(s.Entries)), "cost_usd": fmt.Sprintf("%.2f", s.Cost), "from": s.Meta.TurnBy,
+				"last_reply": oneLine(lastReply(s.Entries)), "from": s.Meta.TurnBy,
 			}
 			if done {
 				row["goal_done"] = true
@@ -324,6 +324,9 @@ func (m *mcpServer) call(name string, args map[string]any) (string, error) {
 				if v == "" {
 					delete(row, k)
 				}
+			}
+			if !s.CostUnknown {
+				row["cost_usd"] = fmt.Sprintf("%.2f", s.Cost)
 			}
 			if e := s.effort(); e != "" {
 				row["effort"] = e

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -150,6 +151,78 @@ func TestTheDispatcherCanMessageAnInterruptedSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, a, "resumed", func(s Snapshot) bool { return s.State == NeedsYou })
+}
+
+func tea(t *testing.T, a *Agent) Snapshot {
+	t.Helper()
+	go a.Send("make a cup of tea")
+	p := waitFor(t, a, "waiting on the user", func(s Snapshot) bool { return s.State == NeedsYou }).Pending[0]
+	a.Answer(p.ReqID, true, false, nil)
+	return waitFor(t, a, "turn end", func(s Snapshot) bool { return s.State == Ready })
+}
+
+func TestASessionsCostSurvivesARestartAndAResumedProcessAddsOnTop(t *testing.T) {
+	t.Setenv("SWITCHBOARD_FAKE", "claude")
+	self, _ := os.Executable()
+	bins := map[string]string{"claude": self}
+	path := filepath.Join(t.TempDir(), "state.json")
+	h := newHub(bins, path)
+
+	zaphod, _ := h.New(Meta{Title: "Zaphod Beeblebrox", Cwd: t.TempDir(), Mode: "default"}, false)
+	if s := tea(t, zaphod); s.Cost != 0.25 {
+		t.Fatalf("cost after the first turn %v, want 0.25", s.Cost)
+	}
+	h.Dispatcher.event(func() bool {
+		return claudeApply(h.Dispatcher, nil, map[string]any{"type": "result", "subtype": "success", "total_cost_usd": 0.42})
+	})
+	h.StopAll()
+	waitFor(t, zaphod, "process gone", func(Snapshot) bool { return !zaphod.running() })
+	h.save()
+
+	h2 := newHub(bins, path)
+	defer h2.StopAll()
+	if s := h2.Dispatcher.Snapshot(); s.Cost != 0.42 || s.CostUnknown {
+		t.Fatalf("dispatcher cost after restart %v (unknown %v), want 0.42", s.Cost, s.CostUnknown)
+	}
+	again := byTitle(t, h2, "Zaphod Beeblebrox")
+	if s := again.Snapshot(); s.Cost != 0.25 || s.CostUnknown {
+		t.Fatalf("cost after restart %v (unknown %v), want 0.25", s.Cost, s.CostUnknown)
+	}
+	if s := tea(t, again); s.Cost != 0.50 {
+		t.Fatalf("cost after a resumed turn %v, want 0.50", s.Cost)
+	}
+}
+
+func TestASessionSavedWithoutACostShowsNoAmountRatherThanZero(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	session := func(id, title, provider string, launched bool) string {
+		return fmt.Sprintf(`{"id": "%s", "title": "%s", "provider": "%s", "cwd": "%s", "mode": "default", "goal": "Find the Question", "launched": %v}`, id, title, provider, t.TempDir(), launched)
+	}
+	old := `{"settings": {"theme": "Gruvbox"}, "doneGoals": ["Find the Question"], "dispatcher": ` + session("42424242-0000-4000-8000-000000000001", "Dispatcher", "", true) + `, "sessions": [` +
+		session("42424242-0000-4000-8000-000000000002", "Deep Thought", "", true) + `, ` +
+		session("42424242-0000-4000-8000-000000000003", "Eddie", "", false) + `, ` +
+		session("42424242-0000-4000-8000-000000000004", "Hactar", "codex", false) + `]}`
+	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := newHub(map[string]string{}, path)
+	for title, unknown := range map[string]bool{"Deep Thought": true, "Eddie": false, "Hactar": true} {
+		if got := byTitle(t, h, title).Snapshot().CostUnknown; got != unknown {
+			t.Errorf("%s cost unknown %v, want %v", title, got, unknown)
+		}
+	}
+	if !h.Dispatcher.Snapshot().CostUnknown {
+		t.Error("a launched dispatcher saved without a cost shows a known cost")
+	}
+
+	var all, none spend
+	for _, a := range h.Agents() {
+		all.add(a.Snapshot())
+	}
+	none.add(byTitle(t, h, "Deep Thought").Snapshot())
+	if all.String() != "$0.00+" || none.String() != "" || (spend{}).String() != "$0.00" {
+		t.Fatalf("totals %q, %q, %q; want $0.00+, no amount, $0.00", all, none, spend{})
+	}
 }
 
 func TestClaudeHistoryComesBackWhenTheFolderIsASymlink(t *testing.T) {

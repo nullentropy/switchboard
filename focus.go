@@ -55,7 +55,7 @@ type focusView struct {
 	pendKey    string
 	asked      string
 	turnFrom   time.Time
-	cost       float64
+	cost       string
 	asks       []userRow
 	mention    *mentions
 	ctxUsed    int
@@ -456,7 +456,7 @@ func (f *focusView) update(s Snapshot) {
 	}
 	f.sub.SetText(where)
 	f.showAgent(s)
-	f.turnFrom, f.cost = s.TurnFrom, s.Cost
+	f.turnFrom, f.cost = s.TurnFrom, shownCost(s)
 	f.ctxUsed, f.ctxWindow = s.CtxUsed, s.CtxWindow
 
 	act := s.Activity
@@ -688,8 +688,8 @@ func (f *focusView) tickClock() {
 	if c := ctxText(f.ctxUsed, f.ctxWindow); c != "" {
 		parts = append(parts, c)
 	}
-	if f.cost > 0 {
-		parts = append(parts, fmt.Sprintf("$%.2f", f.cost))
+	if f.cost != "" {
+		parts = append(parts, f.cost)
 	}
 	f.clock.SetText(strings.Join(parts, "  ·  "))
 }
