@@ -55,6 +55,12 @@ var driveAfter = strings.Replace(driveBefore, "time.Second", "time.Minute", 1)
 
 const drivePath = "src/drive/improbability.go"
 
+func demoDriveEdit(path string) map[string]any {
+	return map[string]any{"file_path": path,
+		"old_string": "func Jump(cfg Config) time.Duration {\n\treturn time.Duration(cfg.JumpMinutes) * time.Second\n}",
+		"new_string": "func Jump(cfg Config) time.Duration {\n\treturn time.Duration(cfg.JumpMinutes) * time.Minute\n}"}
+}
+
 func driveSession(t *testing.T, title string) (*Hub, *Agent, string) {
 	t.Helper()
 	dir := testRepo(t)

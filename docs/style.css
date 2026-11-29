@@ -197,12 +197,22 @@ figure {
 
 figure a { display: block; }
 
-figure img {
+figure img,
+figure video {
   display: block;
   width: 100%;
   height: auto;
   border: 1px solid var(--edge);
   border-radius: var(--radiusPanel);
+}
+
+video.clip::-webkit-media-controls,
+video.clip::-webkit-media-controls-enclosure,
+video.clip::-webkit-media-controls-panel,
+video.clip::-webkit-media-controls-overlay-play-button,
+video.clip::-webkit-media-controls-start-playback-button {
+  display: none !important;
+  -webkit-appearance: none;
 }
 
 main { padding-bottom: 3rem; }
@@ -216,7 +226,7 @@ main { padding-bottom: 3rem; }
   section { padding: 1.75rem 0; }
   section.intro { padding-top: 2rem; }
   figure { padding: 4px; border-radius: 10px; }
-  figure img { border-radius: 6px; }
+  figure img, figure video { border-radius: 6px; }
 }
 
 /* Background pixel field behind the header and hero, drawn by page.js. */

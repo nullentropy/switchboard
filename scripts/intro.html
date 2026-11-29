@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../docs/style.css">
+<style>
+html, body { margin: 0; padding: 0; width: 1440px; height: 900px; overflow: hidden; max-width: none; }
+html, body { background: transparent; }
+.shot { display: none; position: absolute; inset: 0; }
+.card:target, .terms:target { display: grid; }
+.card { background: var(--bg); place-content: center; text-align: center; gap: 18px; }
+.card img { width: 88px; height: 88px; margin: 0 auto 8px; }
+.card h1 { margin: 0; font-size: 84px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; }
+.card p { margin: 0; max-width: none; font-size: 34px; color: var(--inkDim); }
+.terms { background: var(--bg); grid-template-columns: repeat(3, 1fr); gap: 22px; padding: 40px; }
+.term { background: var(--panelInset); border: 1px solid var(--edge); border-radius: var(--radiusPanel); overflow: hidden; font: 19px/1.6 "JetBrains Mono", monospace; color: var(--inkFaint); }
+.term b { display: block; padding: 9px 14px; background: var(--panel); border-bottom: 1px solid var(--edgeSoft); color: var(--inkDim); font: 600 17px "Inter", sans-serif; }
+.term pre { margin: 0; padding: 12px 14px; background: none; border: 0; white-space: pre-wrap; font: inherit; }
+.term .wait { color: var(--stNeed); }
+.term .ok { color: var(--stReady); }
+.term .bad { color: var(--stFail); }
+.cap { display: none; position: absolute; left: 0; right: 0; text-align: center; }
+.cap:target { display: block; }
+.cap span { display: inline-block; padding: 18px 30px; background: rgb(26 29 35 / 0.94); border: 1px solid var(--controlEdge); border-radius: var(--radiusCard); box-shadow: 0 18px 40px -12px rgb(0 0 0 / 0.8); font-size: 34px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); line-height: 1.35; }
+.cap i { font-style: normal; color: var(--accent); }
+.cap .hide { visibility: hidden; }
+.bottom { bottom: 56px; }
+.top { top: 120px; }
+.mid { top: 50%; transform: translateY(-50%); }
+.mid span { font-size: 46px; padding: 26px 40px; }
+</style>
+</head>
+<body>
+<section class="shot terms" id="terminals">
+  <div class="term"><b>claude · web-app</b><pre>● Reading internal/auth/redirect.go
+● Editing redirect.go
+  +1 -1
+● Running go test ./internal/auth/...
+<span class="ok">ok</span>  web-app/internal/auth  0.31s
+● Reading docs/sso.md</pre></div>
+  <div class="term"><b>codex · web-app</b><pre>▸ npm install passport-saml
+
+<span class="wait">Allow this command?
+  1. Yes
+  2. Yes, and don't ask again
+  3. No
+&gt; _</span></pre></div>
+  <div class="term"><b>gemini · billing-service</b><pre>✦ Searching for "invoice_total"
+✦ 9 matches in 4 files
+✦ Writing internal/invoice/pdf.go
+✦ Thinking...</pre></div>
+  <div class="term"><b>claude · billing-service</b><pre>● Running golangci-lint run
+<span class="bad">--- FAIL: TestWebhookSignature
+    webhook_test.go:41: signature mismatch</span>
+● Editing internal/billing/webhook.go
+● Running go test ./...</pre></div>
+  <div class="term"><b>codex · docs-site</b><pre>▸ git status
+▸ sed -n 1,80p docs/sso.md
+▸ apply_patch docs/sso.md
+▸ npm run build</pre></div>
+  <div class="term"><b>claude · infra</b><pre>● Reading .github/workflows/ci.yml
+● Thinking...
+● Thinking...
+● Thinking...</pre></div>
+</section>
+
+<section class="shot card" id="title">
+  <img src="../docs/icon.svg" alt="">
+  <h1>Switchboard</h1>
+  <p>One board for all your coding agents.</p>
+</section>
+
+<section class="shot card" id="end">
+  <img src="../docs/icon.svg" alt="">
+  <h1>Switchboard</h1>
+  <p>Stop babysitting terminals.</p>
+</section>
+
+<div class="cap mid" id="problem1"><span>Six coding agents. Six terminals.<br><i class="hide">One has been waiting on you for an hour.</i></span></div>
+<div class="cap mid" id="problem2"><span>Six coding agents. Six terminals.<br><i>One has been waiting on you for an hour.</i></span></div>
+<div class="cap bottom" id="board"><span>Every session on one board: <i>Claude Code, Codex and Gemini.</i></span></div>
+<div class="cap bottom" id="approve"><span>The one that needs you is on top. <i>Allow it from the board.</i></span></div>
+<div class="cap top" id="swarm"><span>Say what you want. <i>The dispatcher starts the swarm.</i></span></div>
+<div class="cap bottom" id="why"><span>When a change needs a reason, <i>the reason is right beside it.</i></span></div>
+<div class="cap bottom" id="critique"><span>Not sure? <i>Ask for a critique</i> of any hunk.</span></div>
+<div class="cap bottom" id="reshape"><span>Reshape the board <i>to fit how you work.</i></span></div>
+</body>
+</html>

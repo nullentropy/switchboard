@@ -83,6 +83,7 @@ type Hub struct {
 	drafts       map[*Agent]Draft
 	barDraft     Draft
 	draftSave    *time.Timer
+	demo         bool
 }
 
 func newHub(bins map[string]string, path string) *Hub {

@@ -38,7 +38,7 @@ settheme
 # all five sessions are working and none changes, so a board shot aimed at 6.8s
 # catches no relayout or fade.
 shot wall -settle $((6800 - ($(ms) - t0)))
-# Clicked about 11s in, while marvin waits beside trillian, so zaphod is the first working tile.
+# Clicked about 11s in, while flaky-ci waits beside sso-callback, so fix-login-redirect is the first working tile.
 shot session-working -settle 5000 -clicks "250,450@3200"
 shot session-diff -settle 6000 -clicks "400,215@3200;330,297@4800"
 shot wall-later -settle 20000

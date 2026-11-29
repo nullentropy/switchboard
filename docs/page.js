@@ -191,6 +191,32 @@ void main() {
     reduced.addEventListener("change", run);
   }
 
+  // Played from here rather than with the autoplay attribute, which would download every clip on page load.
+  // load() puts the poster back once a clip has played.
+  function startClips() {
+    for (const v of document.querySelectorAll("video.clip")) {
+      let visible = false;
+      const run = () => {
+        if (visible && !reduced.matches) {
+          v.play().catch(() => {});
+        } else if (!v.paused) {
+          v.pause();
+        }
+      };
+      watch(v, (on) => { visible = on; run(); });
+      reduced.addEventListener("change", () => {
+        if (reduced.matches) {
+          v.pause();
+          v.load();
+        }
+        run();
+      });
+    }
+  }
+
+  if (document.readyState === "complete") startClips();
+  else addEventListener("load", startClips);
+
   const sheet = window.SPRITES;
   if (sheet) {
     startSprites(sheet);

@@ -301,6 +301,9 @@ func newID() string {
 func newAgent(h *Hub, m Meta) *Agent {
 	a := &Agent{hub: h, Meta: m, State: Stopped, toolIdx: map[string]int{}}
 	a.drv = driverFor(m.Provider)
+	if h != nil && h.demo {
+		a.drv = demoDriver{}
+	}
 	if m.Cost != nil {
 		a.Cost, a.costBase = *m.Cost, *m.Cost
 	} else {

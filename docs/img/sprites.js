@@ -14,16 +14,16 @@ window.SPRITES = {
   },
   "sprites": [
     {
-      "name": "towel",
+      "name": "switchboard",
       "row": 0,
-      "frames": 16,
-      "still": 0
+      "frames": 64,
+      "still": 50
     },
     {
-      "name": "petunias",
+      "name": "typist",
       "row": 1,
-      "frames": 40,
-      "still": 30
+      "frames": 74,
+      "still": 0
     },
     {
       "name": "teacup",
@@ -32,10 +32,10 @@ window.SPRITES = {
       "still": 0
     },
     {
-      "name": "babel fish",
+      "name": "signal",
       "row": 3,
-      "frames": 80,
-      "still": 20
+      "frames": 48,
+      "still": 12
     },
     {
       "name": "robot",
@@ -44,9 +44,9 @@ window.SPRITES = {
       "still": 0
     },
     {
-      "name": "mice",
+      "name": "gears",
       "row": 5,
-      "frames": 8,
+      "frames": 16,
       "still": 0
     },
     {
@@ -56,10 +56,10 @@ window.SPRITES = {
       "still": 32
     },
     {
-      "name": "42",
+      "name": "rocket",
       "row": 7,
-      "frames": 48,
-      "still": 30
+      "frames": 32,
+      "still": 0
     }
   ]
 };
