@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	caution "github.com/nullentropy/caution"
+	"github.com/nullentropy/caution/terminal/gfx"
 
 	"switchboard/platform"
 )
@@ -400,12 +401,12 @@ func (v *View) layoutGoals() {
 		if g.cost.known > 0 {
 			cost = g.cost.String()
 		}
-		w := 12 + 13 + 7 + textW(title, 13, false) + 7 + textW(count, 12, false) + 8
+		w := 12 + iconW(icTarget, 13) + 7 + drawnW(title, 13, gfx.FontOpts{Weight: 620}) + 7 + drawnW(count, 12, gfx.FontOpts{}) + 12
 		if cost != "" {
-			w += 7 + textW(cost, 12, true)
+			w += 7 + drawnW(cost, 12, gfx.FontOpts{Mono: true})
 		}
 		if need > 0 {
-			w += 7 + 12
+			w += 7 + iconW(icHand, 12)
 		}
 		add("open|"+name, w, func(c *goalChip) *caution.Node {
 			c.count = caution.Label("").FontSize(12).Color("$inkDim")
@@ -425,7 +426,7 @@ func (v *View) layoutGoals() {
 	if v.doneFilter && v.hub.GoalDone(v.goal) {
 		name := v.goal
 		title := clip(name, 28)
-		w := 12 + 13 + 7 + textW(title, 13, false) + 12
+		w := 12 + iconW(icCheck, 13) + 7 + drawnW(title, 13, gfx.FontOpts{Weight: 600}) + 12
 		add("filter|"+name, w, func(c *goalChip) *caution.Node {
 			return caution.Panel().H(30).Radius(15).Border("$accent", 1).W(w).Clips().Kids(
 				c.glass.Tip(name+"  ·  Showing this done goal's sessions  ·  Esc shows all").OnPick(func(_, _ float64, _ *caution.Node) { v.filterGoal(name) }),
@@ -444,7 +445,7 @@ func (v *View) layoutGoals() {
 		if len(done) == 1 {
 			label = "1 done goal"
 		}
-		w := 12 + 13 + 7 + textW(label, 12, false) + 12
+		w := 12 + iconW(icCheck, 13) + 7 + drawnW(label, 12, gfx.FontOpts{Weight: 600}) + 12
 		add("done|"+label, w, func(c *goalChip) *caution.Node {
 			return caution.Panel().H(30).Radius(15).Border("$edgeSoft", 1).W(w).Clips().Kids(
 				c.glass.Tip("Show the done goals").OnPick(func(_, _ float64, _ *caution.Node) { v.openDoneGoals() }),

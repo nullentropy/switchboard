@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -34,6 +35,9 @@ func main() {
 	if *demo {
 		*statePath = ""
 		bins = map[string]string{"claude": "true", "codex": "true", "gemini": "true"}
+	}
+	if *statePath != "" {
+		defer lockState(*statePath).Close()
 	}
 	hub := newHub(bins, *statePath)
 	var flushWindow func()
@@ -89,6 +93,27 @@ func main() {
 	}
 	log.Printf("switchboard listening; open %s", b.url())
 	log.Fatal(b.serve(mountView(hub, false)))
+}
+
+// platform.Relaunch starts the new process just before this one exits
+const lockWait = 2 * time.Second
+
+func lockState(statePath string) *os.File {
+	dir := filepath.Dir(statePath)
+	path := filepath.Join(dir, "lock")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		log.Printf("lock %s: %v", path, err)
+		return nil
+	}
+	f, err := platform.LockFile(path, lockWait)
+	if errors.Is(err, platform.ErrLocked) {
+		holder, _ := os.ReadFile(path)
+		log.Fatalf("another Switchboard (pid %s) is already running on %s; exiting", strings.TrimSpace(string(holder)), dir)
+	}
+	if err != nil {
+		log.Printf("lock %s: %v", path, err)
+	}
+	return f
 }
 
 func defaultStatePath() string {
