@@ -55,6 +55,8 @@ func main() {
 	} else {
 		go hub.watchLoad()
 		go hub.watchLimits()
+		setCompactAfter()
+		go hub.watchIdle()
 	}
 	if err := hub.startMCP(); err != nil {
 		log.Fatalf("start the dispatcher's tool server: %v", err)

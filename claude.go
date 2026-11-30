@@ -171,6 +171,8 @@ func claudeApply(a *Agent, p *proc, m map[string]any) bool {
 			return true
 		case "task_started", "task_notification", "background_tasks_changed":
 			return claudeTask(a, sub, m)
+		case "compact_boundary":
+			return claudeCompacted(a, m)
 		case "thinking_tokens":
 			if a.State == Working && a.Activity != "Thinking" {
 				a.think()
@@ -502,8 +504,14 @@ func (claudeDriver) history(a *Agent) {
 		switch m["type"] {
 		case "assistant":
 			claudeApply(a, nil, m)
+		case "system":
+			if m["subtype"] == "compact_boundary" {
+				claudeCompacted(a, m)
+			}
 		case "user":
-			if meta, _ := m["isMeta"].(bool); meta {
+			meta, _ := m["isMeta"].(bool)
+			summary, _ := m["isCompactSummary"].(bool)
+			if meta || summary {
 				continue
 			}
 			msg, _ := m["message"].(map[string]any)

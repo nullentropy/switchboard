@@ -225,6 +225,9 @@ type Agent struct {
 	widgetUses         map[string]map[string]any
 	claimed            bool
 	conflicts          []string
+	idleFrom           time.Time
+	compacting         bool
+	idleCompacted      bool
 }
 
 type Mark struct {
@@ -592,7 +595,7 @@ func (a *Agent) SendNowImages(text string, imgs []Image) {
 		a.enqueueWith(text, "", imgs)
 	}
 	a.editing = 0
-	live := a.busy() && a.p != nil
+	live := a.busy() && a.p != nil && !a.compacting
 	a.mu.Unlock()
 	a.changed()
 	if live {
@@ -1004,6 +1007,11 @@ func (a *Agent) turnEnd(errText string) {
 	if errText != "" {
 		a.addEntry(Entry{Kind: EntryError, Text: errText})
 	}
+	compacted := a.compacting
+	a.compacting = false
+	if !compacted {
+		a.idleFrom, a.idleCompacted = clock(), false
+	}
 	a.State = Ready
 	a.Activity = ""
 	a.Pending = nil
@@ -1020,6 +1028,10 @@ func (a *Agent) turnEnd(errText string) {
 	}
 	if a.editing == 0 && len(a.queue) > 0 {
 		go a.flush()
+		return
+	}
+	if compacted {
+		go a.hub.flushReports()
 		return
 	}
 	if a.State == Background {
@@ -1061,6 +1073,7 @@ func (a *Agent) exited(p *proc, err error) {
 		return
 	}
 	a.p = nil
+	a.compacting = false
 	a.effortSeen = ""
 	a.station = ""
 	a.turn = ""
