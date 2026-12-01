@@ -1,8 +1,19 @@
 package main
 
 import (
+	"net"
+	"net/url"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
+	caution "github.com/nullentropy/caution"
+	"github.com/nullentropy/caution/terminal/gfx"
+	"github.com/nullentropy/caution/terminal/gpu/gputest"
+	"github.com/nullentropy/caution/terminal/proto"
+	"github.com/nullentropy/caution/terminal/render"
+	"github.com/nullentropy/caution/terminal/text"
+	"github.com/nullentropy/caution/terminal/ui"
 )
 
 type fakeLater struct{ due []func() }
@@ -35,8 +46,8 @@ func TestAMarkThatFinishesWorkingLandsOnItsGlyphOnce(t *testing.T) {
 	later := &fakeLater{}
 	m := newMark(set, later.after, icLoader, 18, "$stWork")
 	m.set(set, icCheck, "$stReady")
-	if m.orbit == nil || m.glyph.Prop("text") != "" || len(later.due) != 1 {
-		t.Fatalf("finishing swapped at once: orbit %v glyph %q", m.orbit, m.glyph.Prop("text"))
+	if m.orbit == nil || m.glyph.Prop("color") != noInk || len(later.due) != 1 {
+		t.Fatalf("finishing swapped at once: orbit %v glyph color %q", m.orbit, m.glyph.Prop("color"))
 	}
 	r, g, b := tokenRGB(set, "stReady")
 	if u := m.orbit.Prop("uniforms").(map[string]float64); u["kind"] != 0 || u["toR"] != r || u["toG"] != g || u["toB"] != b {
@@ -108,7 +119,7 @@ func TestWorkingAgainMidLandingSpinsAgain(t *testing.T) {
 	m.set(Settings{}, icLoader, "$stWork")
 	tick(landFor)
 	later.run()
-	if m.orbit == nil || m.landing() || prog(m) != 0 || m.glyph.Prop("text") != "" {
+	if m.orbit == nil || m.landing() || prog(m) != 0 || m.glyph.Prop("color") != noInk {
 		t.Fatalf("back to working mid-landing: orbit %v landing %v", m.orbit, m.landing())
 	}
 }
@@ -135,3 +146,4 @@ func TestFailedAndNeedsYouLandButOtherStatesSwap(t *testing.T) {
 		t.Fatalf("interrupted lands")
 	}
 }
+

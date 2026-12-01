@@ -56,3 +56,23 @@ func TestShowWidgetRefusesInputOutsideTheSchemaAndLimits(t *testing.T) {
 		t.Errorf("a long short row became %d cells, the first %d characters", len(c), len([]rune(c[0])))
 	}
 }
+
+func TestShaderWidgetRefusesPreprocessorLines(t *testing.T) {
+	shader := func(frag string) map[string]any {
+		return map[string]any{"kind": "shader", "shader": map[string]any{"frag": frag}}
+	}
+	body := "vec4 effect(vec2 uv) { return vec4(uv, 0.0, 1.0); }"
+	for name, frag := range map[string]string{
+		"a define":          "#define A 1.0\n" + body,
+		"an indented one":   body + "\n  \t#define A 1.0",
+		"after a bare CR":   body + "\r#pragma optimize(off)",
+		"a nested expander": "#define A 1.0+1.0\n#define B A+A\n" + body,
+	} {
+		if _, err := Parse(shader(frag)); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	if _, err := Parse(shader("// tint #ff8800\n" + body)); err != nil {
+		t.Errorf("a # inside a line was refused: %v", err)
+	}
+}

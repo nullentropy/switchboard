@@ -210,6 +210,9 @@ const (
 
 var landKind = map[string]float64{icCheck: 0, icFail: 1, icHand: 2}
 
+// while the orbit runs the label holds a hidden glyph so we don't end up having to slide anything
+const noInk = "#00000000"
+
 type stateMark struct {
 	box, glyph, orbit *caution.Node
 	after             func(time.Duration, func())
@@ -249,7 +252,7 @@ func (m *stateMark) set(set Settings, glyph, color string) {
 
 func (m *stateMark) spin(set Settings, color string) {
 	m.color = color
-	m.glyph.SetText("").FontSize(m.size)
+	m.glyph.SetText(icLoader).SetColor(noInk).FontSize(m.size)
 	if m.orbit == nil {
 		m.tint = markTint(set, color)
 		m.orbit = caution.Shader(caution.FX{Frag: orbitFrag, Animate: true, Uniforms: m.uniforms(m.tint, m.tint, 0, 0)}).Anchor(fill())

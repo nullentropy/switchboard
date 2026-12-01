@@ -141,8 +141,8 @@ func TestAWorkingMarkOrbitsInTheThemesWorkColourAndRetintsWithTheTheme(t *testin
 		return orbitUniforms([3]float64{r, g, b}, [3]float64{r, g, b}, 0, 0)
 	}
 	m := newMark(dark, nil, icLoader, 14, "$stWork")
-	if m.orbit == nil || m.glyph.Prop("text") != "" || !reflect.DeepEqual(withoutPhase(m.orbit), tint(dark)) {
-		t.Fatalf("working mark: orbit %v glyph %q", m.orbit, m.glyph.Prop("text"))
+	if m.orbit == nil || m.glyph.Prop("color") != noInk || !reflect.DeepEqual(withoutPhase(m.orbit), tint(dark)) {
+		t.Fatalf("working mark: orbit %v glyph color %q", m.orbit, m.glyph.Prop("color"))
 	}
 	m.retint(light)
 	if !reflect.DeepEqual(withoutPhase(m.orbit), tint(light)) {

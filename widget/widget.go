@@ -329,6 +329,11 @@ func (s *Shader) check() error {
 	if len(s.Frag) > maxFrag {
 		return fmt.Errorf("shader: frag is %d bytes; the limit is %d", len(s.Frag), maxFrag)
 	}
+	for _, line := range strings.FieldsFunc(s.Frag, func(r rune) bool { return r == '\n' || r == '\r' }) {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			return fmt.Errorf("shader: frag has a line that starts with #; preprocessor lines are not allowed, so use const and functions instead of #define")
+		}
+	}
 	if len(s.Uniforms) > MaxUniform {
 		return fmt.Errorf("shader: %d uniforms; the limit is %d", len(s.Uniforms), MaxUniform)
 	}
