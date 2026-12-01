@@ -879,7 +879,7 @@ func (a *Agent) SetMode(mode string) error {
 	return nil
 }
 
-func (a *Agent) Answer(reqID string, allow, always bool, answers map[string]string) {
+func (a *Agent) Answer(reqID string, allow, always bool, answers map[string]string) bool {
 	a.mu.Lock()
 	var p *Pending
 	for i, q := range a.Pending {
@@ -891,7 +891,7 @@ func (a *Agent) Answer(reqID string, allow, always bool, answers map[string]stri
 	}
 	if p == nil {
 		a.mu.Unlock()
-		return
+		return false
 	}
 	if len(a.Pending) == 0 && a.State == NeedsYou {
 		a.State = Working
@@ -901,9 +901,10 @@ func (a *Agent) Answer(reqID string, allow, always bool, answers map[string]stri
 	a.changed()
 	if p.decide != nil {
 		p.decide(allow)
-		return
+		return true
 	}
 	a.drv.answer(a, p, allow, always, answers, "")
+	return true
 }
 
 func (a *Agent) event(fn func() bool) {

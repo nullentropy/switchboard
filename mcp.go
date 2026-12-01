@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -24,7 +25,7 @@ Switchboard tells you, in a message that starts with [switchboard], when one of 
 Each of those messages says whose message started the turn: yours, or the user's, since the user can type to any session directly. Leave a turn the user started to the user unless it changes a task of yours.
 A goal has its own done state, separate from its sessions finishing. A goal whose tasks have all finished stays on the board until the user closes it. Call set_goal_done only when the user asks to mark a goal done; that stops its sessions and hides the goal from the board. The user can also mark a goal done or reopen it, and Switchboard tells you in a [switchboard] message. Starting a session with a done goal's name, or sending a message to a session in it, reopens the goal. When the user says a goal should go, remove it with remove_goal. The user can also remove a goal, and Switchboard tells you in a [switchboard] message.
 A session is named by its id, the start of its id, or its title.
-You cannot approve permission prompts or answer questions a session asks the user. When a session needs the user, read_session shows what it asks; say which session and what it is asking. A message you send to it waits until the user has answered.
+You cannot approve permission prompts; only the user decides them. When a session needs the user, read_session shows what it asks; say which session and what it is asking. When it is a question and the user gives you their answer, deliver it with answer_question. Never answer a question on your own judgment. A message you send to a session waits until its question or prompt is settled.
 When the user asks to change how Switchboard looks, use get_theme to see the colour tokens, then save_theme with a name and the colours. Keep text readable against its background.
 When the user asks for a new busy animation, use get_sprite to see the grid, the palette and example frames, then save_sprite with a name and the frames. delete_sprite removes one the user no longer wants.
 When the user asks to change how Switchboard's interface is laid out or what it shows, use get_ui to see the format, the slots, the data and the actions, then save_ui with a name and the slots. save_ui returns any errors; fix them and save again. To go back, use use_ui with Default.
@@ -344,6 +345,14 @@ var toolDefs = []map[string]any{
 		"inputSchema": obj(map[string]any{"session": idProp, "text": strProp("The message."),
 			"deny_pending": map[string]any{"type": "boolean", "description": "Deny a permission prompt the session is waiting on, with this message as the reason, instead of waiting for the user. Never applies to a question to the user. Leave out to wait."},
 		}, "session", "text")},
+	{"name": "answer_question", "description": "Deliver the user's answer to a question a session is waiting on, as if the user picked it in the session, so the session continues. Use it only with the answer the user gave you, never one you chose. Give one answer per question: the chosen option labels exactly as read_session shows them, more than one only when the question is multiSelect, or other with the user's own words instead of an option. Refused when the session is not waiting on a question, when a label is not one of the question's options, or when a question has no answer. Never decides a permission prompt; those are only the user's.",
+		"inputSchema": obj(map[string]any{"session": idProp,
+			"answers": map[string]any{"type": "array", "description": "One entry per question the session is asking.", "items": obj(map[string]any{
+				"question": strProp("The question's text or header. Leave out when the session asks one question."),
+				"labels":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The labels of the options the user chose."},
+				"other":    strProp("The user's own answer, instead of labels."),
+			})},
+		}, "session", "answers")},
 	{"name": "session_changes", "description": "The files a session edited since its first message, from Switchboard's checkpoints and the session's own edits, and whether its work has landed. Each file's status is committed (the session's version of the file is in HEAD, in the main checkout's HEAD, or in a commit made since the session started), uncommitted (the working tree still has the session's version and it is not committed), or changed_since (someone else changed the file after the session and the session's version was never committed). merged is true when every file is committed and, for a session in its own worktree, its branch has nothing left to merge, by ancestry or because every file it changed already has the same content in the main checkout's HEAD (a squash merge); worktree_left says what is left. conflicts lists the files where merging the worktree's branch into the main checkout's HEAD would conflict. For a session in the main checkout, files changed since its first checkpoint through shell commands are included unless another session in the repository edited them. Give a session, or a goal to check every session in it.",
 		"inputSchema": obj(map[string]any{"session": idProp, "goal": strProp("Every session in this goal, instead of one session.")})},
 	{"name": "session_summary", "description": "A Markdown summary of one session for a pull request description: its goal, the prompts it was given, the files it changed and their status, its notes and its cost.",
@@ -637,6 +646,33 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		}
 		go a.SendFrom(str("text"), "dispatcher")
 		return "Sent.", nil
+	case "answer_question":
+		a, err := m.find(str("session"))
+		if err != nil {
+			return "", err
+		}
+		s := a.Snapshot()
+		var p *Pending
+		for _, q := range s.Pending {
+			if len(q.Questions) > 0 {
+				p = q
+				break
+			}
+		}
+		if p == nil {
+			if len(s.Pending) > 0 {
+				return "", fmt.Errorf("%s is not waiting on a question; it is waiting on the user to allow %s, which only the user can decide", s.Meta.Title, promptLine(s.Pending[0]))
+			}
+			return "", fmt.Errorf("%s is not waiting on a question", s.Meta.Title)
+		}
+		picks, err := questionAnswers(p.Questions, args["answers"])
+		if err != nil {
+			return "", err
+		}
+		if !a.Answer(p.ReqID, true, false, picks) {
+			return "", fmt.Errorf("%s's question was answered or withdrawn before this answer reached it", s.Meta.Title)
+		}
+		return fmt.Sprintf("Answered. %s continues.", s.Meta.Title), nil
 	case "session_changes":
 		var list []*Agent
 		if goal := str("goal"); goal != "" {
@@ -766,4 +802,82 @@ func lastReply(es []Entry) string {
 		}
 	}
 	return ""
+}
+
+func questionAnswers(qs []Question, raw any) (map[string]string, error) {
+	list, _ := raw.([]any)
+	given := map[int]string{}
+	for _, item := range list {
+		im, _ := item.(map[string]any)
+		ref, _ := im["question"].(string)
+		qi, err := questionIndex(qs, strings.TrimSpace(ref))
+		if err != nil {
+			return nil, err
+		}
+		q := qs[qi]
+		if _, dup := given[qi]; dup {
+			return nil, fmt.Errorf("%q is answered twice", q.Question)
+		}
+		other, _ := im["other"].(string)
+		other = strings.TrimSpace(other)
+		var labels []string
+		ls, _ := im["labels"].([]any)
+		for _, l := range ls {
+			if l, _ := l.(string); strings.TrimSpace(l) != "" {
+				labels = append(labels, strings.TrimSpace(l))
+			}
+		}
+		switch {
+		case other != "" && len(labels) > 0:
+			return nil, fmt.Errorf("%q: give labels or other, not both", q.Question)
+		case other != "":
+			given[qi] = other
+			continue
+		case len(labels) == 0:
+			return nil, fmt.Errorf("%q has no answer: give labels or other", q.Question)
+		case len(labels) > 1 && !q.MultiSelect:
+			return nil, fmt.Errorf("%q takes one option, not %d", q.Question, len(labels))
+		}
+		var names, chosen []string
+		for _, o := range q.Options {
+			names = append(names, o.Label)
+			if slices.Contains(labels, o.Label) {
+				chosen = append(chosen, o.Label)
+			}
+		}
+		for _, l := range labels {
+			if !slices.Contains(names, l) {
+				return nil, fmt.Errorf("%q has no option %q; its options are %s, or give other with the user's own words", q.Question, l, strings.Join(names, ", "))
+			}
+		}
+		given[qi] = strings.Join(chosen, ", ")
+	}
+	picks := map[string]string{}
+	for qi, q := range qs {
+		if given[qi] == "" {
+			return nil, fmt.Errorf("%q has no answer: give labels or other", q.Question)
+		}
+		picks[q.Question] = given[qi]
+	}
+	return picks, nil
+}
+
+func questionIndex(qs []Question, ref string) (int, error) {
+	if ref == "" {
+		if len(qs) == 1 {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("the session asks %d questions; name each answer's question by its text or header", len(qs))
+	}
+	for i, q := range qs {
+		if q.Question == ref {
+			return i, nil
+		}
+	}
+	for i, q := range qs {
+		if strings.EqualFold(q.Header, ref) {
+			return i, nil
+		}
+	}
+	return 0, fmt.Errorf("no question %q is waiting", ref)
 }

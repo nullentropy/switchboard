@@ -14,6 +14,7 @@ type stubDriver struct {
 	imgs       [][]Image
 	interrupts int
 	answers    []string
+	picks      []map[string]string
 }
 
 func (d *stubDriver) launch(a *Agent) (*proc, error) {
@@ -35,9 +36,12 @@ func (d *stubDriver) interrupt(a *Agent) {
 	go endTurn(a)
 }
 
-func (d *stubDriver) answer(_ *Agent, _ *Pending, allow, _ bool, _ map[string]string, reason string) {
+func (d *stubDriver) answer(_ *Agent, _ *Pending, allow, _ bool, picks map[string]string, reason string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if picks != nil {
+		d.picks = append(d.picks, picks)
+	}
 	if allow {
 		d.answers = append(d.answers, "allow")
 		return
