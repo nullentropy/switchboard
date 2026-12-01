@@ -291,7 +291,7 @@ func (c changes) source(fd fileDiff, side string) ([]string, error) {
 		if fd.oldPath != "" {
 			p = fd.oldPath
 		}
-		out, err := gitRaw(c.top, "show", c.base+":"+p)
+		out, err := gitRaw(c.top, "show", c.from+":"+p)
 		if err != nil {
 			return nil, fmt.Errorf("read the old %s: %w", p, err)
 		}

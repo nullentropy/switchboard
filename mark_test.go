@@ -1,19 +1,8 @@
 package main
 
 import (
-	"net"
-	"net/url"
 	"testing"
 	"time"
-
-	"github.com/gorilla/websocket"
-	caution "github.com/nullentropy/caution"
-	"github.com/nullentropy/caution/terminal/gfx"
-	"github.com/nullentropy/caution/terminal/gpu/gputest"
-	"github.com/nullentropy/caution/terminal/proto"
-	"github.com/nullentropy/caution/terminal/render"
-	"github.com/nullentropy/caution/terminal/text"
-	"github.com/nullentropy/caution/terminal/ui"
 )
 
 type fakeLater struct{ due []func() }

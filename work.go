@@ -154,9 +154,9 @@ func workOf(s Snapshot, others []Meta) sessionWork {
 			}
 		}
 	}
-	base := firstCheckpoint(s.Meta.Checkpoints)
-	if s.Meta.Worktree == "" && base != "" {
-		for _, p := range shellEdits(top, base, others) {
+	base, from := firstCheckpoint(s.Meta.Checkpoints), changeBase(top, s.Meta.Checkpoints)
+	if s.Meta.Worktree == "" && from != "" {
+		for _, p := range shellEdits(top, from, others) {
 			paths[p] = true
 		}
 	}
@@ -171,7 +171,7 @@ func workOf(s Snapshot, others []Meta) sessionWork {
 		if !ok {
 			mine = now
 		}
-		if base != "" && mine == blobAt(top, base, p) {
+		if from != "" && mine == blobAt(top, from, p) {
 			continue
 		}
 		status := "changed_since"

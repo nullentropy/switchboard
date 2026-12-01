@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"io"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,7 +33,7 @@ type fileDiff struct {
 type changes struct {
 	files          []fileDiff
 	top, base      string
-	tree           string
+	from, tree     string
 	notes          []placedNote
 	added, deleted int
 	noGit          bool
@@ -63,7 +64,74 @@ func changeBase(top string, checkpoints []string) string {
 	if _, err := git(top, nil, "cat-file", "-e", sha+"^{commit}"); err != nil {
 		return ""
 	}
+	if tree := withUpstream(top, sha); tree != "" {
+		return tree
+	}
 	return sha + "^{tree}"
+}
+
+func withUpstream(top, cp string) string {
+	up := upstreamRef(top)
+	if up == "" {
+		return ""
+	}
+	from, err := git(top, nil, "merge-base", cp, up)
+	if err != nil {
+		return ""
+	}
+	now, err := git(top, nil, "merge-base", "HEAD", up)
+	if err != nil || now == from {
+		return ""
+	}
+	tree, applied := cp, false
+	for _, seg := range upstreamSegments(top, up, from, now) {
+		if seg[0] == seg[1] {
+			continue
+		}
+		out, err := git(top, nil, "merge-tree", "--write-tree", "--merge-base="+seg[0], tree, seg[1])
+		if err != nil {
+			return ""
+		}
+		tree, _, _ = strings.Cut(out, "\n")
+		applied = true
+	}
+	if !applied {
+		return ""
+	}
+	return tree
+}
+
+func upstreamSegments(top, up, from, now string) [][2]string {
+	ancestor := func(a, b string) bool {
+		_, err := git(top, nil, "merge-base", "--is-ancestor", a, b)
+		return err == nil
+	}
+	var pushes [][2]string
+	path, _ := git(top, nil, "rev-parse", "--path-format=absolute", "--git-path", "logs/"+up)
+	b, _ := os.ReadFile(path)
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	for _, line := range slices.Backward(lines[max(0, len(lines)-100):]) {
+		head, msg, _ := strings.Cut(line, "\t")
+		f := strings.Fields(head)
+		if len(f) < 2 || ancestor(f[1], from) {
+			break
+		}
+		if msg != "update by push" {
+			continue
+		}
+		if strings.Trim(f[0], "0") == "" {
+			f[0] = from
+		}
+		pushes = append(pushes, [2]string{f[0], f[1]})
+	}
+	segs, at := [][2]string{}, from
+	for _, p := range slices.Backward(pushes) {
+		if ancestor(at, p[0]) && ancestor(p[0], p[1]) && ancestor(p[1], now) {
+			segs = append(segs, [2]string{at, p[0]})
+			at = p[1]
+		}
+	}
+	return append(segs, [2]string{at, now})
 }
 
 func computeChanges(dir string, checkpoints []string, lim diffLimits) changes {
@@ -99,7 +167,7 @@ func computeChanges(dir string, checkpoints []string, lim diffLimits) changes {
 	if werr != nil {
 		return changes{err: "git diff: " + werr.Error()}
 	}
-	c := changes{files: files, top: top, base: firstCheckpoint(checkpoints), tree: tree, took: time.Since(start)}
+	c := changes{files: files, top: top, base: firstCheckpoint(checkpoints), from: base, tree: tree, took: time.Since(start)}
 	for _, f := range files {
 		c.added += f.added
 		c.deleted += f.deleted

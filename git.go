@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"switchboard/platform"
 )
@@ -79,13 +81,41 @@ func addWorktree(dir, home, name string) (path, branch string, err error) {
 	root := repoRoot(dir)
 	path = filepath.Join(home, filepath.Base(root)+"-"+name)
 	branch = "switchboard/" + name
-	if _, err := git(top, nil, "worktree", "add", "-b", branch, path, "HEAD"); err != nil {
+	if _, err := git(top, nil, "worktree", "add", "--no-track", "-b", branch, path, fetchUpstream(top)); err != nil {
 		return "", "", err
 	}
-	if rel != "" {
-		return filepath.Join(path, rel), branch, nil
+	if sub := filepath.Join(path, rel); rel != "" {
+		if _, err := os.Stat(sub); err == nil {
+			return sub, branch, nil
+		}
 	}
 	return path, branch, nil
+}
+
+const fetchTimeout = 3 * time.Second
+
+func upstreamRef(dir string) string {
+	ref, err := git(dir, nil, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
+	if err != nil || !strings.HasPrefix(ref, "refs/remotes/origin/") {
+		return ""
+	}
+	return ref
+}
+
+func fetchUpstream(top string) string {
+	ref := upstreamRef(top)
+	if ref == "" {
+		return "HEAD"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
+	defer cancel()
+	cmd := platform.CommandContext(ctx, "git", "-C", top, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules",
+		"origin", "+refs/heads/"+strings.TrimPrefix(ref, "refs/remotes/origin/")+":"+ref)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if err := cmd.Run(); err != nil {
+		return "HEAD"
+	}
+	return ref
 }
 
 func worktreeTop(m Meta) string {
@@ -129,18 +159,18 @@ func worktreeLeftovers(m Meta) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if n, err := git(top, nil, "rev-list", "--count", base+"..HEAD"); err == nil && n != "0" && !landedIn(top, base) {
+	ahead := []string{"HEAD", "^" + base}
+	if up := upstreamRef(top); up != "" {
+		ahead = append(ahead, "^"+up)
+	}
+	if n, err := git(top, nil, append([]string{"rev-list", "--count"}, ahead...)...); err == nil && n != "0" && !landedIn(top, base, ahead) {
 		parts = append(parts, n+" commits not merged into "+filepath.Base(m.Repo))
 	}
 	return strings.Join(parts, " and "), nil
 }
 
-func landedIn(top, base string) bool {
-	from, err := git(top, nil, "merge-base", base, "HEAD")
-	if err != nil {
-		return false
-	}
-	out, err := git(top, nil, "diff", "--name-only", "--no-renames", from, "HEAD")
+func landedIn(top, base string, ahead []string) bool {
+	out, err := git(top, nil, append([]string{"log", "--format=", "--name-only", "--no-renames"}, ahead...)...)
 	if err != nil {
 		return false
 	}
