@@ -70,6 +70,7 @@ type focusView struct {
 	work       *caution.Node
 	workKey    string
 	workTimers []workTimer
+	workSteps  []*caution.Node
 	cmdCut     bool
 	expanded   string
 }
@@ -618,13 +619,20 @@ func (f *focusView) markRestores(cps []string) {
 }
 
 func (f *focusView) showWork(subs []Sub) {
-	key := fmt.Sprint(subs)
+	shape := slices.Clone(subs)
+	for i := range shape {
+		shape[i].Activity = ""
+	}
+	key := fmt.Sprint(shape)
 	if key == f.workKey {
+		for i, s := range subs {
+			f.workSteps[i].SetText(workStep(s))
+		}
 		return
 	}
 	f.workKey = key
 	f.work.Clear()
-	f.workTimers = nil
+	f.workTimers, f.workSteps = nil, nil
 	if len(subs) == 0 {
 		f.work.H(0)
 		return
@@ -635,22 +643,26 @@ func (f *focusView) showWork(subs []Sub) {
 		if s.BG {
 			color, kind = "$stBg", map[string]string{"agent": "Agent", "command": "Command", "monitor": "Monitor"}[s.Kind]
 		}
-		step := ""
-		if s.Activity != "" {
-			step = plainActivity(s.Activity)
-		}
+		step := caution.Label(workStep(s)).FontSize(12).Mono().Color("$inkDim").Anchor(caution.A{Left: px(0), Right: px(0), CenterY: px(0)})
+		f.workSteps = append(f.workSteps, step)
 		timer := caution.Label(elapsed(time.Since(s.Start))).FontSize(12).Color("$inkFaint")
 		f.workTimers = append(f.workTimers, workTimer{s.Start, timer})
 		rows.Add(caution.HStack().Gap(10).Align("center").H(20).Kids(
 			caution.Label(kind).FontSize(11).Weight(650).Color(color).W(64),
 			caution.Label(clip(s.Desc, 60)).FontSize(12).Color("$ink"),
-			caution.Panel().Fill(1).H(20).Clips().Kids(
-				caution.Label(step).FontSize(12).Mono().Color("$inkDim").Anchor(caution.A{Left: px(0), Right: px(0), CenterY: px(0)})),
+			caution.Panel().Fill(1).H(20).Clips().Kids(step),
 			timer,
 		))
 	}
 	f.work.Kids(caution.Panel().H(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}), rows)
 	f.work.H(16 + 24*float64(len(subs)))
+}
+
+func workStep(s Sub) string {
+	if s.Activity == "" {
+		return ""
+	}
+	return plainActivity(s.Activity)
 }
 
 func (sh *shown) tickTimer() {
