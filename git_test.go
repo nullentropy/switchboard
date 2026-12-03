@@ -119,7 +119,7 @@ func TestAWorktreeKeepsTheSubfolderAndIsRemovedWithItsBranch(t *testing.T) {
 		t.Fatal(cerr)
 	}
 	os.WriteFile(filepath.Join(cwd, "b.txt"), []byte("draft"), 0o644)
-	if left, _ := worktreeLeftovers(m); !strings.Contains(left, "1 uncommitted") || !strings.Contains(left, "1 commits") {
+	if left, _ := worktreeLeftovers(m); !strings.Contains(left, "1 uncommitted") || !strings.Contains(left, "1 commit not merged") {
 		t.Fatalf("leftovers %q", left)
 	}
 	if err := removeWorktree(m); err != nil {

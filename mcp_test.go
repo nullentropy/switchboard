@@ -84,7 +84,7 @@ func TestRemovingAWorktreeSessionDropsACleanWorktreeAndRefusesOneWithWork(t *tes
 	os.WriteFile(filepath.Join(dm.Cwd, "towel.txt"), []byte("mine"), 0o644)
 
 	_, err := m.call("remove_session", map[string]any{"session": "vogon-poetry"})
-	if err == nil || !strings.Contains(err.Error(), "1 uncommitted changes") {
+	if err == nil || !strings.Contains(err.Error(), "1 uncommitted change") {
 		t.Fatalf("dirty worktree: %v", err)
 	}
 	if !onWall(h, dirty) || !branchThere(dm.WorkBranch) || refsOf(dm.ID) == "" || read(t, filepath.Join(dm.Cwd, "towel.txt")) != "mine" {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -276,10 +277,10 @@ func (d Direct) Leftovers(w Worktree) (string, error) {
 			}
 		}
 		if changed > 0 {
-			parts = append(parts, fmt.Sprintf("%d uncommitted changes", changed))
+			parts = append(parts, counted(changed, "uncommitted change"))
 		}
 		if len(ignored) > 0 {
-			parts = append(parts, fmt.Sprintf("%d git-ignored files (%s)", len(ignored), NameSome(ignored, 5)))
+			parts = append(parts, counted(len(ignored), "git-ignored file")+" ("+NameSome(ignored, 5)+")")
 		}
 	}
 	base, err := d.Git(w.Repo, nil, "rev-parse", "HEAD")
@@ -294,10 +295,17 @@ func (d Direct) Leftovers(w Worktree) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if n != "0" && !d.landedIn(top, base, ahead) {
-		parts = append(parts, n+" commits not merged into "+filepath.Base(w.Repo))
+	if c, _ := strconv.Atoi(n); c > 0 && !d.landedIn(top, base, ahead) {
+		parts = append(parts, counted(c, "commit")+" not merged into "+filepath.Base(w.Repo))
 	}
 	return strings.Join(parts, " and "), nil
+}
+
+func counted(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return strconv.Itoa(n) + " " + noun + "s"
 }
 
 func (d Direct) landedIn(top, base string, ahead []string) bool {

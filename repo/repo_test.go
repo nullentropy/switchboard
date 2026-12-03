@@ -102,7 +102,7 @@ cd ../wt && echo b > f && git commit -qam work && echo c > f`}}); err != nil {
 		t.Fatal(err)
 	}
 	w := Worktree{Cwd: wt, Repo: repoDir, Worktree: wt, Branch: "switchboard/x"}
-	if left, err := (Direct{H: &host.Local{}}).Leftovers(w); err != nil || !strings.Contains(left, "uncommitted") || !strings.Contains(left, "1 commits") {
+	if left, err := (Direct{H: &host.Local{}}).Leftovers(w); err != nil || !strings.Contains(left, "uncommitted") || !strings.Contains(left, "1 commit not merged") {
 		t.Fatalf("working host: %q %v", left, err)
 	}
 	for _, sub := range []string{"status", "rev-list"} {

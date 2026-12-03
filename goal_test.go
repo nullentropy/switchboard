@@ -99,7 +99,7 @@ func TestTheDispatcherRemovesAGoalOrRefusesAllOfIt(t *testing.T) {
 		t.Fatal("an empty goal was accepted")
 	}
 	_, err = m.call("remove_goal", map[string]any{"goal": "Build Earth"})
-	if err == nil || !strings.Contains(err.Error(), "Slartibartfast's worktree") || !strings.Contains(err.Error(), "1 uncommitted changes") {
+	if err == nil || !strings.Contains(err.Error(), "Slartibartfast's worktree") || !strings.Contains(err.Error(), "1 uncommitted change") {
 		t.Fatalf("goal with work: %v", err)
 	}
 	if !onWall(h, fjords) || !onWall(h, trillian) || trillian.Snapshot().State != Working {
