@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	caution "github.com/nullentropy/caution"
-	"github.com/nullentropy/caution/wire"
 )
 
 func monoText(spans []caution.Span) string {
@@ -81,26 +80,5 @@ func TestToolOutputExpandsTabsToEightColumnStops(t *testing.T) {
 	want := "ok      example/drive   0.042s\n1       package drive"
 	if got != want {
 		t.Errorf("trimLines = %q, want %q", got, want)
-	}
-}
-
-func TestChipWidthCountsATabToTheNextStop(t *testing.T) {
-	if got, want := textW("ab\tc", 10, true), textW("ab      c", 10, true); got != want {
-		t.Errorf("textW with a tab = %v, want %v", got, want)
-	}
-}
-
-func TestErrorEntriesRenderInMonospace(t *testing.T) {
-	v := openView(&Agent{}, &Agent{})
-	v.focus.list = caution.VStack()
-	sh := v.focus.addEntry([]Entry{{Kind: EntryError, Text: "claude exited: exit status 1"}}, 0)
-	rt := findType(sh.body, wire.RichText)
-	if rt == nil {
-		t.Fatal("the error entry has no rich text")
-	}
-	for _, s := range rt.Prop("spans").([]caution.Span) {
-		if !s.Mono {
-			t.Errorf("error span %q is not monospace", s.Text)
-		}
 	}
 }

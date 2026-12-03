@@ -79,6 +79,7 @@ type View struct {
 	focus                      *focusView
 	shell, holder, railList    *caution.Node
 	project                    string
+	hostOnly                   string
 	projNames                  []string
 	projBox, projSel           *caution.Node
 	limitsBox                  *caution.Node
@@ -106,6 +107,7 @@ type View struct {
 	headTitle, newBtn          *caution.Node
 	newLong, updateLabel       string
 	limitGroups                []*caution.Node
+	limitDrawn                 map[string]*limitGroup
 	chipW                      float64
 	limitWs                    []float64
 	spentW, compactW           float64
@@ -766,6 +768,9 @@ func (v *View) closeDialog() {
 }
 
 func (v *View) showDialog(d *caution.Node) {
+	if v.dialog != nil {
+		d.NoFade()
+	}
 	v.closeDialog()
 	v.dialog = d.OnDismiss(v.closeDialog)
 	v.body.Add(d)
@@ -789,7 +794,9 @@ func (v *View) openNew() {
 	set := v.hub.Settings()
 	here := ""
 	if v.focus != nil {
-		here = sessionFolder(v.focus.a.Snapshot().Meta)
+		if m := v.focus.a.Snapshot().Meta; m.Host == "" {
+			here = sessionFolder(m)
+		}
 	}
 	recent := v.hub.recentFolders(here)
 	cwd := ""
@@ -799,6 +806,7 @@ func (v *View) openNew() {
 		cwd, _ = os.Getwd()
 	}
 	model, effort, mode, provider := set.Model, set.Effort, set.Mode, set.Provider
+	on, account := "", ""
 	if mode == "" {
 		mode = "default"
 	}
@@ -835,7 +843,11 @@ func (v *View) openNew() {
 	}
 	modelBox := caution.Panel().H(32)
 	pickModel := func() {
-		names := append([]string{"Default"}, v.hub.models(provider)...)
+		modelsOn := on
+		if on == cloudHost {
+			modelsOn = ""
+		}
+		names := append([]string{"Default"}, v.hub.modelsOn(modelsOn, provider)...)
 		if model != "" && indexOf(names, model) == 0 && names[0] != model {
 			names = append(names, model)
 		}
@@ -862,18 +874,39 @@ func (v *View) openNew() {
 
 	goalF := caution.TextField("").Placeholder("Optional: groups sessions working toward one thing")
 	goalF.OnInput(func(string) {})
-	wt := v.hub.RepoBusy(expandHome(cwd))
+	wt := v.hub.RepoBusy("", expandHome(cwd))
 	wtBox := caution.Checkbox("Separate worktree on a new branch", wt).OnToggle(func(b bool) { wt = b })
+	var busy busyCheck
 	pickFolder := func(s string) {
-		wt = v.hub.RepoBusy(expandHome(strings.TrimSpace(s)))
-		wtBox.SetChecked(wt)
+		switch on {
+		case "":
+			wt = v.hub.RepoBusy("", expandHome(strings.TrimSpace(s)))
+			wtBox.SetChecked(wt)
+		case cloudHost:
+		default:
+			v.checkBusy(&busy, on, strings.TrimSpace(s), func(b bool) {
+				wt = b
+				wtBox.SetChecked(wt)
+			})
+		}
 	}
 	folder.OnInput(pickFolder)
 	folderBox := caution.Panel().H(32)
-	if len(recent) > 0 {
+	fillFolders := func(recent []string) {
+		folderBox.Clear()
+		if len(recent) == 0 {
+			folder.SetValue("")
+			folderBox.Add(folder.Anchor(fill()))
+			return
+		}
+		folder.SetValue(recent[0])
 		names := make([]string, len(recent), len(recent)+1)
 		for i, p := range recent {
-			names[i] = shortPath(p)
+			if on == cloudHost {
+				names[i] = shortPath(p)
+			} else {
+				names[i] = shortPathOn(on, p)
+			}
 		}
 		names = append(names, "Other…")
 		folderBox.Add(caution.Select(names, 0).OnSelect(func(i int) {
@@ -886,10 +919,48 @@ func (v *View) openNew() {
 			folder.SetValue(recent[i])
 			pickFolder(recent[i])
 		}).Anchor(fill()))
-	} else {
-		folderBox.Add(folder.Anchor(fill()))
 	}
+	fillFolders(recent)
+	accountBox := caution.Panel().H(32)
+	fillAccounts := func() {
+		accountBox.Clear()
+		account = ""
+		names := []string{"Default"}
+		for _, a := range set.accounts(cmpOr(on, "")) {
+			names = append(names, a.Name)
+		}
+		if on == cloudHost {
+			names = []string{"Default"}
+			for _, a := range set.Accounts {
+				names = append(names, a.Name)
+			}
+		}
+		accountBox.Add(caution.Select(names, 0).OnSelect(func(i int) {
+			account = ""
+			if i > 0 {
+				account = names[i]
+			}
+		}).Anchor(fill()))
+	}
+	fillAccounts()
+	hostNames, hostLabels := v.hub.newSessionHosts()
+	hostSel := caution.Select(hostLabels, 0).OnSelect(func(i int) {
+		on = hostNames[i]
+		fillAccounts()
+		pickModel()
+		if on == "" {
+			fillFolders(recent)
+		} else {
+			fillFolders(v.hub.recentFoldersOn(on))
+		}
+		pickFolder(valueOf(folder))
+	})
+	starting := false
 	start := func() {
+		if on != "" {
+			v.startRemote(on, account, valueOf(folder), provider, model, effort, mode, strings.TrimSpace(valueOf(goalF)), valueOf(prompt), wt, errL, &starting)
+			return
+		}
 		dir := expandHome(strings.TrimSpace(valueOf(folder)))
 		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 			errL.SetText("That folder does not exist.")
@@ -900,7 +971,7 @@ func (v *View) openNew() {
 			return
 		}
 		v.hub.UpdateSettings(func(s *Settings) { s.Model, s.Effort, s.Mode, s.Provider = model, effort, mode, provider })
-		a, err := v.hub.New(Meta{Provider: provider, Title: titleFrom(valueOf(prompt), dir), Cwd: dir, Model: model, Effort: effort, Mode: mode, Goal: strings.TrimSpace(valueOf(goalF))}, wt)
+		a, err := v.hub.New(Meta{Provider: provider, Title: titleFrom(valueOf(prompt), dir), Cwd: dir, Account: account, Model: model, Effort: effort, Mode: mode, Goal: strings.TrimSpace(valueOf(goalF))}, wt)
 		if err != nil {
 			errL.SetText(err.Error())
 			return
@@ -919,7 +990,9 @@ func (v *View) openNew() {
 	lbl := func(s string) *caution.Node { return caution.Label(s).FontSize(13).Color("$inkDim") }
 	form := caution.Grid([]caution.GridCol{{Px: 90}, {Weight: 1, Align: "stretch"}}).ColGap(12).RowGap(10).
 		Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)}).Kids(
+		lbl("Host"), hostSel,
 		lbl("Folder"), folderBox,
+		lbl("Account"), accountBox,
 		lbl("Agent"), provSel,
 		lbl("Model"), modelBox,
 		lbl("Effort"), effortBox,
@@ -928,7 +1001,7 @@ func (v *View) openNew() {
 		lbl("Worktree"), wtBox,
 		lbl("Prompt"), prompt,
 	)
-	d := caution.Dialog("New session").CardSize(560, 512).Kids(
+	d := caution.Dialog("New session").CardSize(560, 596).Kids(
 		form,
 		errL.Anchor(caution.A{Left: px(20), Bottom: px(26)}),
 		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(20)}).Kids(
@@ -1108,4 +1181,10 @@ func (v *View) restartNow() {
 			caution.Button("OK").Primary().Anchor(caution.A{Right: px(20), Bottom: px(20)}).OnClick(v.closeDialog),
 		))
 	})
+}
+
+func (v *View) hostsChanged() {
+	for _, a := range v.hub.Agents() {
+		v.agentChanged(a)
+	}
 }

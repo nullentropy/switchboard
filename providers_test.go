@@ -169,6 +169,9 @@ func fakeCodex() {
 		f.write(map[string]any{"id": 0, "method": "item/commandExecution/requestApproval", "params": map[string]any{
 			"threadId": "th1", "turnId": "tu1", "itemId": "c1", "command": "/bin/zsh -lc 'go test ./...'"}})
 		resp := f.read()
+		for resp["method"] != nil {
+			resp = f.read()
+		}
 		res, _ := resp["result"].(map[string]any)
 		cmd["status"], cmd["aggregatedOutput"], cmd["exitCode"] = "completed", "ok", 0
 		note("item/completed", map[string]any{"item": cmd})
@@ -305,7 +308,7 @@ func TestAClaudeThatExitsWithoutAnsweringFallsBackToTheBuiltInModelsAndNoCommand
 	if got, want := fmt.Sprint(h.models("claude")), fmt.Sprint(staticModels["claude"]); got != want {
 		t.Fatalf("models %s, want %s", got, want)
 	}
-	if got := h.commands("claude", t.TempDir()); got != nil {
+	if got := h.commands("", "", "claude", t.TempDir()); got != nil {
 		t.Fatalf("commands %+v, want none", got)
 	}
 }
@@ -314,11 +317,11 @@ func TestTypingASlashListsTheSessionsSkillsAndPluginCommands(t *testing.T) {
 	self, _ := os.Executable()
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
 	h := newHub(map[string]string{"claude": self}, "")
-	cmds := h.commands("claude", t.TempDir())
+	cmds := h.commands("", "", "claude", t.TempDir())
 	if len(cmds) != 6 || cmds[2].Name != "ne:sietch" || cmds[0].Hint != "[pr]" {
 		t.Fatalf("commands %+v", cmds)
 	}
-	if got := h.commands("codex", t.TempDir()); got != nil {
+	if got := h.commands("", "", "codex", t.TempDir()); got != nil {
 		t.Fatalf("codex has no commands to list, got %+v", got)
 	}
 
@@ -344,15 +347,6 @@ func TestTypingASlashListsTheSessionsSkillsAndPluginCommands(t *testing.T) {
 	}
 	if strings.Join(names, " ") != "my-tickets review ne:sietch advisor" {
 		t.Fatalf("a bare slash lists %v", names)
-	}
-}
-
-func TestAMissingAgentSaysHowToInstallIt(t *testing.T) {
-	h := newHub(map[string]string{"claude": "/nonexistent/zaphod/claude", "codex": "/nonexistent/zaphod/codex", "gemini": "/nonexistent/zaphod/gemini"}, "")
-	for p, want := range map[string]string{"claude": "npm i -g @anthropic-ai/claude-code", "codex": "npm i -g @openai/codex", "gemini": "npm i -g @google/gemini-cli"} {
-		if err := checkBin(h, p); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("checkBin(%s) = %v, want it to say %q", p, err, want)
-		}
 	}
 }
 

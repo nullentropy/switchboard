@@ -3,9 +3,9 @@ package main
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
+	"switchboard/repo"
 	"unicode/utf8"
 )
 
@@ -46,7 +46,7 @@ const notesPrompt = "Switchboard shows the user a diff of what you changed, and 
 
 var annotateToolDef = map[string]any{
 	"name": annotateTool,
-	"description": "Attach a short note to lines you changed in this session. Switchboard shows it beside the diff while the change is reviewed; it never goes into the files. " +
+	"description": "Attach a short note to lines you changed in this session. Switchboard shows it beside the diff while the change is reviewed; it is not written to the files. " +
 		annotateWhy + " " +
 		"A note disappears by itself when the lines under it change, so annotate the final code. " +
 		"action write adds a note on path, lines start to end. side new means the lines as they are now; side old means lines you removed, numbered as they were. " +
@@ -219,9 +219,9 @@ func (a *Agent) anchorNote(path, side string, start, end int) (Note, error) {
 		return Note{}, fmt.Errorf("lines %d-%d are not a range; start is from 1 and end is not before start", start, end)
 	}
 	a.mu.Lock()
-	dir, cps, dismissed := a.Meta.Cwd, slices.Clone(a.Meta.Checkpoints), a.Meta.Dismissed
+	on, dir, cps, dismissed := a.Meta.Host, a.Meta.Cwd, slices.Clone(a.Meta.Checkpoints), a.Meta.Dismissed
 	a.mu.Unlock()
-	c := computeChanges(dir, cps, changeLimits)
+	c := computeChanges(on, dir, cps, changeLimits)
 	switch {
 	case c.noGit:
 		return Note{}, errors.New("this folder is not in a git repository, so Switchboard has no diff to annotate")
@@ -235,7 +235,7 @@ func (a *Agent) anchorNote(path, side string, start, end int) (Note, error) {
 		return Note{}, fmt.Errorf("%s is not in this session's diff; annotate only lines this session changed", path)
 	}
 	if fd.binary || fd.tooLarge {
-		return Note{}, fmt.Errorf("%s is too large or binary for Switchboard to show, so a note on it would never be seen", fd.path)
+		return Note{}, fmt.Errorf("%s is too large or binary for Switchboard to show, so a note on it is not shown", fd.path)
 	}
 	src, err := c.source(fd, side)
 	if err != nil {
@@ -291,7 +291,7 @@ func (c changes) source(fd fileDiff, side string) ([]string, error) {
 		if fd.oldPath != "" {
 			p = fd.oldPath
 		}
-		out, err := gitRaw(c.top, "show", c.from+":"+p)
+		out, err := opsOn(c.on).Show(c.top, c.from+":"+p)
 		if err != nil {
 			return nil, fmt.Errorf("read the old %s: %w", p, err)
 		}
@@ -300,7 +300,7 @@ func (c changes) source(fd fileDiff, side string) ([]string, error) {
 	if fd.status == 'D' {
 		return nil, fmt.Errorf("%s was deleted; annotate its removed lines with side old", fd.path)
 	}
-	out, err := gitRaw(c.top, "cat-file", "blob", c.tree+":"+fd.path)
+	out, err := opsOn(c.on).Show(c.top, c.tree+":"+fd.path)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", fd.path, err)
 	}
@@ -324,33 +324,9 @@ func changedIn(fd fileDiff, side string, start, end int) bool {
 	return len(changedLines(fd, side, start, end)) > 0
 }
 
-func realPath(p string) string {
-	rest := ""
-	for dir := filepath.Clean(p); ; dir = filepath.Dir(dir) {
-		if r, err := filepath.EvalSymlinks(dir); err == nil {
-			return filepath.Join(r, rest)
-		}
-		if filepath.Dir(dir) == dir {
-			return p
-		}
-		rest = filepath.Join(filepath.Base(dir), rest)
-	}
-}
+func realPath(p string) string { return repo.RealPath(p) }
 
-func diffPaths(top, cwd, p string) []string {
-	var out []string
-	rel := func(abs string) {
-		if r, err := filepath.Rel(realPath(top), realPath(abs)); err == nil && !strings.HasPrefix(r, "..") {
-			out = append(out, filepath.ToSlash(r))
-		}
-	}
-	if filepath.IsAbs(p) {
-		rel(p)
-		return out
-	}
-	rel(filepath.Join(cwd, p))
-	return append(out, filepath.ToSlash(filepath.Clean(p)))
-}
+func diffPaths(top, cwd, p string) []string { return repo.DiffPaths(top, cwd, p, realPath) }
 
 type placedNote struct {
 	Note

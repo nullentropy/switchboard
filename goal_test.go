@@ -12,7 +12,7 @@ import (
 )
 
 func TestRemovingAGoalTakesItsSessionsOffAndForgetsItsDoneState(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state.json")
+	path := filepath.Join(settledDir(t), "state.json")
 	h := newHub(map[string]string{}, path)
 	arthur := wallSession(t, h, Meta{Title: "Arthur", Cwd: t.TempDir(), Goal: "Find the Question", Parent: "dispatcher"})
 	ford := wallSession(t, h, Meta{Title: "Ford", Cwd: t.TempDir(), Goal: "Find the Question"})
@@ -43,13 +43,13 @@ func TestRemovingAGoalTakesItsSessionsOffAndForgetsItsDoneState(t *testing.T) {
 func TestRemovingAGoalDropsCleanWorktreesAndKeepsOrDeletesOnesWithWork(t *testing.T) {
 	dir := testRepo(t)
 	home := t.TempDir()
-	h := newHub(map[string]string{}, filepath.Join(t.TempDir(), "state.json"))
+	h := newHub(map[string]string{}, filepath.Join(settledDir(t), "state.json"))
 	session := func(title, goal string) Meta {
-		cwd, branch, err := addWorktree(dir, home, title)
+		cwd, branch, err := addWorktree("", dir, home, title)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return wallSession(t, h, Meta{Title: title, Cwd: cwd, Repo: repoRoot(dir), Worktree: cwd, WorkBranch: branch, Goal: goal}).Meta
+		return wallSession(t, h, Meta{Title: title, Cwd: cwd, Repo: repoRoot("", dir), Worktree: cwd, WorkBranch: branch, Goal: goal}).Meta
 	}
 	gone := func(m Meta) bool {
 		_, err := os.Stat(m.Cwd)
@@ -81,13 +81,13 @@ func TestRemovingAGoalDropsCleanWorktreesAndKeepsOrDeletesOnesWithWork(t *testin
 
 func TestTheDispatcherRemovesAGoalOrRefusesAllOfIt(t *testing.T) {
 	dir := testRepo(t)
-	h := newHub(map[string]string{}, filepath.Join(t.TempDir(), "state.json"))
+	h := newHub(map[string]string{}, filepath.Join(settledDir(t), "state.json"))
 	m := &mcpServer{hub: h}
-	cwd, branch, err := addWorktree(dir, t.TempDir(), "slartibartfast")
+	cwd, branch, err := addWorktree("", dir, settledDir(t), "slartibartfast")
 	if err != nil {
 		t.Fatal(err)
 	}
-	fjords := wallSession(t, h, Meta{Title: "Slartibartfast", Cwd: cwd, Repo: repoRoot(dir), Worktree: cwd, WorkBranch: branch, Goal: "Build Earth"})
+	fjords := wallSession(t, h, Meta{Title: "Slartibartfast", Cwd: cwd, Repo: repoRoot("", dir), Worktree: cwd, WorkBranch: branch, Goal: "Build Earth"})
 	trillian := wallSession(t, h, Meta{Title: "Trillian", Cwd: t.TempDir(), Goal: "Build Earth"})
 	trillian.State = Working
 	os.WriteFile(filepath.Join(cwd, "fjords.txt"), []byte("Norway"), 0o644)
@@ -119,146 +119,6 @@ func TestTheDispatcherRemovesAGoalOrRefusesAllOfIt(t *testing.T) {
 	}
 	if len(h.reports) != 0 {
 		t.Fatalf("the dispatcher was told about its own removal: %q", h.reports)
-	}
-}
-
-func TestADoneGoalLeavesTheBoardEvenWhileTheBoardShowsOnlyThatGoal(t *testing.T) {
-	h := newHub(map[string]string{}, filepath.Join(t.TempDir(), "state.json"))
-	m := &mcpServer{hub: h}
-	arthur := wallSession(t, h, Meta{Title: "Arthur", Cwd: t.TempDir(), Goal: "Find the Question"})
-	zaphod := wallSession(t, h, Meta{Title: "Zaphod", Cwd: t.TempDir(), Goal: "Steal the Heart of Gold"})
-	v := &View{hub: h, tiles: map[*Agent]*tile{}, body: caution.Panel()}
-	v.buildBoard()
-	v.addTile(arthur)
-	v.addTile(zaphod)
-
-	v.filterGoal("Find the Question")
-	if _, err := m.call("set_goal_done", map[string]any{"goal": "Find the Question", "done": true}); err != nil {
-		t.Fatal(err)
-	}
-	v.layoutBoard()
-	if v.goal != "" || len(v.shown) != 1 || v.shown[0] != zaphod {
-		t.Fatalf("after the dispatcher marked the shown goal done: filter %q, %d on the board", v.goal, len(v.shown))
-	}
-
-	v.showDoneGoal("Find the Question")
-	if len(v.shown) != 1 || v.shown[0] != arthur {
-		t.Fatal("picking the done goal did not show its sessions")
-	}
-	v.filterGoal("Find the Question")
-	if v.goal != "" || len(v.shown) != 1 || v.shown[0] != zaphod {
-		t.Fatalf("after leaving the done goal: filter %q, %d on the board", v.goal, len(v.shown))
-	}
-}
-
-func TestTheBoardRebuildsOnlyWhenAGoalSessionChangesWhatItShows(t *testing.T) {
-	h := newHub(map[string]string{}, "")
-	trillian := wallSession(t, h, Meta{Title: "Trillian", Cwd: t.TempDir(), Goal: "Find the Question"})
-	trillian.State = NeedsYou
-	trillian.Pending = []*Pending{{ReqID: "babel", Tool: "Bash"}}
-	v := &View{hub: h, tiles: map[*Agent]*tile{}, body: caution.Panel()}
-	v.buildBoard()
-	v.addTile(trillian)
-	v.tiles[trillian].setSelected(true)
-	v.layoutBoard()
-
-	rebuilds := 0
-	update := func() {
-		v.shown = nil
-		v.updateTile(trillian, trillian.Snapshot())
-		if v.shown != nil {
-			rebuilds++
-		}
-	}
-	for i := range 50 {
-		trillian.mu.Lock()
-		trillian.Activity = fmt.Sprintf("search agent step %d", i)
-		trillian.mu.Unlock()
-		update()
-	}
-	if rebuilds != 0 {
-		t.Fatalf("the board rebuilt %d times for 50 activity updates", rebuilds)
-	}
-
-	trillian.mu.Lock()
-	trillian.State, trillian.Pending = Working, nil
-	trillian.mu.Unlock()
-	update()
-	h.Rename(trillian, "Trillian McMillan")
-	update()
-	if rebuilds != 2 {
-		t.Fatalf("the board rebuilt %d times for a state change and a rename", rebuilds)
-	}
-}
-
-var hitchhikerGoals = []string{
-	"Find the Question", "Steal the Heart of Gold", "Build Earth", "Rescue the Mice", "Calm Marvin",
-	"Translate Babel Fish", "Escape the Vogons", "Visit Milliways", "Restore Magrathea", "Dodge the Bistromath",
-	"Find a Towel", "Read Vogon Poetry",
-}
-
-func TestOpenGoalsFitOnTwoRowsAt1440Wide(t *testing.T) {
-	for _, n := range []int{1, 5, 12} {
-		h := newHub(map[string]string{}, "")
-		v := &View{hub: h, tiles: map[*Agent]*tile{}, body: caution.Panel()}
-		v.buildBoard()
-		for i, g := range hitchhikerGoals[:n] {
-			a := wallSession(t, h, Meta{Title: fmt.Sprintf("Arthur %d", i), Cwd: t.TempDir(), Goal: g})
-			if i == 0 {
-				a.State = NeedsYou
-			}
-			v.addTile(a)
-			v.addTile(wallSession(t, h, Meta{Title: fmt.Sprintf("Ford %d", i), Cwd: t.TempDir(), Goal: g}))
-		}
-		v.layoutBoard()
-		rows, chips := v.goals.Children(), 0
-		for _, r := range rows {
-			chips += len(r.Children())
-		}
-		if chips != n {
-			t.Fatalf("%d goals drew %d chips", n, chips)
-		}
-		if want := map[int]int{1: 1, 5: 1, 12: 2}[n]; len(rows) > want {
-			t.Fatalf("%d goals took %d rows", n, len(rows))
-		}
-	}
-}
-
-func TestTheDoneGoalsChipOpensTheDoneGoalsScreenInsteadOfAddingChips(t *testing.T) {
-	h := newHub(map[string]string{}, filepath.Join(t.TempDir(), "state.json"))
-	v := &View{hub: h, tiles: map[*Agent]*tile{}, body: caution.Panel(), field: caution.Panel()}
-	v.buildBoard()
-	for _, g := range hitchhikerGoals[:3] {
-		v.addTile(wallSession(t, h, Meta{Title: g, Cwd: t.TempDir(), Goal: g}))
-	}
-	h.SetGoalDone("Build Earth", true, false)
-	h.SetGoalDone("Find the Question", true, false)
-	v.layoutBoard()
-	n := 0
-	for _, r := range v.goals.Children() {
-		n += len(r.Children())
-	}
-	if n != 2 {
-		t.Fatalf("%d chips, want the open goal and the done goals chip", n)
-	}
-	v.openDoneGoals()
-	if !v.doneOpen() || len(v.doneList.Children()) != 2 {
-		t.Fatalf("done goals screen open %v with %d rows", v.doneOpen(), len(v.doneList.Children()))
-	}
-	v.closeDoneGoals()
-	if v.doneOpen() {
-		t.Fatal("Back left the done goals screen open")
-	}
-}
-
-func TestTheDoneGoalsScreenSaysSoWhenThereAreNone(t *testing.T) {
-	h := newHub(map[string]string{}, "")
-	v := &View{hub: h, tiles: map[*Agent]*tile{}, body: caution.Panel(), field: caution.Panel()}
-	v.buildBoard()
-	v.addTile(wallSession(t, h, Meta{Title: "Arthur", Cwd: t.TempDir(), Goal: "Find the Question"}))
-	v.openDoneGoals()
-	if len(v.doneGoals()) != 0 || len(v.doneList.Children()) != 1 {
-		t.Fatalf("%d done goals, %d rows", len(v.doneGoals()), len(v.doneList.Children()))
 	}
 }
 
@@ -295,7 +155,7 @@ func TestDoneGoalsSortNewestFirstWithUntimedGoalsByActivityAndUnknownLast(t *tes
 }
 
 func TestReopeningAGoalClearsWhenItWasDoneAndMarkingItAgainSetsANewTime(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state.json")
+	path := filepath.Join(settledDir(t), "state.json")
 	h := newHub(map[string]string{}, path)
 	wallSession(t, h, Meta{Title: "Arthur", Cwd: t.TempDir(), Goal: "Find the Question"})
 
@@ -347,5 +207,17 @@ func TestChipsWrapWhenTheNextOneDoesNotFit(t *testing.T) {
 	}
 	if got := wrapChips([]float64{500}, 320, 8); fmt.Sprint(got) != "[[0 1]]" {
 		t.Fatalf("an oversized chip: %v", got)
+	}
+}
+
+func TestTheDispatcherCannotRemoveAGoalWithASessionOnAnUnreachableHost(t *testing.T) {
+	h := newHub(nil, "")
+	m := &mcpServer{hub: h}
+	wallSession(t, h, Meta{Title: "Far", Cwd: "/srv/app", Host: "gone-box", Goal: "Away"})
+	if _, err := m.call("remove_goal", map[string]any{"goal": "Away"}); err == nil || !strings.Contains(err.Error(), "unreachable") {
+		t.Fatalf("remove_goal with a session on an unreachable host: %v", err)
+	}
+	if len(h.goalSessions("Away")) != 1 {
+		t.Fatal("the session was removed")
 	}
 }

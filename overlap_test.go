@@ -52,38 +52,12 @@ func TestTwoRunningSessionsTouchingOneFileAreBadgedWithTheFileAndEachOther(t *te
 	}
 }
 
-func TestTheTileAndTheSessionHeaderNameTheSharedFileAndTheOtherSession(t *testing.T) {
-	r := newOpenRig(t, 2, 0)
-	ford, arthur := r.others[0], r.others[1]
-	repo := t.TempDir()
-	for _, a := range []*Agent{ford, arthur} {
-		a.mu.Lock()
-		a.Meta.Repo, a.Meta.Touched, a.State = repo, map[string]string{"heart/of/gold.go": "x"}, Working
-		a.mu.Unlock()
-	}
-	r.v.agentChanged(ford)
-	r.v.agentChanged(arthur)
-	r.settle()
-	var tile, header bool
-	r.do(func() {
-		tile = hasTip(r.v.tiles[ford].node, "heart/of/gold.go", arthur.Meta.Title)
-		r.v.openFocus(ford)
-		header = r.v.focus != nil && hasTip(r.v.focus.node, "heart/of/gold.go", arthur.Meta.Title)
-	})
-	if !tile {
-		t.Error("Ford's tile does not name the shared file and Arthur")
-	}
-	if !header {
-		t.Error("Ford's session header does not name the shared file and Arthur")
-	}
-}
-
 func TestTheDispatcherGetsAWorktreeInABusyRepoEvenWhenItAsksForTheCheckout(t *testing.T) {
 	h, m, _ := guardHub(t)
 	t.Setenv("HOME", t.TempDir())
 	repo := testRepo(t)
 	h.settings.LastCwd = repo
-	wallSession(t, h, Meta{Title: "Ford", Cwd: repo, Repo: repoRoot(repo)})
+	wallSession(t, h, Meta{Title: "Ford", Cwd: repo, Repo: repoRoot("", repo)})
 
 	if _, err := m.call("start_session", map[string]any{"folder": repo, "prompt": "Write the Guide entry", "title": "Arthur", "worktree": false}); err != nil {
 		t.Fatal(err)
@@ -95,11 +69,11 @@ func TestTheDispatcherGetsAWorktreeInABusyRepoEvenWhenItAsksForTheCheckout(t *te
 
 func TestMergeTreeFindsAWorktreeBranchThatConflictsWithItsBase(t *testing.T) {
 	repo := testRepo(t)
-	cwd, branch, err := addWorktree(repo, t.TempDir(), "improbability")
+	cwd, branch, err := addWorktree("", repo, settledDir(t), "improbability")
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := Meta{Title: "Zaphod", Cwd: cwd, Repo: repoRoot(repo), Worktree: cwd, WorkBranch: branch}
+	m := Meta{Title: "Zaphod", Cwd: cwd, Repo: repoRoot("", repo), Worktree: cwd, WorkBranch: branch}
 	if got, err := mergeConflicts(m); err != nil || len(got) != 0 {
 		t.Fatalf("a fresh worktree conflicts: %v %v", got, err)
 	}

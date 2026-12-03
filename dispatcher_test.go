@@ -14,7 +14,7 @@ func fakeDispatcherHub(t *testing.T) (*Hub, string) {
 	launches := filepath.Join(t.TempDir(), "launches")
 	t.Setenv("SWITCHBOARD_FAKE_ARGS", launches)
 	self, _ := os.Executable()
-	h := newHub(map[string]string{"claude": self}, filepath.Join(t.TempDir(), "state.json"))
+	h := newHub(map[string]string{"claude": self}, filepath.Join(settledDir(t), "state.json"))
 	h.Dispatcher.Meta.Cwd = t.TempDir()
 	t.Cleanup(h.StopAll)
 	return h, launches
@@ -49,7 +49,7 @@ func dispatcherTurn(t *testing.T, d *Agent, text string) {
 }
 
 func TestTheDispatcherModelSurvivesARestart(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state.json")
+	path := filepath.Join(settledDir(t), "state.json")
 	h := newHub(nil, path)
 	h.SetDispatcherModel("heart-of-gold")
 	if got := newHub(nil, path).Dispatcher.Snapshot().Meta.Model; got != "heart-of-gold" {

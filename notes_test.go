@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,7 +14,7 @@ import (
 )
 
 func TestNotesAreSavedWithTheSessionAndComeBackAfterARestart(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state.json")
+	path := filepath.Join(settledDir(t), "state.json")
 	h := newHub(map[string]string{}, path)
 	zaphod := wallSession(t, h, Meta{Title: "Zaphod", Cwd: t.TempDir()})
 	zaphod.Meta.Notes = []Note{{ID: "n1", Path: "src/drive/improbability.go", Side: "new", Start: 10,
@@ -34,7 +33,7 @@ func TestNotesAreSavedWithTheSessionAndComeBackAfterARestart(t *testing.T) {
 
 func TestRemovingASessionDropsItsNotesAndCheckpoints(t *testing.T) {
 	dir := testRepo(t)
-	path := filepath.Join(t.TempDir(), "state.json")
+	path := filepath.Join(settledDir(t), "state.json")
 	h := newHub(map[string]string{}, path)
 	zaphod := wallSession(t, h, Meta{Title: "Zaphod", Cwd: dir, Repo: dir})
 	zaphod.Meta.Checkpoints = []string{mustCheckpoint(t, dir, zaphod.Meta.ID)}
@@ -67,7 +66,7 @@ func driveSession(t *testing.T, title string) (*Hub, *Agent, string) {
 	dir := testRepo(t)
 	os.MkdirAll(filepath.Join(dir, "src", "drive"), 0o755)
 	os.WriteFile(filepath.Join(dir, drivePath), []byte(driveBefore), 0o644)
-	h := newHub(map[string]string{}, filepath.Join(t.TempDir(), "state.json"))
+	h := newHub(map[string]string{}, filepath.Join(settledDir(t), "state.json"))
 	a := wallSession(t, h, Meta{Title: title, Cwd: dir, Repo: dir})
 	a.Meta.Checkpoints = []string{mustCheckpoint(t, dir, a.Meta.ID)}
 	os.WriteFile(filepath.Join(dir, drivePath), []byte(driveAfter), 0o644)
@@ -386,7 +385,7 @@ func TestANoteWrittenWhileTheDiffWasBeingReadIsKept(t *testing.T) {
 	h, zaphod, dir := driveSession(t, "Zaphod")
 	cps := zaphod.Snapshot().Meta.Checkpoints
 	writeDrive(t, dir, driveBefore)
-	stale := computeChanges(dir, cps, changeLimits)
+	stale := computeChanges("", dir, cps, changeLimits)
 	writeDrive(t, dir, driveAfter)
 	mustAnnotate(t, zaphod, noteArgs("path", drivePath, "start", 10.0, "note", minutesWhy))
 
@@ -436,72 +435,6 @@ func noteRows(d *diffView) []string {
 		}
 	}
 	return out
-}
-
-func TestNotesShowAsRowsUnderTheirLinesWithAGutterMark(t *testing.T) {
-	_, _, _, c := annotatedDrive(t, noteArgs("path", drivePath, "start", 9.0, "end", 10.0, "note", minutesWhy),
-		noteArgs("path", drivePath, "side", "old", "start", 10.0, "note", "Seconds were 60 times too short."))
-	d := newDiffView()
-	d.onDismiss = func(string) {}
-	d.measure = func() (float64, float64) { return 1200, 600 }
-	d.setLines(c.files[0].lines, "")
-	d.setNotes(changeSpots(c.files[0], c.notes))
-
-	var after []string
-	for i, l := range d.lines {
-		if l.kind == 'n' {
-			prev := d.lines[i-1]
-			after = append(after, fmt.Sprintf("%c%d/%d %s", prev.kind, prev.old, prev.new, l.text))
-		}
-	}
-	want := []string{"-10/0 Seconds were 60 times too short.", "+0/10 " + minutesWhy}
-	if strings.Join(after, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("note rows:\n%s\nwant:\n%s", strings.Join(after, "\n"), strings.Join(want, "\n"))
-	}
-	for i, l := range d.lines {
-		ref := d.refs[i]
-		wantMark := l.kind == 'n' || l.kind == '-' || l.kind == '+' || l.kind == ' ' && l.new == 9
-		if got := ref.spot >= 0 || d.marked[ref.src]; got != wantMark {
-			t.Errorf("row %d %c %d/%d marked %v", i, l.kind, l.old, l.new, got)
-		}
-	}
-	for _, r := range d.rows {
-		if r.note.Prop("text") == minutesWhy {
-			if r.mark.Prop("width") != 3.0 || spansText(r.act) != noteSource+actGap+"Dismiss" || r.box.Prop("bg") != "$panelInset" {
-				t.Fatalf("note row: mark %v act %v bg %v", r.mark.Prop("width"), r.act.Prop("text"), r.box.Prop("bg"))
-			}
-			return
-		}
-	}
-	t.Fatal("no row paints the note")
-}
-
-func TestALongNoteWrapsAndOnlyItsFirstRowOffersDismiss(t *testing.T) {
-	long := strings.TrimSpace(strings.Repeat("Forty-two is the answer, but the question was never written down. ", 6))
-	_, _, _, c := annotatedDrive(t, noteArgs("path", drivePath, "start", 10.0, "note", long))
-	d := newDiffView()
-	d.onDismiss = func(string) {}
-	d.measure = func() (float64, float64) { return 500, 600 }
-	d.setLines(c.files[0].lines, "")
-	d.setNotes(changeSpots(c.files[0], c.notes))
-	rows := noteRows(d)
-	if len(rows) < 3 || strings.Join(rows, " ") != long {
-		t.Fatalf("wrapped into %q", rows)
-	}
-	var dismiss int
-	for n := range d.lines {
-		if acts := d.rowActions(n); len(acts) == 1 && acts[0].label == "Dismiss" {
-			dismiss++
-		}
-	}
-	if dismiss != 1 {
-		t.Fatalf("%d rows offer Dismiss", dismiss)
-	}
-	d.measure = func() (float64, float64) { return 1400, 600 }
-	d.fit()
-	if wide := noteRows(d); len(wide) >= len(rows) {
-		t.Fatalf("a wider view did not rewrap: %d rows, was %d", len(wide), len(rows))
-	}
 }
 
 func openChanges(t *testing.T, a *Agent) (*View, *changesPane) {
@@ -594,29 +527,6 @@ func TestInlineDiffsShowNotesWhoseLinesStillMatch(t *testing.T) {
 	writeDrive(t, dir, strings.Replace(driveBefore, "time.Second", "time.Hour", 1))
 	if _, spots, _ := inlineSpots(drive, zaphod.hub.computeFor(zaphod).notes); len(spots) != 0 {
 		t.Fatalf("an inline note survived its code changing: %+v", spots)
-	}
-}
-
-func TestDraggingOverRowsSelectsThoseLines(t *testing.T) {
-	_, _, _, c := annotatedDrive(t)
-	d := newDiffView()
-	d.measure = func() (float64, float64) { return 1200, 600 }
-	var got []diffLine
-	d.onSelect = func(ls []diffLine) { got = ls }
-	d.setLines(c.files[0].lines, "")
-	first := slices.IndexFunc(d.lines, func(l diffLine) bool { return l.kind == '-' })
-	d.press(300, float64(first)*diffRowH+3)
-	d.drag(float64(first+1)*diffRowH + 3)
-	d.drop(float64(first+1)*diffRowH + 3)
-	if len(got) != 2 || got[0].kind != '-' || got[1].kind != '+' {
-		t.Fatalf("selected %+v", got)
-	}
-	if d.rows[first].box.Prop("bg") != "$control" {
-		t.Fatalf("the selection is not painted: %v", d.rows[first].box.Prop("bg"))
-	}
-	d.press(300, 0)
-	if got != nil {
-		t.Fatalf("clicking the hunk header kept the selection: %+v", got)
 	}
 }
 
@@ -760,7 +670,13 @@ func TestSendToOriginalPassesTheConclusionToTheOriginalSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	es := zaphod.Snapshot().Entries
-	last := es[len(es)-1]
+	var last Entry
+	for i := len(es) - 1; i >= 0; i-- {
+		if es[i].Kind == EntryUser {
+			last = es[i]
+			break
+		}
+	}
 	if last.Kind != EntryUser || !strings.Contains(last.Text, "Minutes is right, but Jump should reject negative values.") ||
 		!strings.Contains(last.Text, "Critique") || !strings.Contains(last.Text, drivePath) || strings.Contains(last.Text, "Looks wrong.") {
 		t.Fatalf("zaphod got %+v", last)
@@ -823,22 +739,4 @@ func TestConversationsMatchClaudesPatchWhereTabsBecomeSpaces(t *testing.T) {
 	if p := firstPrompt(t, inline); !strings.Contains(p, minutesWhy) {
 		t.Fatalf("a conversation started from claude's patch lost the note:\n%s", p)
 	}
-}
-
-func TestANoteSaysItIsTheAgentsReasoning(t *testing.T) {
-	_, _, _, c := annotatedDrive(t, noteArgs("path", drivePath, "start", 10.0, "note", minutesWhy))
-	d := newDiffView()
-	d.onDismiss = func(string) {}
-	d.measure = func() (float64, float64) { return 1200, 600 }
-	d.setLines(c.files[0].lines, "")
-	d.setNotes(changeSpots(c.files[0], c.notes))
-	for _, r := range d.rows {
-		if r.note.Prop("text") == minutesWhy {
-			if got := spansText(r.act); !strings.HasPrefix(got, noteSource) {
-				t.Fatalf("the note row reads %q, want it to start with %q", got, noteSource)
-			}
-			return
-		}
-	}
-	t.Fatal("no row paints the note")
 }

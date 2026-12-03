@@ -126,9 +126,10 @@ On macOS:
 scripts/app.sh
 ```
 
-This writes `dist/Switchboard.app`, ad hoc signed, for your Mac's
-architecture. Drag it to Applications. When opened from Finder it takes `PATH`
-from your login shell, so it finds the agent CLIs where your terminal does.
+This builds the remote host helper into `hostdbin/`, then writes
+`dist/Switchboard.app`, ad hoc signed, for your Mac's architecture. Drag it to
+Applications. When opened from Finder it takes `PATH` from your login shell,
+so it finds the agent CLIs where your terminal does.
 
 On Linux, the same script writes the binary, desktop entry and icons to
 `dist/linux`. Copy them into place with `cp -r dist/linux/. ~/.local/`. When
@@ -258,11 +259,48 @@ work. Codex and Gemini sessions do not get the tool.
 When the dispatcher shows a widget, the strip says so and Open shows its
 conversation.
 
+### Hosts
+
+A session can run on another machine over ssh, in a Docker container or dev
+container, or in a GitHub Codespace or Coder workspace. Add one in Settings >
+Hosts, then pick it in the Host row of New session. The board and the
+dispatcher stay on this Mac; the agent, git and the repo are on the host.
+
+For ssh, name an alias from `~/.ssh/config` or `user@host`. Switchboard runs
+your own `ssh` with `BatchMode=yes`, so a host that asks for a passphrase or a
+new host key needs one connect in a terminal first.
+
+The repo must already be on the host, or be sent there with Send a repo to
+<host> in the command palette. The agent CLIs must be installed and signed in
+on the host. Test in Settings > Hosts checks each one and shows the command
+that fixes it.
+
+On ssh hosts and containers Switchboard installs a helper,
+`switchboard-hostd`, that owns the agent processes. A session keeps working
+through a dropped connection or a sleeping laptop, and the board catches up
+when the host is back. While a host is away its sessions show Offline.
+
+### Accounts
+
+An account is a named set of environment variables that picks an agent login,
+such as `CLAUDE_CONFIG_DIR=~/.claude-work` for a second Claude account,
+`CODEX_HOME` for Codex or `GEMINI_CLI_HOME` for Gemini. Sign in once in a
+terminal with the variable set. This Mac and each host have their own
+accounts, and New session has an Account row when there is more than one.
+
+### Cloud hand off
+
+Switchboard can hand a task to Claude Code on the web or Codex cloud, and
+Bring back fetches the result. Claude needs no setup. Codex needs its cloud
+environment id. A Cloud tile shows no activity, prompts or cost.
+
 ### After a restart
 
-Quitting Switchboard ends every agent process, and each session keeps the
-state it had. When the app opens again, a session that had finished its turn
-or was waiting on you shows as Ready, and one that had failed shows as Failed.
+Quitting Switchboard ends every agent process on this Mac and on plain ssh
+hosts, and each session keeps the state it had. Sessions on a host with the
+helper keep running, and the next launch picks them up. When the app opens
+again, a session that had finished its turn or was waiting on
+you shows as Ready, and one that had failed shows as Failed.
 A session that was in the middle of a turn shows as Interrupted. Only a
 session that you or the dispatcher stopped shows as Stopped. A message to any
 of them resumes its conversation.
@@ -321,6 +359,11 @@ Before each message you send, the session's folder is saved under
 `refs/switchboard/checkpoints` in its repository, without touching your
 branch. The button beside a message restores the files to that point.
 
-Closing Switchboard ends every session's process. Conversations stay on disk
-and resume on your next message, but a prompt that was waiting for an answer
-is lost.
+Closing Switchboard ends every session's process on this Mac. Conversations
+stay on disk and resume on your next message, but a prompt that was waiting
+for an answer is lost. Sessions on a host with the helper are the exception;
+see Hosts.
+
+On a host, worktrees are under `<data folder>/switchboard/worktrees`, where
+the data folder is `~/.local/share` on Linux and
+`~/Library/Application Support` on macOS.

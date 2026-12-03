@@ -25,14 +25,11 @@ func (a *Agent) liveFiles() (repo, title string, files map[string]bool) {
 	}
 	top := cmp.Or(a.Meta.Worktree, a.Meta.Repo)
 	for p := range a.edited {
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(a.Meta.Cwd, p)
-		}
-		if rel, err := filepath.Rel(top, p); err == nil && !strings.HasPrefix(rel, "..") {
-			files[filepath.ToSlash(rel)] = true
+		if rel, ok := relOn(a.Meta.Host, top, joinOn(a.Meta.Host, a.Meta.Cwd, p)); ok {
+			files[rel] = true
 		}
 	}
-	return a.Meta.Repo, a.Meta.Title, files
+	return a.Meta.Host + "\x00" + a.Meta.Repo, a.Meta.Title, files
 }
 
 func (h *Hub) overlaps(a *Agent) []overlap {
@@ -63,11 +60,11 @@ func (h *Hub) overlaps(a *Agent) []overlap {
 
 func (h *Hub) touchedChanged(a *Agent) {
 	a.mu.Lock()
-	repo := a.Meta.Repo
+	on, repo := a.Meta.Host, a.Meta.Repo
 	a.mu.Unlock()
 	for _, b := range h.Agents() {
 		b.mu.Lock()
-		same := b != a && repo != "" && b.Meta.Repo == repo
+		same := b != a && repo != "" && b.Meta.Host == on && b.Meta.Repo == repo
 		b.mu.Unlock()
 		if same {
 			h.notify(b)

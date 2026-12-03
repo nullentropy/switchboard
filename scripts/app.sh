@@ -3,6 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 bin=$(mktemp -d)
 trap 'rm -rf "$bin"' EXIT
+scripts/hostd.sh
 go build -o "$bin/switchboard" .
 case $(uname -s) in
 Darwin)

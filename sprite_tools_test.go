@@ -13,7 +13,7 @@ import (
 )
 
 func TestTheDispatcherSavesACustomSpriteThatSurvivesARestart(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state.json")
+	path := filepath.Join(settledDir(t), "state.json")
 	h := newHub(map[string]string{}, path)
 	m := &mcpServer{hub: h}
 
@@ -117,7 +117,7 @@ func TestGetSpriteListsSpritesAndReturnsFramesThatRedraw(t *testing.T) {
 }
 
 func TestSavedSpritesLoadWhenTheBuiltInsChange(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state.json")
+	path := filepath.Join(settledDir(t), "state.json")
 	os.WriteFile(path, []byte(`{"settings": {"theme": "Paper",
 		"spritesOff": ["towel", "42", "rocket", "Heart of Gold"],
 		"sprites": {"Heart of Gold": {"frames": [["aa"]]}, "rocket": {"frames": [["nn"], ["ff"]]}, "my rocket": {"frames": [["rr"]]}}}}`), 0o644)

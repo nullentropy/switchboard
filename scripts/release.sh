@@ -43,6 +43,7 @@ cleanup() {
 trap cleanup EXIT
 
 git worktree add --detach --quiet "$work/src" HEAD
+"$work/src/scripts/hostd.sh"
 mkdir -p "$out"
 
 release_macos() {

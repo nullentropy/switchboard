@@ -312,7 +312,7 @@ func (f *focusView) send(text string) {
 	f.mention.input("")
 	f.keepDraft()
 	if w := strings.Fields(text); len(w) > 0 && w[0] == "/clear" && f.a != f.v.hub.Dispatcher {
-		f.say("/clear is only available in the dispatcher. Clearing a session would drop the context it needs to finish its task.")
+		f.say("/clear is only available in the dispatcher.")
 		return
 	}
 	f.say("")
@@ -321,13 +321,21 @@ func (f *focusView) send(text string) {
 }
 
 func (f *focusView) edit(id int) {
+	var text string
+	var ok bool
 	if f.editing != 0 && f.editing != id {
-		f.a.EndEdit(f.editing, "", false)
-	}
-	f.keepDraft()
-	text, ok := f.a.BeginEdit(id)
-	if !ok {
-		return
+		text, ok = f.a.SwitchEdit(f.editing, id)
+		if !ok {
+			f.editing = 0
+			f.restoreDraft()
+			return
+		}
+	} else {
+		f.keepDraft()
+		text, ok = f.a.BeginEdit(id)
+		if !ok {
+			return
+		}
 	}
 	f.editing = id
 	f.composer.SetValueNow(text)
@@ -426,7 +434,7 @@ func (f *focusView) showQueued(qs []Queued, st State) {
 		} else {
 			actions = caution.HStack().Gap(6).Align("center").Kids(
 				caution.Button("Edit").Tip("Change it before it is delivered ("+platform.ModLabel+"E edits the newest)").OnClick(func() { f.edit(id) }),
-				caution.Button("Clear").Tip("Drop it; it is never delivered").OnClick(func() { go f.a.ClearQueued(id) }),
+				caution.Button("Clear").Tip("Drop it without delivering it").OnClick(func() { go f.a.ClearQueued(id) }),
 				caution.Button("Send now").Tip("Interrupt the turn and deliver pending messages now ("+platform.ShiftLabel+platform.ModLabel+"E)").OnClick(func() { go f.a.SendNow("") }))
 		}
 		content := caution.VStack().Gap(8).Fill(1).Align("stretch")
@@ -458,7 +466,10 @@ func (f *focusView) update(s Snapshot) {
 		f.stateL.SetText(waitingOn(s.Subs))
 	}
 	f.icon.set(f.v.set, stateIcon(s.State), tok)
-	where := shortPath(s.Meta.Cwd)
+	where := shortPathOn(s.Meta.Host, s.Meta.Cwd)
+	if h := tileHost(s.Meta); h != "" {
+		where = h + ": " + where
+	}
 	if s.Branch != "" {
 		where += "  ·  " + s.Branch
 	}
@@ -773,7 +784,7 @@ func (f *focusView) confirmRestore(n int, text string) {
 	v, a := f.v, f.a
 	errL := caution.Label("").FontSize(12).Color("$stFail")
 	v.showDialog(caution.Dialog("Restore files?").CardSize(480, 200).Kids(
-		caution.Label("Puts every file in "+shortPath(a.Snapshot().Meta.Cwd)+" back to how it was just before “"+clip(oneLine(text), 60)+
+		caution.Label("Puts every file in "+shortPathOn(a.Snapshot().Meta.Host, a.Snapshot().Meta.Cwd)+" back to how it was just before “"+clip(oneLine(text), 60)+
 			"”. Changes made after that, by the agent or by you, are lost. The conversation stays, and the agent is told on your next message.").
 			FontSize(13).Color("$inkDim").Wrap().Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)}),
 		errL.Anchor(caution.A{Left: px(20), Right: px(200), Bottom: px(26)}),
@@ -1028,6 +1039,17 @@ func (f *focusView) buildCard(s Snapshot) {
 	}
 	p := s.Pending[0]
 	a := f.a
+	if c := s.Meta.Cloud; c != nil {
+		text, _ := statusLine(s)
+		f.card.H(56).Kids(
+			caution.Panel().W(3).Bg("$stNeed").Anchor(caution.A{Left: px(0), Top: px(0), Bottom: px(0)}),
+			caution.Label(clip(text, 110)).FontSize(13).Weight(600).Color("$stNeed").
+				Anchor(caution.A{Left: px(24), Right: px(200), CenterY: px(0)}),
+			caution.Button("Open on claude.ai").Primary().Tip("Only claude.ai can answer a cloud session's prompt").
+				Anchor(caution.A{Right: px(20), CenterY: px(0)}).OnClick(func() { openURL(c.URL) }),
+		)
+		return
+	}
 	if len(p.Questions) > 0 || p.Tool == "ExitPlanMode" {
 		label := f.name() + " has a question."
 		if p.Tool == "ExitPlanMode" {
@@ -1048,7 +1070,7 @@ func (f *focusView) buildCard(s Snapshot) {
 	if c, ok := p.Input["command"].(string); ok && p.Tool == "Bash" {
 		detail = c
 	}
-	labels := []string{"Deny  D", "Allow  A"}
+	labels := []string{denyLabel, allowLabel}
 	if p.CanAlways {
 		labels = append(labels, alwaysLabel)
 	}
@@ -1067,9 +1089,9 @@ func (f *focusView) buildCard(s Snapshot) {
 	}
 	right := caution.VStack().Gap(6).Align("end").Anchor(caution.A{Right: px(20), CenterY: px(0)}).Kids(
 		caution.HStack().Gap(6).Align("center").Kids(
-			caution.Button("Deny  D").OnClick(func() { a.Answer(p.ReqID, false, false, nil) }),
+			caution.Button(denyLabel).OnClick(func() { a.Answer(p.ReqID, false, false, nil) }),
 			f.always(p),
-			caution.Button("Allow  A").Primary().OnClick(func() { a.Answer(p.ReqID, true, false, nil) }),
+			caution.Button(allowLabel).Primary().OnClick(func() { a.Answer(p.ReqID, true, false, nil) }),
 		))
 	rightH := 28.0
 	if p.CanAlways {
@@ -1084,7 +1106,11 @@ func (f *focusView) buildCard(s Snapshot) {
 	)
 }
 
-var alwaysLabel = "Always  " + platform.ShiftLabel + "A"
+var (
+	allowLabel  = "Allow  " + platform.ModLabel + "Y"
+	denyLabel   = "Deny  " + platform.ShiftLabel + platform.ModLabel + "D"
+	alwaysLabel = "Always  " + platform.ShiftLabel + platform.ModLabel + "Y"
+)
 
 func (f *focusView) paneW() float64 {
 	w := 1320.0

@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"switchboard/platform"
+	"switchboard/sys"
 )
 
 type uiViewState struct {
@@ -22,13 +22,13 @@ var uiGroups = []string{"need", "work", "bg", "wait", "fail", "int", "done", "id
 const uiLoadTTL = 5 * time.Second
 
 var (
-	uiLoadRead = platform.ReadLoad
+	uiLoadRead = sys.ReadLoad
 	uiLoadMu   sync.Mutex
 	uiLoadAt   time.Time
-	uiLoadLast platform.Load
+	uiLoadLast sys.Load
 )
 
-func uiLoadSample(now time.Time) platform.Load {
+func uiLoadSample(now time.Time) sys.Load {
 	uiLoadMu.Lock()
 	defer uiLoadMu.Unlock()
 	if uiLoadAt.IsZero() || now.Sub(uiLoadAt) >= uiLoadTTL || now.Before(uiLoadAt) {
@@ -149,6 +149,8 @@ func uiSessionRow(h *Hub, s Snapshot, key int, selected bool, now time.Time) map
 		"elapsed":   since,
 		"selected":  selected,
 		"key":       float64(key),
+		"host":      s.Meta.Host,
+		"hostState": hostState(s.Meta.Host).String(),
 	}
 }
 
@@ -164,14 +166,15 @@ func uiResets(at, now time.Time) string {
 
 func uiLimits(all map[string]Limits, now time.Time) []any {
 	out := []any{}
-	for _, p := range providers {
+	for _, p := range limitKeys(all) {
 		l, ok := all[p]
 		if !ok || (!l.HasFive && !l.HasWeek) {
 			continue
 		}
 		out = append(out, map[string]any{
-			"provider":   p,
-			"name":       providerName(p),
+			"provider":   limitProvider(p),
+			"account":    p,
+			"name":       limitName(p),
 			"five":       l.Five,
 			"week":       l.Week,
 			"hasFive":    l.HasFive,

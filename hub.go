@@ -16,32 +16,38 @@ import (
 	"sync/atomic"
 	"time"
 
-	"switchboard/platform"
+	"switchboard/host"
+	"switchboard/hostd"
+	"switchboard/sys"
 	"switchboard/update"
 )
 
 type Settings struct {
-	Theme        string                       `json:"theme"`
-	Sounds       bool                         `json:"sounds"`
-	Mode         string                       `json:"mode"`
-	Model        string                       `json:"model"`
-	Effort       string                       `json:"effort,omitempty"`
-	Provider     string                       `json:"provider,omitempty"`
-	WindowW      int                          `json:"windowW,omitempty"`
-	WindowH      int                          `json:"windowH,omitempty"`
-	Maximized    bool                         `json:"maximized,omitempty"`
-	SidebarW     int                          `json:"sidebarW,omitempty"`
-	LastCwd      string                       `json:"lastCwd"`
-	Themes       map[string]map[string]string `json:"themes,omitempty"`
-	UpdatesOff   bool                         `json:"updatesOff,omitempty"`
-	Sprites      map[string]SpriteDef         `json:"sprites,omitempty"`
-	SpritesOff   []string                     `json:"spritesOff,omitempty"`
-	Interfaces   map[string]json.RawMessage   `json:"interfaces,omitempty"`
-	Interface    string                       `json:"interface,omitempty"`
-	SettingsTab  string                       `json:"settingsTab,omitempty"`
-	SessionCap   int                          `json:"sessionCap,omitempty"`
-	NoSessionCap bool                         `json:"noSessionCap,omitempty"`
-	GoalCapUSD   float64                      `json:"goalCapUSD,omitempty"`
+	Theme             string                       `json:"theme"`
+	Sounds            bool                         `json:"sounds"`
+	Mode              string                       `json:"mode"`
+	Model             string                       `json:"model"`
+	Effort            string                       `json:"effort,omitempty"`
+	Provider          string                       `json:"provider,omitempty"`
+	WindowW           int                          `json:"windowW,omitempty"`
+	WindowH           int                          `json:"windowH,omitempty"`
+	Maximized         bool                         `json:"maximized,omitempty"`
+	SidebarW          int                          `json:"sidebarW,omitempty"`
+	LastCwd           string                       `json:"lastCwd"`
+	Themes            map[string]map[string]string `json:"themes,omitempty"`
+	UpdatesOff        bool                         `json:"updatesOff,omitempty"`
+	Sprites           map[string]SpriteDef         `json:"sprites,omitempty"`
+	SpritesOff        []string                     `json:"spritesOff,omitempty"`
+	Interfaces        map[string]json.RawMessage   `json:"interfaces,omitempty"`
+	Interface         string                       `json:"interface,omitempty"`
+	SettingsTab       string                       `json:"settingsTab,omitempty"`
+	SessionCap        int                          `json:"sessionCap,omitempty"`
+	NoSessionCap      bool                         `json:"noSessionCap,omitempty"`
+	GoalCapUSD        float64                      `json:"goalCapUSD,omitempty"`
+	Hosts             []HostConfig                 `json:"hosts,omitempty"`
+	Accounts          []Account                    `json:"accounts,omitempty"`
+	DispatcherAccount string                       `json:"dispatcherAccount,omitempty"`
+	Cloud             CloudSettings                `json:"cloud,omitzero"`
 }
 
 type saved struct {
@@ -53,6 +59,8 @@ type saved struct {
 	UIStarts   int                  `json:"uiStarts,omitempty"`
 	Drafts     map[string]string    `json:"drafts,omitempty"`
 	BarDraft   string               `json:"barDraft,omitempty"`
+	Cleanups   []pendingCleanup     `json:"cleanups,omitempty"`
+	Limits     map[string]Limits    `json:"limits,omitempty"`
 }
 
 type Hub struct {
@@ -66,34 +74,51 @@ type Hub struct {
 	views     map[*View]struct{}
 	saveMu    sync.Mutex
 
-	Dispatcher   *Agent
-	reports      []string
-	cmds         map[string][]slashCmd
-	claudeModels []string
-	limits       map[string]Limits
-	quitting     atomic.Bool
-	procMu       sync.Mutex
-	procs        map[*os.Process]struct{}
-	interrupted  []*Agent
-	updateTag    string
-	updateAsked  bool
-	restart      func() error
-	updater      *update.Updater
-	stageMu      sync.Mutex
-	mcp          *mcpServer
-	uiStarts     int
-	uiSkip       bool
-	drafts       map[*Agent]Draft
-	barDraft     Draft
-	draftSave    *time.Timer
-	demo         bool
-	slotMu       sync.Mutex
-	holding      atomic.Bool
+	Dispatcher    *Agent
+	reports       []string
+	cmds          map[string][]slashCmd
+	claudeModels  []string
+	limits        map[string]Limits
+	limitWhy      map[string]string
+	logins        map[string]Login
+	usageReading  map[string]bool
+	watchingUsage atomic.Bool
+	quitting      atomic.Bool
+	procMu        sync.Mutex
+	procs         map[*os.Process]struct{}
+	interrupted   []*Agent
+	updateTag     string
+	updateAsked   bool
+	restart       func() error
+	updater       *update.Updater
+	stageMu       sync.Mutex
+	mcp           *mcpServer
+	uiStarts      int
+	uiSkip        bool
+	drafts        map[*Agent]Draft
+	barDraft      Draft
+	draftSave     *time.Timer
+	demo          bool
+	slotMu        sync.Mutex
+	holding       atomic.Bool
+	cloudPolling  atomic.Bool
+	local         *host.Local
+	hostConfs     map[string]HostConfig
+	hostQueue     map[string][]func()
+	dropped       map[string][]*Agent
+	hostModels    map[string]map[string][]string
+	oldHelpers    map[string]*hostd.Host
+	oldDials      map[string]*sync.Mutex
+	hostRetry     *time.Timer
+	applyMu       sync.Mutex
+	cleanups      []pendingCleanup
+	hostDown      map[string]bool
 }
 
 func newHub(bins map[string]string, path string) *Hub {
 	h := &Hub{bins: bins, path: path, views: map[*View]struct{}{}, doneGoals: map[string]time.Time{}, procs: map[*os.Process]struct{}{},
-		settings: Settings{Theme: "Gruvbox", Sounds: true, Mode: "default"}}
+		settings: Settings{Theme: "Gruvbox", Sounds: true, Mode: "default"}, hostQueue: map[string][]func(){}}
+	h.local = &host.Local{Starter: h.start, Reaped: h.reaped}
 	if path != "" {
 		_ = os.Chmod(filepath.Dir(path), 0o700)
 		_ = os.Chmod(path, 0o600)
@@ -105,7 +130,11 @@ func newHub(bins map[string]string, path string) *Hub {
 			log.Printf("read %s: %v", path, err)
 		} else {
 			h.settings = keepCustomSprites(s.Settings)
+			for _, c := range s.Cleanups {
+				h.queueCleanupLoaded(c)
+			}
 			h.uiStarts = s.UIStarts
+			h.limits = s.Limits
 			h.drafts = map[*Agent]Draft{}
 			h.barDraft = Draft{Text: s.BarDraft}
 			for _, g := range s.DoneGoals {
@@ -122,10 +151,22 @@ func newHub(bins map[string]string, path string) *Hub {
 			}
 			for _, m := range s.Sessions {
 				a := newAgent(h, m)
-				if m.Launched {
+				switch {
+				case m.Launched && m.Host == "":
 					a.drv.history(a)
+				case m.HostProc != "":
+					h.queueOnHost(m.Host, func() { h.adopt(a) })
+				case m.Launched:
+					h.queueOnHost(m.Host, func() { h.lateHistory(a) })
 				}
 				a.State = restoredState(m.Last)
+				if m.Cloud != nil && m.Cloud.Kind == "claude" {
+					a.restoreCloud()
+				}
+				a.lastAtQuit = m.Last
+				if m.HostProc != "" {
+					a.State, a.Activity = Working, "Reconnecting to "+m.Host
+				}
 				if m.Held {
 					a.enqueueWith(m.Brief, "dispatcher", nil)
 					h.holding.Store(true)
@@ -148,6 +189,7 @@ func newHub(bins map[string]string, path string) *Hub {
 		home, _ := os.UserHomeDir()
 		h.Dispatcher = newAgent(h, Meta{ID: newID(), Title: "Dispatcher", Cwd: home, Mode: "default", Created: time.Now()})
 	}
+	h.Dispatcher.Meta.Host, h.Dispatcher.Meta.Account = "", h.settings.DispatcherAccount
 	return h
 }
 
@@ -169,12 +211,24 @@ func (h *Hub) UseUI(fn func(*Settings)) { h.updateSettings(fn, true) }
 
 func (h *Hub) updateSettings(fn func(*Settings), endSkip bool) {
 	h.mu.Lock()
+	accounts := accountsOf(h.settings)
 	fn(&h.settings)
+	accountsChanged := accounts != accountsOf(h.settings)
 	if endSkip {
 		h.uiSkip = false
 	}
+	d := h.settings.DispatcherAccount
 	h.mu.Unlock()
+	h.Dispatcher.mu.Lock()
+	h.Dispatcher.Meta.Account = d
+	h.Dispatcher.mu.Unlock()
 	h.save()
+	if h.hostConfs != nil {
+		go h.applyHosts()
+	}
+	if accountsChanged && h.watchingUsage.Load() {
+		h.readAllClaudeLimits()
+	}
 	h.each(func(v *View) { v.settingsChanged() })
 }
 
@@ -196,13 +250,13 @@ func (h *Hub) dispatcherModelChoices() ([]string, int) {
 	return names, indexOf(names, model)
 }
 
-func (h *Hub) RepoBusy(dir string) bool {
-	root := repoRoot(dir)
+func (h *Hub) RepoBusy(on, dir string) bool {
+	root := repoRoot(on, dir)
 	if root == "" {
 		return false
 	}
 	for _, a := range h.Agents() {
-		if a.Snapshot().Meta.Repo == root {
+		if m := a.Snapshot().Meta; m.Host == on && m.Repo == root {
 			return true
 		}
 	}
@@ -213,27 +267,34 @@ func (h *Hub) New(m Meta, worktree bool) (*Agent, error) {
 	if m.Title == "" {
 		m.Title = filepath.Base(m.Cwd)
 	}
-	if err := h.checkPolicyMode(m.Cwd, m.Mode); err != nil {
-		return nil, err
+	if m.Cloud == nil {
+		if err := h.checkPolicyMode(m.Host, m.Cwd, m.Mode); err != nil {
+			return nil, err
+		}
 	}
 	m.ID, m.Created = newID(), time.Now()
 	if m.Provider == "claude" {
 		m.Provider = ""
 	}
 	cwd := m.Cwd
-	m.Repo = repoRoot(m.Cwd)
+	m.Repo = repoRoot(m.Host, m.Cwd)
 	if worktree && m.Repo != "" {
-		dir, branch, err := addWorktree(m.Cwd, worktreeHome(), slug(m.Title)+"-"+m.ID[:4])
+		home := worktreeHome(m.Host)
+		if home == "" {
+			return nil, fmt.Errorf("%s: %w", m.Host, host.ErrOffline)
+		}
+		dir, branch, top, err := opsOn(m.Host).AddWorktree(m.Cwd, home, slug(m.Title)+"-"+m.ID[:4])
 		if err != nil {
 			return nil, err
 		}
-		m.Cwd, m.WorkBranch = dir, branch
-		m.Worktree, _ = git(dir, nil, "rev-parse", "--show-toplevel")
+		m.Cwd, m.WorkBranch, m.Worktree = dir, branch, top
 	}
 	a := newAgent(h, m)
 	h.mu.Lock()
 	h.agents = append(h.agents, a)
-	h.settings.LastCwd = cwd
+	if m.Host == "" {
+		h.settings.LastCwd = cwd
+	}
 	h.mu.Unlock()
 	h.reopenGoal(m.Goal)
 	go a.refreshBranch()
@@ -266,7 +327,9 @@ func (h *Hub) recentFolders(first string) []string {
 	add(first)
 	add(h.Settings().LastCwd)
 	for _, m := range metas {
-		add(sessionFolder(m))
+		if m.Host == "" {
+			add(sessionFolder(m))
+		}
 	}
 	return out
 }
@@ -281,13 +344,22 @@ func titleFrom(prompt, dir string) string {
 }
 
 func (h *Hub) Remove(a *Agent, dropWorktree bool) {
+	proc := a.Snapshot().Meta.HostProc
 	a.Stop()
 	meta := a.Snapshot().Meta
-	if meta.Repo != "" {
-		dropCheckpoints(meta.Repo, meta.ID)
+	if meta.Host != "" && hostState(meta.Host) != host.Connected {
+		h.queueCleanup(pendingCleanup{Meta: meta, Proc: proc, Remove: true, Worktree: dropWorktree})
+		dropWorktree = false
+	} else if meta.Repo != "" {
+		dropCheckpoints(meta.Host, meta.Repo, meta.ID)
 	}
 	if dir := imageStoreDir(h, meta.ID); dir != "" {
 		_ = os.RemoveAll(dir)
+	}
+	if meta.Host != "" {
+		if c := transcriptCache(meta); c != "" {
+			_ = os.Remove(c)
+		}
 	}
 	if dropWorktree {
 		if err := removeWorktree(meta); err != nil {
@@ -391,7 +463,7 @@ func (h *Hub) goalLeftovers(name string) []string {
 			left = "changes switchboard could not check"
 		}
 		if left != "" {
-			out = append(out, fmt.Sprintf("%s's worktree at %s on branch %s has %s", m.Title, shortPath(worktreeTop(m)), m.WorkBranch, left))
+			out = append(out, fmt.Sprintf("%s's worktree at %s on branch %s has %s", m.Title, shortPathOn(m.Host, worktreeTop(m)), m.WorkBranch, left))
 		}
 	}
 	return out
@@ -440,20 +512,60 @@ func (h *Hub) Rename(a *Agent, title string) {
 	a.changed()
 }
 
-// StopAll ends every process on quit. Each session keeps the state it had
-// before, so the next launch shows it.
 func (h *Hub) StopAll() {
 	h.procMu.Lock()
 	h.quitting.Store(true)
 	h.procMu.Unlock()
+	kept := map[string]bool{}
+	var remote []*proc
+	all := append(h.Agents(), h.Dispatcher)
+	for _, a := range all {
+		a.mu.Lock()
+		if !a.stopAsked && h.keepsRunning(a.Meta) {
+			kept[a.Meta.Host] = true
+		} else if a.Meta.HostProc != "" {
+			h.mu.Lock()
+			h.cleanups = append(h.cleanups, pendingCleanup{Meta: a.Meta, Proc: a.Meta.HostProc})
+			h.mu.Unlock()
+			a.Meta.HostProc = ""
+		}
+		a.mu.Unlock()
+	}
 	h.save()
-	for _, a := range append(h.Agents(), h.Dispatcher) {
+	for _, a := range all {
+		m := a.Snapshot().Meta
+		if kept[m.Host] && m.HostProc != "" {
+			continue
+		}
 		a.release()
+		if p := a.proc(); p != nil && m.Host != "" {
+			remote = append(remote, p)
+		}
+	}
+	var kills sync.WaitGroup
+	for _, p := range remote {
+		select {
+		case <-p.done:
+		default:
+			if p.hp != nil {
+				kills.Go(p.hp.Kill)
+			}
+		}
 	}
 	h.procMu.Lock()
 	list := slices.Collect(maps.Keys(h.procs))
 	h.procMu.Unlock()
-	platform.EndTrees(list, quitGrace)
+	sys.EndTrees(list, quitGrace)
+	kills.Wait()
+	h.detachKept(kept)
+	h.mu.Lock()
+	names := slices.Collect(maps.Keys(h.hostConfs))
+	h.mu.Unlock()
+	for _, name := range names {
+		if c, ok := hosts.get(name).(host.Closer); ok {
+			c.Close()
+		}
+	}
 }
 
 const quitGrace = 2 * time.Second
@@ -466,7 +578,7 @@ func (h *Hub) start(cmd *exec.Cmd, low bool) error {
 	if h.quitting.Load() {
 		return errQuitting
 	}
-	if err := platform.StartProcess(cmd, low); err != nil {
+	if err := sys.StartProcess(cmd, low); err != nil {
 		return err
 	}
 	h.procs[cmd.Process] = struct{}{}
@@ -479,8 +591,6 @@ func (h *Hub) reaped(p *os.Process) {
 	h.procMu.Unlock()
 }
 
-// takeInterrupted returns the sessions that were mid-turn when Switchboard
-// last quit, once per launch, so only one window asks about them.
 func (h *Hub) takeInterrupted() []*Agent {
 	h.mu.Lock()
 	list := h.interrupted
@@ -516,7 +626,7 @@ func (h *Hub) save() {
 	h.saveMu.Lock()
 	defer h.saveMu.Unlock()
 	h.mu.Lock()
-	s := saved{Settings: h.settings, UIStarts: h.uiStarts, BarDraft: savedDraft(h.barDraft)}
+	s := saved{Settings: h.settings, UIStarts: h.uiStarts, BarDraft: savedDraft(h.barDraft), Cleanups: slices.Clone(h.cleanups), Limits: maps.Clone(h.limits)}
 	agents := append([]*Agent(nil), h.agents...)
 	done := maps.Clone(h.doneGoals)
 	drafts := maps.Clone(h.drafts)

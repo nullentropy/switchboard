@@ -8,10 +8,14 @@ import (
 )
 
 func projectOf(m Meta) string {
+	name := filepath.Base(m.Cwd)
 	if m.Repo != "" {
-		return filepath.Base(m.Repo)
+		name = filepath.Base(m.Repo)
 	}
-	return filepath.Base(m.Cwd)
+	if m.Host != "" {
+		name += " (" + m.Host + ")"
+	}
+	return name
 }
 
 func (v *View) projects() []string {

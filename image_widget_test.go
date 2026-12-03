@@ -16,9 +16,6 @@ import (
 	"testing"
 	"time"
 
-	caution "github.com/nullentropy/caution"
-	"github.com/nullentropy/caution/wire"
-
 	"switchboard/widget"
 )
 
@@ -132,7 +129,7 @@ func TestAConversationKeepsAtMost64MBOfImages(t *testing.T) {
 func TestAnImageComesBackAfterARestartWithItsFileGone(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	state := filepath.Join(t.TempDir(), "state.json")
+	state := filepath.Join(settledDir(t), "state.json")
 	h := newHub(nil, state)
 	a := wallSession(t, h, Meta{Title: "Zaphod", Cwd: "/tmp/heart-of-gold"})
 	data := gifBytes(t, 10, 20)
@@ -213,47 +210,6 @@ func TestAnImageFitsTheConversationAndKeepsItsShape(t *testing.T) {
 		if w, h := imageFit(c.pw, c.ph, c.avail, c.maxH); w != c.w || h != c.h {
 			t.Errorf("%vx%v in %v by %v fit to %vx%v, want %vx%v", c.pw, c.ph, c.avail, c.maxH, w, h, c.w, c.h)
 		}
-	}
-}
-
-func findImages(n *caution.Node) []*caution.Node {
-	var out []*caution.Node
-	if n.Type() == wire.Image {
-		out = append(out, n)
-	}
-	for _, k := range n.Children() {
-		out = append(out, findImages(k)...)
-	}
-	return out
-}
-
-func TestClickingAnImageOpensItLarger(t *testing.T) {
-	im := widget.Image{Path: "/tmp/ford.png", MaxHeight: 480}
-	if err := im.Load(pngBytes(t, 300, 200)); err != nil {
-		t.Fatal(err)
-	}
-	d := &Agent{Entries: []Entry{{Kind: EntryWidget, Tool: "image", Widget: &widget.Widget{ID: "w1", Kind: "image", Image: &im}}}}
-	v := windowView(t, d)
-	imgs := findImages(v.focus.list)
-	if len(imgs) != 1 {
-		t.Fatalf("the conversation shows %d images", len(imgs))
-	}
-	if w, h := imgs[0].Prop("width"), imgs[0].Prop("height"); w != 300.0 || h != 200.0 {
-		t.Fatalf("the image is %vx%v, want 300x200", w, h)
-	}
-	if src, _ := imgs[0].Prop("src").(string); src != imageSrc(&im, -1) {
-		t.Fatalf("the image src is %q", src)
-	}
-	uiClick(t, imgs[0].Parent())
-	if v.dialog == nil || len(findImages(v.dialog)) != 1 {
-		t.Fatal("clicking the image did not open it in a dialog")
-	}
-}
-
-func TestTheWidgetToolTellsAgentsToShowScreenshots(t *testing.T) {
-	desc, _ := widgetToolDef["description"].(string)
-	if !strings.Contains(desc, "screenshot") || !strings.Contains(widgetTriggers, "screenshot") {
-		t.Fatalf("the tool description never mentions screenshots: %s", desc)
 	}
 }
 

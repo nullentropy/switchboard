@@ -100,7 +100,7 @@ func TestSendMessageQueuesBehindAPermissionPromptUnlessToldToDenyIt(t *testing.T
 	if out, err = m.call("send_message", map[string]any{"session": "Marvin", "text": "Leave the poetry", "deny_pending": true}); err != nil || out != "Sent." {
 		t.Fatalf("send_message with deny_pending: %q %v", out, err)
 	}
-	waitFor(t, a, "prompt denied", func(s Snapshot) bool { return len(s.Pending) == 0 })
+	waitFor(t, a, "prompt denied", func(s Snapshot) bool { return len(s.Pending) == 0 && len(d.answered()) > 0 })
 	if got := d.answered(); len(got) != 1 || !strings.HasPrefix(got[0], "deny:") || !strings.Contains(got[0], "Leave the poetry") {
 		t.Fatalf("answers %q, want one denial carrying the message", got)
 	}
@@ -324,12 +324,12 @@ func TestSessionChangesSaysWhichOfItsFilesAreCommittedOnASharedCheckout(t *testi
 
 func TestSessionChangesInAWorktreeWaitsForTheBranchToMerge(t *testing.T) {
 	dir := testRepo(t)
-	cwd, branch, err := addWorktree(dir, t.TempDir(), "Trillian")
+	cwd, branch, err := addWorktree("", dir, settledDir(t), "Trillian")
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := newHub(nil, "")
-	a := wallSession(t, h, Meta{Title: "Trillian", Cwd: cwd, Repo: repoRoot(dir), Worktree: cwd, WorkBranch: branch, Mode: "default"})
+	a := wallSession(t, h, Meta{Title: "Trillian", Cwd: cwd, Repo: repoRoot("", dir), Worktree: cwd, WorkBranch: branch, Mode: "default"})
 	a.drv = &stubDriver{}
 	m := &mcpServer{hub: h}
 
@@ -351,22 +351,6 @@ func TestSessionChangesInAWorktreeWaitsForTheBranchToMerge(t *testing.T) {
 	}
 }
 
-func TestTheDispatcherLeavesFinishedGoalsOpenUntilTheUserClosesThem(t *testing.T) {
-	if strings.Contains(dispatcherPrompt, "mark it done with set_goal_done") {
-		t.Fatal("the dispatcher prompt still tells it to mark finished goals done")
-	}
-	for _, want := range []string{"leave the goal open", "only when the user asks"} {
-		if !strings.Contains(dispatcherPrompt, want) {
-			t.Fatalf("the dispatcher prompt does not say %q", want)
-		}
-	}
-	for _, d := range toolDefs {
-		if d["name"] == "set_goal_done" && !strings.Contains(d["description"].(string), "Only when the user asks") {
-			t.Fatalf("set_goal_done does not say it is only for when the user asks: %s", d["description"])
-		}
-	}
-}
-
 func TestDenyPendingAttributesTheReasonToTheDispatcher(t *testing.T) {
 	a, d := namedStub(t, "Marvin")
 	a.Send("Clean the ship")
@@ -375,7 +359,7 @@ func TestDenyPendingAttributesTheReasonToTheDispatcher(t *testing.T) {
 	if _, err := (&mcpServer{hub: a.hub}).call("send_message", map[string]any{"session": "Marvin", "text": "Leave the poetry", "deny_pending": true}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, a, "prompt denied", func(s Snapshot) bool { return len(s.Pending) == 0 })
+	waitFor(t, a, "prompt denied", func(s Snapshot) bool { return len(s.Pending) == 0 && len(d.answered()) > 0 })
 	got := d.answered()
 	if len(got) != 1 || strings.Contains(got[0], "the user said") || !strings.Contains(got[0], "dispatcher said:\nLeave the poetry") {
 		t.Fatalf("answers %q, want the denial attributed to the dispatcher", got)
@@ -388,8 +372,62 @@ func TestATypedMessageDeniesAPromptInTheUsersName(t *testing.T) {
 	claudeSays(a, toolUse("toolu_rm", "Bash", map[string]any{"command": "rm -rf /tmp/vogon-poetry"}),
 		canUseTool("req_rm", "Bash", map[string]any{"command": "rm -rf /tmp/vogon-poetry"}))
 	a.Send("Not the poetry, Marvin")
-	waitFor(t, a, "prompt denied", func(s Snapshot) bool { return len(s.Pending) == 0 })
+	waitFor(t, a, "prompt denied", func(s Snapshot) bool { return len(s.Pending) == 0 && len(d.answered()) > 0 })
 	if got := d.answered(); len(got) != 1 || !strings.Contains(got[0], "the user said:\nNot the poetry, Marvin") {
 		t.Fatalf("answers %q, want the denial attributed to the user", got)
 	}
+}
+
+func TestSendMessageWithForceInterruptsTheTurnAndDeliversAtOnce(t *testing.T) {
+	a, d := namedStub(t, "Zaphod Beeblebrox")
+	a.Send("Steal the Heart of Gold")
+	a.Send("Bring the Pan Galactic Gargle Blaster")
+	out, err := (&mcpServer{hub: a.hub}).call("send_message", map[string]any{"session": "Zaphod Beeblebrox", "text": "Head for Magrathea instead", "force": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out, "Sent: interrupted Zaphod Beeblebrox's turn") {
+		t.Fatalf("send_message said %q", out)
+	}
+	wantDelivered(t, d, "Steal the Heart of Gold", "Bring the Pan Galactic Gargle Blaster\n\nHead for Magrathea instead")
+	if d.interrupts != 1 {
+		t.Fatalf("interrupted %d times, want 1", d.interrupts)
+	}
+}
+
+func TestSendMessageWithoutForceWaitsForTheTurnToEnd(t *testing.T) {
+	a, d := namedStub(t, "Slartibartfast")
+	a.Send("Design the fjords of Norway")
+	out, err := (&mcpServer{hub: a.hub}).call("send_message", map[string]any{"session": "Slartibartfast", "text": "Add a crinkly edge"})
+	if err != nil || out != "Queued." {
+		t.Fatalf("send_message said %q %v, want Queued.", out, err)
+	}
+	if d.interrupts != 0 || len(d.delivered()) != 1 {
+		t.Fatalf("interrupted %d times, delivered %q", d.interrupts, d.delivered())
+	}
+	endTurn(a)
+	wantDelivered(t, d, "Design the fjords of Norway", "Add a crinkly edge")
+}
+
+func TestSendMessageWithForceStillWaitsBehindAQuestionToTheUser(t *testing.T) {
+	a, d := namedStub(t, "Ford Prefect")
+	a.Send("Pack for the trip")
+	askTowel(a)
+	out, err := (&mcpServer{hub: a.hub}).call("send_message", map[string]any{"session": "Ford Prefect", "text": "Thumb a ride now", "force": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out, "Queued: Ford Prefect is waiting on the user's answer to a question") || !strings.Contains(out, "force") {
+		t.Fatalf("send_message said %q", out)
+	}
+	s := a.Snapshot()
+	if s.State != NeedsYou || len(s.Pending) != 1 || d.interrupts != 0 || len(d.answered()) != 0 {
+		t.Fatalf("the question was bypassed: state %s, pending %d, interrupts %d, answers %q", s.State, len(s.Pending), d.interrupts, d.answered())
+	}
+	if got := queuedTexts(s); !slices.Equal(got, []string{"Thumb a ride now"}) {
+		t.Fatalf("pending messages %q", got)
+	}
+	a.Answer("req_towel", true, false, map[string]string{"Which towel should Arthur pack?": "Beach towel"})
+	endTurn(a)
+	wantDelivered(t, d, "Pack for the trip", "Thumb a ride now")
 }

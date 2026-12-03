@@ -41,6 +41,9 @@ func codexPolicyFor(m Meta) (string, map[string]any) {
 		return "never", map[string]any{"type": "readOnly", "networkAccess": false}
 	}
 	approval, _, sandbox := codexPolicy(m.Mode)
+	if sandbox["type"] == "workspaceWrite" && isContainer(m.Host) {
+		sandbox = map[string]any{"type": "dangerFullAccess"}
+	}
 	return approval, sandbox
 }
 
@@ -48,6 +51,8 @@ func codexStartParams(m Meta, mcpURL string) map[string]any {
 	approval, sandbox, _ := codexPolicy(m.Mode)
 	if m.About != nil {
 		approval, sandbox = "never", "read-only"
+	} else if sandbox == "workspace-write" && isContainer(m.Host) {
+		sandbox = "danger-full-access"
 	}
 	params := map[string]any{"cwd": m.Cwd, "approvalPolicy": approval, "sandbox": sandbox}
 	if m.Model != "" {
@@ -68,14 +73,14 @@ func codexStartParams(m Meta, mcpURL string) map[string]any {
 }
 
 func (d *codexDriver) launch(a *Agent) (*proc, error) {
-	if err := checkBin(a.hub, "codex"); err != nil {
-		return nil, err
-	}
 	a.mu.Lock()
 	m := a.Meta
 	a.mu.Unlock()
-	var p *proc
-	p, err := startProc(a, a.hub.bin("codex"), []string{"app-server"}, func(line []byte) {
+	if err := checkBinOn(a.hub, m.Host, m.Account, "codex"); err != nil {
+		return nil, err
+	}
+	mcpURL := a.hub.sessionMCPURL(a)
+	p, err := startProc(a, a.hub.binFor(m.Host, "codex"), []string{"app-server"}, func(p *proc, line []byte) {
 		if msg, ok := p.route(line); ok {
 			d.handle(a, p, msg)
 		}
@@ -98,15 +103,15 @@ func (d *codexDriver) launch(a *Agent) (*proc, error) {
 		}
 		_ = json.Unmarshal(raw, &acct)
 		if acct.RequiresLogin && acct.Account == nil {
-			return fail(errors.New("Codex is not logged in. Run `codex login` in a terminal, then send again."))
+			return fail(errors.New(loginHint("Codex", m.Host, "codex login --device-auth", "codex login")))
 		}
 	}
 	go func() {
 		if raw, err := p.call("account/rateLimits/read", nil, 30*time.Second); err == nil {
-			codexLimits(a.hub, raw)
+			codexLimits(a.hub, accountKey(m), raw)
 		}
 	}()
-	params := codexStartParams(m, a.hub.sessionMCPURL(a))
+	params := codexStartParams(m, mcpURL)
 	method := "thread/start"
 	if m.Thread != "" {
 		method = "thread/resume"
@@ -155,7 +160,13 @@ func (d *codexDriver) send(a *Agent, text string, imgs []Image) error {
 	thread := m.Thread
 	a.mu.Unlock()
 	approval, sandbox := codexPolicyFor(m)
-	input, err := codexInput(text, imgs, imageDir())
+	on := m.Host
+	input, err := codexInputWith(text, imgs, func(im Image) (string, error) {
+		if on != "" {
+			return remoteImageFile(on, im)
+		}
+		return imageFile(imageDir(), im)
+	})
 	if err != nil {
 		return err
 	}
@@ -322,14 +333,14 @@ func (d *codexDriver) handle(a *Agent, p *proc, msg rpcMsg) {
 		return
 	}
 	a.mu.Lock()
-	thread := a.Meta.Thread
+	thread, key := a.Meta.Thread, accountKey(a.Meta)
 	a.mu.Unlock()
 	if t, _ := params["threadId"].(string); t != "" && thread != "" && t != thread {
 		return
 	}
 	switch msg.Method {
 	case "account/rateLimits/updated":
-		codexLimits(a.hub, msg.Params)
+		codexLimits(a.hub, key, msg.Params)
 	case "thread/tokenUsage/updated":
 		a.event(func() bool { return codexContext(a, params) })
 	case "item/started", "item/completed":

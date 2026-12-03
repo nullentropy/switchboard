@@ -15,6 +15,7 @@ import (
 	caution "github.com/nullentropy/caution"
 	"github.com/nullentropy/caution/native"
 
+	"switchboard/host"
 	"switchboard/platform"
 	"switchboard/update"
 )
@@ -39,6 +40,9 @@ func main() {
 	if *statePath != "" {
 		defer lockState(*statePath).Close()
 	}
+	if !*demo {
+		go host.EndOrphanMasters()
+	}
 	hub := newHub(bins, *statePath)
 	var flushWindow func()
 	if !*demo {
@@ -53,6 +57,9 @@ func main() {
 	if *demo {
 		hub.runDemo(*demoN)
 	} else {
+		go hub.watchIdleHosts()
+		go hub.watchCloud()
+		go hub.watchWake()
 		go hub.watchLoad()
 		go hub.watchLimits()
 		setCompactAfter()
@@ -62,14 +69,21 @@ func main() {
 		log.Fatalf("start the dispatcher's tool server: %v", err)
 	}
 	hub.Dispatcher.extraArgs = hub.dispatcherMCPArgs
+	if !*demo {
+		go hub.applyHosts()
+		go hub.readCodexLimits("")
+		go hub.watchUsage()
+	}
 	hub.flushReports()
 	time.AfterFunc(uiStartGrace, hub.uiStarted)
+	defer hosts.closeAll()
 	defer hub.StopAll()
 	go func() {
 		sig := make(chan os.Signal, 1)
 		signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 		<-sig
 		hub.StopAll()
+		hosts.closeAll()
 		os.Exit(0)
 	}()
 
@@ -97,7 +111,8 @@ func main() {
 	log.Fatal(b.serve(mountView(hub, false)))
 }
 
-// platform.Relaunch starts the new process just before this one exits
+// platform.Relaunch starts the new process just before this one exits, so
+// the old one can still hold the lock.
 const lockWait = 2 * time.Second
 
 func lockState(statePath string) *os.File {
@@ -126,8 +141,6 @@ func defaultStatePath() string {
 	return filepath.Join(dir, "switchboard", "state.json")
 }
 
-// startUpdates installs a staged release before anything else starts, then
-// keeps checking for newer ones.
 func startUpdates(hub *Hub, flushWindow *func()) {
 	u := update.New(version, filepath.Join(filepath.Dir(defaultStatePath()), "update"))
 	if _, ok := update.ParseTag(u.Version); !ok {

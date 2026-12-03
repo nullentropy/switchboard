@@ -57,7 +57,7 @@ func shiftedGuide(t *testing.T) (*Hub, *Agent, string) {
 		}
 	}
 	write(guideFile(0, false, false))
-	h := newHub(map[string]string{"claude": "/usr/bin/false"}, filepath.Join(t.TempDir(), "state.json"))
+	h := newHub(map[string]string{"claude": "/usr/bin/false"}, filepath.Join(settledDir(t), "state.json"))
 	zaphod := wallSession(t, h, Meta{Title: "Zaphod", Cwd: dir, Repo: dir})
 	zaphod.Meta.Checkpoints = []string{mustCheckpoint(t, dir, zaphod.Meta.ID)}
 	var header []diffLine
@@ -142,7 +142,7 @@ func TestDismissedNotesArePlacedWithoutHoldingTheSessionLock(t *testing.T) {
 	h, zaphod, dir := driveSession(t, "Zaphod")
 	mustAnnotate(t, zaphod, noteArgs("path", drivePath, "start", 10.0, "note", minutesWhy))
 	zaphod.DismissNote(onlyNote(t, zaphod).ID)
-	c := computeChanges(dir, zaphod.Snapshot().Meta.Checkpoints, changeLimits)
+	c := computeChanges("", dir, zaphod.Snapshot().Meta.Checkpoints, changeLimits)
 
 	real, err := exec.LookPath("git")
 	if err != nil {
@@ -205,7 +205,7 @@ func TestATalkOnAHunkPastTheShownRowsOfALongEditFindsThatEdit(t *testing.T) {
 	dir := testRepo(t)
 	os.MkdirAll(filepath.Join(dir, "guide"), 0o755)
 	os.WriteFile(filepath.Join(dir, guidePath), []byte(guideFile(0, false, false)), 0o644)
-	h := newHub(map[string]string{"claude": "/usr/bin/false"}, filepath.Join(t.TempDir(), "state.json"))
+	h := newHub(map[string]string{"claude": "/usr/bin/false"}, filepath.Join(settledDir(t), "state.json"))
 	zaphod := wallSession(t, h, Meta{Title: "Zaphod", Cwd: dir, Repo: dir})
 	zaphod.Meta.Checkpoints = []string{mustCheckpoint(t, dir, zaphod.Meta.ID)}
 	header := []any{" entry 1: Mostly harmless."}

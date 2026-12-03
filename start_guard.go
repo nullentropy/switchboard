@@ -21,16 +21,40 @@ func checkDispatcherMode(mode string) error {
 	return nil
 }
 
-func (h *Hub) knownFolder(dir string) bool {
-	roots := []string{h.Settings().LastCwd}
+func (h *Hub) knownFolder(on, dir string) bool {
+	var roots []string
+	if on == "" {
+		roots = append(roots, h.Settings().LastCwd)
+	} else if c, ok := h.Settings().host(on); ok {
+		for _, r := range c.Repos {
+			if r.Remote != "" {
+				roots = append(roots, remoteHome(on, r.Remote))
+			}
+		}
+		roots = append(roots, c.Recent...)
+	}
 	for _, a := range h.Agents() {
-		m := a.Snapshot().Meta
-		roots = append(roots, m.Cwd, m.Repo, m.Worktree)
+		if m := a.Snapshot().Meta; m.Host == on {
+			roots = append(roots, m.Cwd, m.Repo, m.Worktree)
+		}
+	}
+	if on != "" {
+		real, ok := hostReal(on, dir)
+		if !ok {
+			return false
+		}
+		return slices.ContainsFunc(roots, func(r string) bool {
+			if r == "" {
+				return false
+			}
+			rr, ok := hostReal(on, r)
+			return ok && withinOn(on, rr, real)
+		})
 	}
 	return slices.ContainsFunc(roots, func(r string) bool { return r != "" && within(r, dir) })
 }
 
-func (h *Hub) startReasons(dir, mode string) []string {
+func (h *Hub) startReasons(on, dir, mode string) []string {
 	var why []string
 	def := h.Settings().Mode
 	if def == "" {
@@ -39,19 +63,33 @@ func (h *Hub) startReasons(dir, mode string) []string {
 	if modeRank[mode] > modeRank[def] || mode == "bypassPermissions" {
 		why = append(why, fmt.Sprintf("%s is above your default mode, %s", mode, def))
 	}
-	if !h.knownFolder(dir) {
-		why = append(why, dir+" is outside the repos of sessions on the wall")
+	if c, ok := h.Settings().host(on); on != "" && on != cloudHost && (!ok || !c.Placeable) {
+		why = append(why, on+" is not marked as a host the dispatcher may place sessions on")
+	}
+	if !h.knownFolder(on, dir) {
+		if on != "" {
+			why = append(why, dir+" on "+on+" is outside the repos of sessions on that host")
+		} else {
+			why = append(why, dir+" is outside the repos of sessions on the wall")
+		}
 	}
 	return why
 }
 
-func (h *Hub) approveStart(ctx context.Context, provider, dir, mode string) error {
-	why := h.startReasons(dir, mode)
+func (h *Hub) approveStart(ctx context.Context, provider, on, dir, mode string) error {
+	why := h.startReasons(on, dir, mode)
 	if len(why) == 0 {
 		return nil
 	}
-	summary := fmt.Sprintf("%s in %s, mode %s: %s", providerName(provider), dir, mode, strings.Join(why, "; "))
+	where := dir
+	if on != "" {
+		where = dir + " on " + on
+	}
+	summary := fmt.Sprintf("%s in %s, mode %s: %s", providerName(provider), where, mode, strings.Join(why, "; "))
 	input := map[string]any{"agent": providerName(provider), "folder": dir, "permission_mode": mode}
+	if on != "" {
+		input["host"] = on
+	}
 	allowed, err := h.Dispatcher.askUser(ctx, "start_session", summary, input)
 	if err != nil {
 		return err

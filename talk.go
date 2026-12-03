@@ -38,7 +38,7 @@ func (h *Hub) StartTalk(orig *Agent, role, text, file string, lines []diffLine) 
 			}
 		}
 	}
-	a, err := h.New(Meta{Provider: o.Meta.Provider, Title: role + " · " + path.Base(file), Cwd: o.Meta.Cwd,
+	a, err := h.New(Meta{Provider: o.Meta.Provider, Title: role + " · " + path.Base(file), Cwd: o.Meta.Cwd, Host: o.Meta.Host, Account: o.Meta.Account,
 		Mode: "plan", Goal: o.Meta.Goal, About: about}, false)
 	if err != nil {
 		return nil, err

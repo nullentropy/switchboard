@@ -2,14 +2,20 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"time"
+
+	"switchboard/host"
 )
 
 const (
@@ -37,23 +43,63 @@ type policy struct {
 	GoalCapUSD   float64  `json:"goalCapUSD,omitempty"`
 }
 
-func readPolicy(root string) (policy, error) {
+func readPolicy(on, root string) (policy, error) {
 	var p policy
 	if root == "" {
 		return p, nil
 	}
 	path := filepath.Join(root, policyFile)
-	b, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return p, nil
-	}
+	_, b, err := policyCache.read(on, root)
 	if err != nil {
 		return p, fmt.Errorf("read %s: %w", path, err)
+	}
+	if b == nil {
+		return p, nil
 	}
 	if err := json.Unmarshal(b, &p); err != nil {
 		return p, fmt.Errorf("%s is not valid JSON (%v); fix it before starting a session there", path, err)
 	}
 	return p, nil
+}
+
+type policies struct {
+	mu sync.Mutex
+	m  map[[2]string]policyRead
+}
+
+type policyRead struct {
+	b   []byte
+	err error
+	at  time.Time
+}
+
+var policyCache = &policies{m: map[[2]string]policyRead{}}
+
+func (c *policies) read(on, root string) (string, []byte, error) {
+	if on == "" {
+		b, err := os.ReadFile(filepath.Join(root, policyFile))
+		if errors.Is(err, fs.ErrNotExist) {
+			return root, nil, nil
+		}
+		return root, b, err
+	}
+	key := [2]string{on, root}
+	c.mu.Lock()
+	r, ok := c.m[key]
+	c.mu.Unlock()
+	if ok && time.Since(r.at) < 30*time.Second {
+		return root, r.b, r.err
+	}
+	b, err := hosts.get(on).ReadFile(context.Background(), path.Join(root, policyFile), 1<<20)
+	if errors.Is(err, fs.ErrNotExist) {
+		b, err = nil, nil
+	}
+	if err == nil {
+		c.mu.Lock()
+		c.m[key] = policyRead{b: b, at: time.Now()}
+		c.mu.Unlock()
+	}
+	return root, b, err
 }
 
 func tighter[T int | float64](a, b T) T {
@@ -66,9 +112,15 @@ func tighter[T int | float64](a, b T) T {
 	return min(a, b)
 }
 
-func (h *Hub) checkPolicyMode(dir, mode string) error {
-	root := repoRoot(dir)
-	p, err := readPolicy(root)
+func (h *Hub) checkPolicyMode(on, dir, mode string) error {
+	return h.checkPolicyModeAt(on, repoRoot(on, dir), mode)
+}
+
+func (h *Hub) checkPolicyModeAt(on, root, mode string) error {
+	if on != "" && hostState(on) != host.Connected {
+		return fmt.Errorf("%s is unreachable, so the repo's %s cannot be checked; change the mode when it is back", on, policyFile)
+	}
+	p, err := readPolicy(on, root)
 	if err != nil {
 		return err
 	}
@@ -79,8 +131,8 @@ func (h *Hub) checkPolicyMode(dir, mode string) error {
 	return nil
 }
 
-func (h *Hub) policyMode(dir, mode string) string {
-	p, err := readPolicy(repoRoot(dir))
+func (h *Hub) policyMode(on, dir, mode string) string {
+	p, err := readPolicy(on, repoRoot(on, dir))
 	mode = cmp.Or(mode, "default")
 	if err != nil || len(p.AllowedModes) == 0 || slices.Contains(p.AllowedModes, mode) {
 		return mode
@@ -101,9 +153,9 @@ func (h *Hub) policyMode(dir, mode string) string {
 	return best
 }
 
-func (h *Hub) repoCap(root string) int {
-	p, _ := readPolicy(root)
-	return p.MaxSessions
+func (h *Hub) repoCap(on, root string) (int, error) {
+	p, err := readPolicy(on, root)
+	return p.MaxSessions, err
 }
 
 func (a *Agent) holdsSlot() bool {
@@ -112,23 +164,32 @@ func (a *Agent) holdsSlot() bool {
 	return a.claimed || a.State == Starting || a.State == Working || a.State == NeedsYou
 }
 
-func (h *Hub) slotFor(root string) string {
+func (h *Hub) slotFor(on, root string) string {
 	all, here := 0, 0
 	for _, a := range h.Agents() {
 		if !a.holdsSlot() {
 			continue
 		}
-		all++
 		a.mu.Lock()
-		if root != "" && a.Meta.Repo == root {
-			here++
+		if a.Meta.Host == on {
+			all++
+			if root != "" && a.Meta.Repo == root {
+				here++
+			}
 		}
 		a.mu.Unlock()
 	}
-	if c := h.Settings().sessionCap(); c > 0 && all >= c {
+	if c := h.Settings().hostCap(on); c > 0 && all >= c {
+		if on != "" {
+			return fmt.Sprintf("%d of %d sessions are running on %s, the cap set in Settings", all, c, on)
+		}
 		return fmt.Sprintf("%d of %d sessions are running, the cap in Settings", all, c)
 	}
-	if c := h.repoCap(root); c > 0 && here >= c {
+	c, err := h.repoCap(on, root)
+	if err != nil {
+		return fmt.Sprintf("the cap in %s's %s cannot be read now (%v)", filepath.Base(root), policyFile, err)
+	}
+	if c > 0 && here >= c {
 		return fmt.Sprintf("%d of %d sessions in %s are running, the cap in its %s", here, c, filepath.Base(root), policyFile)
 	}
 	return ""
@@ -150,12 +211,12 @@ func (h *Hub) releaseHeld() {
 	left := false
 	for _, a := range h.Agents() {
 		a.mu.Lock()
-		held, repo := a.Meta.Held, a.Meta.Repo
+		held, on, repo := a.Meta.Held, a.Meta.Host, a.Meta.Repo
 		a.mu.Unlock()
 		if !held {
 			continue
 		}
-		if h.slotFor(repo) != "" {
+		if h.slotFor(on, repo) != "" {
 			left = true
 			continue
 		}
@@ -200,19 +261,33 @@ func (h *Hub) goalSpend(goal string) (spend, []string) {
 	return s, unknown
 }
 
-func (h *Hub) goalCap(goal string, repos ...string) float64 {
+type repoAt struct{ on, root string }
+
+func (h *Hub) goalCap(goal string, repos ...repoAt) float64 {
+	limit, _ := h.goalCapRead(goal, repos...)
+	return limit
+}
+
+func (h *Hub) goalCapRead(goal string, repos ...repoAt) (float64, error) {
 	limit := h.Settings().GoalCapUSD
 	for _, a := range h.goalAgents(goal) {
 		a.mu.Lock()
-		repos = append(repos, a.Meta.Repo)
+		repos = append(repos, repoAt{a.Meta.Host, a.Meta.Repo})
 		a.mu.Unlock()
 	}
-	slices.Sort(repos)
+	slices.SortFunc(repos, func(a, b repoAt) int { return cmp.Or(cmp.Compare(a.on, b.on), cmp.Compare(a.root, b.root)) })
+	var unread error
 	for _, r := range slices.Compact(repos) {
-		p, _ := readPolicy(r)
+		p, err := readPolicy(r.on, r.root)
+		if _, gone := hosts.get(r.on).(missingHost); gone {
+			continue
+		}
+		if err != nil && unread == nil {
+			unread = err
+		}
 		limit = tighter(limit, p.GoalCapUSD)
 	}
-	return limit
+	return limit, unread
 }
 
 func uncounted(titles []string) string {
@@ -225,11 +300,14 @@ func uncounted(titles []string) string {
 	return fmt.Sprintf("%d sessions (%s) report no cost and are not counted", len(titles), nameSome(titles, 3))
 }
 
-func (h *Hub) goalCapped(goal string, repos ...string) (bool, string) {
+func (h *Hub) goalCapped(goal string, repos ...repoAt) (bool, string) {
 	if goal == "" {
 		return false, ""
 	}
-	limit := h.goalCap(goal, repos...)
+	limit, unread := h.goalCapRead(goal, repos...)
+	if unread != nil {
+		return true, fmt.Sprintf("a repo cap for %s cannot be read now: %v", goal, unread)
+	}
 	if limit <= 0 {
 		return false, ""
 	}
@@ -266,7 +344,7 @@ func costLabel(s spend) string {
 
 func costTip(s spend) string {
 	if s.unknowns {
-		return "Codex and Gemini sessions, and sessions from before Switchboard tracked cost, report no cost, so it is not counted here or against a goal cap"
+		return "Some sessions, including every Codex and Gemini session, report no cost, so it is not counted here or against a goal cap"
 	}
 	return ""
 }

@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"maps"
 	"regexp"
 	"sort"
 
@@ -121,6 +120,7 @@ func (v *View) refreshUI() {
 }
 
 func (v *View) applyUI() {
+	v.uiLimits = v.hub.Limits()
 	v.layoutBoard()
 	data := v.uiCur
 	if data == nil && v.ui != nil {
@@ -247,12 +247,7 @@ func (v *View) clearWall(keep *caution.Node) {
 }
 
 func (v *View) limitsMoved() bool {
-	l := v.hub.Limits()
-	if maps.Equal(l, v.uiLimits) {
-		return false
-	}
-	v.uiLimits = l
-	return true
+	return !sameLimits(v.hub.Limits(), v.uiLimits)
 }
 
 func (v *View) uiNames() []string { return uiNamesIn(v.set) }

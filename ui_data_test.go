@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"switchboard/platform"
+	"switchboard/sys"
 )
 
 func uiFixture(t *testing.T) (*Hub, time.Time) {
@@ -15,10 +15,10 @@ func uiFixture(t *testing.T) (*Hub, time.Time) {
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
 	clock = func() time.Time { return now }
 	t.Cleanup(func() { clock = time.Now })
-	uiLoadRead = func() platform.Load { return platform.Load{Load1: 7.5, Load5: 4, Cores: 10, MemFree: 42} }
+	uiLoadRead = func() sys.Load { return sys.Load{Load1: 7.5, Load5: 4, Cores: 10, MemFree: 42} }
 	uiLoadAt = time.Time{}
-	t.Cleanup(func() { uiLoadRead = platform.ReadLoad; uiLoadAt = time.Time{} })
-	return newHub(map[string]string{}, filepath.Join(t.TempDir(), "state.json")), now
+	t.Cleanup(func() { uiLoadRead = sys.ReadLoad; uiLoadAt = time.Time{} })
+	return newHub(map[string]string{}, filepath.Join(settledDir(t), "state.json")), now
 }
 
 func uiSet(a *Agent, st State, cost float64) *Agent {
@@ -55,7 +55,7 @@ func TestUIDataSessionRowHasTheListSessionsFieldsAndNoTranscript(t *testing.T) {
 	want := map[string]any{
 		"id": arthur.Meta.ID, "title": "Arthur", "agent": "codex", "goal": "Find the Question", "goalDone": false,
 		"folder": "/galaxy/earth", "branch": "towel", "state": "Needs you", "activity": "Reading the Guide",
-		"cost": 4.2, "waiting": "Bash make tea", "queued": 2.0, "lastReply": "Forty-two. …",
+		"cost": 4.2, "waiting": "Bash make tea", "host": "", "hostState": "connected", "queued": 2.0, "lastReply": "Forty-two. …",
 		"elapsed": 75.0, "selected": true, "key": 1.0,
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -205,8 +205,8 @@ func TestUIDataLoadLimitsUpdateAndView(t *testing.T) {
 		t.Fatalf("load %v, want %v", d["load"], want)
 	}
 	wantLimits := []any{
-		map[string]any{"provider": "claude", "name": "Claude", "five": 64.0, "week": 30.0, "hasFive": true, "hasWeek": true, "fiveResets": "14:00", "weekResets": ""},
-		map[string]any{"provider": "codex", "name": "Codex", "five": 0.0, "week": 12.0, "hasFive": false, "hasWeek": true, "fiveResets": "", "weekResets": "Sun 12:00"},
+		map[string]any{"provider": "claude", "account": "claude", "name": "Claude", "five": 64.0, "week": 30.0, "hasFive": true, "hasWeek": true, "fiveResets": "14:00", "weekResets": ""},
+		map[string]any{"provider": "codex", "account": "codex", "name": "Codex", "five": 0.0, "week": 12.0, "hasFive": false, "hasWeek": true, "fiveResets": "", "weekResets": "Sun 12:00"},
 	}
 	if !reflect.DeepEqual(d["limits"], wantLimits) {
 		t.Fatalf("limits\n got %v\nwant %v", d["limits"], wantLimits)
@@ -235,7 +235,7 @@ func TestUIDataLoadLimitsUpdateAndView(t *testing.T) {
 func TestUIDataReadsTheMachineLoadAtMostOnceEveryFiveSeconds(t *testing.T) {
 	h, now := uiFixture(t)
 	reads := 0
-	uiLoadRead = func() platform.Load { reads++; return platform.Load{Load1: float64(reads), Cores: 8, MemFree: 50} }
+	uiLoadRead = func() sys.Load { reads++; return sys.Load{Load1: float64(reads), Cores: 8, MemFree: 50} }
 	for _, step := range []time.Duration{0, time.Second, 4 * time.Second} {
 		clock = func() time.Time { return now.Add(step) }
 		uiData(h, uiViewState{})
@@ -247,7 +247,7 @@ func TestUIDataReadsTheMachineLoadAtMostOnceEveryFiveSeconds(t *testing.T) {
 	if got := uiData(h, uiViewState{})["load"].(map[string]any)["load"]; reads != 2 || got != 2.0 {
 		t.Fatalf("after five seconds: %d reads, load %v", reads, got)
 	}
-	uiLoadRead = func() platform.Load { return platform.Load{Load1: 30, Cores: 8, MemFree: 5} }
+	uiLoadRead = func() sys.Load { return sys.Load{Load1: 30, Cores: 8, MemFree: 5} }
 	clock = func() time.Time { return now.Add(time.Minute) }
 	if got := uiData(h, uiViewState{})["load"].(map[string]any)["overloaded"]; got != true {
 		t.Fatalf("overloaded = %v", got)

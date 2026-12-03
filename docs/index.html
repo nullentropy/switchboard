@@ -103,6 +103,28 @@
   <p>The board shows spend where the CLI reports it, which today means Claude. Codex and Gemini don't report spend, so the total gets a <code>+</code> when it leaves them out. When a session hits its usage limit, Switchboard pauses it and resumes it after the limit resets.</p>
 </section>
 
+<section id="accounts">
+  <h2>Usage on every account</h2>
+  <p>Switchboard reads the five-hour and weekly Claude usage of every account on every connected machine every five minutes. The numbers are the ones <code>/usage</code> shows.</p>
+  <p>The dispatcher starts new sessions on the account with the most room. Two accounts that share one login count as one limit.</p>
+</section>
+
+<section id="hosts">
+  <h2>Sessions on other machines</h2>
+  <p>A session can run on a Linux box, another Mac or a cloud VM over ssh, in a Docker container or dev container, or in a GitHub Codespace or Coder workspace. Switchboard uses your own <code>ssh</code> and its config. It starts a Codespace or Coder workspace before connecting, and closes the connection after 20 minutes with no working session so the workspace can stop.</p>
+  <p>On ssh hosts and containers, a helper, <code>switchboard-hostd</code>, owns the agent processes. Sessions keep working through a dropped connection, a sleeping laptop or a quit, and messages you send while a host is away wait for it. The helper ends an agent that prints nothing for 24 hours while Switchboard is away; each host can set its own limit. On Linux, Test warns when logind would end the helper at logout. A host set to plain ssh has no helper, so a dropped connection ends the turn.</p>
+  <p>Send a repo to a host from the command palette, with your uncommitted and untracked files. Fetch its branch to this Mac brings a session's branch back without git credentials on the host. When your local branch is checked out or has commits of its own, the host's branch arrives as <code>&lt;host&gt;/&lt;branch&gt;</code>. Removing a session or a host warns about commits that exist only there.</p>
+  <p>Each host has its own session cap, load report and accounts. The dispatcher starts sessions on a remote host only when you name it or the host allows it. In a container, Codex runs without its own sandbox and the container is the sandbox.</p>
+</section>
+
+<section id="cloud">
+  <h2>Hand off to the cloud</h2>
+  <p>Switchboard can hand a task to Claude Code on the web or Codex cloud. A Claude session gets the repository from GitHub, so it can fetch other branches and push. It starts on your current branch if origin has it, and on origin's default branch if not. If the account's claude.ai login has no GitHub access to the repository, the hand off is refused with the reason, rather than sending the cloud a copy of your working tree.</p>
+  <p>The tile of a Claude session follows it: its replies, the tools it runs, and its state. It shows Working while the session runs, Needs you with what it asks when it waits on a permission prompt or a question, and Done or Failed when its turn ends. The dispatcher gets the same messages as for a local session. Switchboard cannot answer a cloud session's prompts, so the tile links to the session on claude.ai. The session pushes to its own branch. The tile shows when that branch appears on origin, and Bring back starts a local session on it.</p>
+  <p>For Codex, add the cloud environment id and list the origins of its repos in Settings &gt; Hosts; a hand off from any other repo is refused. Codex cloud takes no follow ups.</p>
+  <p>The dispatcher hands work off only when you ask, and you approve the first hand off from each repo. A cloud session counts as cost unknown toward a goal's spend cap.</p>
+</section>
+
 <section id="install">
   <h2>Install</h2>
   <h3>macOS</h3>

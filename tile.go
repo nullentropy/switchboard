@@ -8,6 +8,7 @@ import (
 
 	caution "github.com/nullentropy/caution"
 
+	"switchboard/host"
 	"switchboard/platform"
 )
 
@@ -18,6 +19,7 @@ type tile struct {
 	icon, miniIcon                                                       *stateMark
 	node, title, agent, badge, status, trail, where, meta, action, pulse *caution.Node
 	card, row, fix, mini, miniTitle, miniAgent, miniLine                 *caution.Node
+	miniHost                                                             *caution.Node
 	trailRow, miniBadge, diff, glass, cardBadge                          *caution.Node
 	statusFX                                                             glint
 	flags                                                                *flagRow
@@ -92,7 +94,7 @@ func newTile(v *View, a *Agent) *tile {
 	open := func() { v.select_(a); v.openFocus(a) }
 	t.icon = newMark(v.set, v.later(), "", 18, "$stWork")
 	t.title = caution.Label("").FontSize(14).Weight(620)
-	t.agent = caution.HStack()
+	t.agent = caution.HStack().Gap(6)
 	t.badge = caution.HStack()
 	t.flags = newFlagRow()
 	t.status = caution.Label("").FontSize(13).Clips().Fill(1)
@@ -121,12 +123,13 @@ func newTile(v *View, a *Agent) *tile {
 	t.miniTitle = caution.Label("").FontSize(13).Weight(600)
 	t.miniAgent = icon(icSparkles, 11, "$inkFaint")
 	t.miniLine = caution.Label("").FontSize(12).Color("$inkDim").Clips().Fill(1)
+	t.miniHost = caution.Label("").FontSize(11).Weight(550).Color("$inkFaint")
 	t.miniBadge = caution.HStack()
 	t.cardBadge = caution.HStack()
 	t.mini = caution.Panel().H(64).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Clips().Kids(
 		caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { open() }),
 		caution.VStack().Gap(5).Anchor(caution.A{Left: px(12), Right: px(12), CenterY: px(0)}).Align("stretch").Kids(
-			caution.HStack().Gap(7).Align("center").Kids(t.miniIcon.box, t.miniTitle, t.miniAgent, caution.Panel().Fill(1), t.miniBadge),
+			caution.HStack().Gap(7).Align("center").Kids(t.miniIcon.box, t.miniTitle, t.miniAgent, t.miniHost, caution.Panel().Fill(1), t.miniBadge),
 			caution.HStack().Kids(caution.Panel().W(19), t.miniLine),
 		),
 	).Context(ctx...)
@@ -146,6 +149,9 @@ func (t *tile) update(s Snapshot) {
 	if stateChanged || t.agent.Children() == nil {
 		t.agent.Clear()
 		t.agent.Add(chip(providerName(s.Meta.Provider), agentIcon(s.Meta.Provider)))
+		if where := tileHost(s.Meta); where != "" {
+			t.agent.Add(chip(where, icTerminal))
+		}
 	}
 	text, color := statusLine(s)
 	t.status.SetText(clip(text, 58)).SetColor(color)
@@ -153,6 +159,12 @@ func (t *tile) update(s Snapshot) {
 	where := filepath.Base(s.Meta.Cwd)
 	if s.Branch != "" {
 		where += " / " + s.Branch
+	}
+	switch {
+	case s.Meta.Cloud != nil:
+		where = "cloud: " + where
+	case s.Meta.Host != "":
+		where = s.Meta.Host + ": " + where
 	}
 	if s.Meta.Goal != "" {
 		where = s.Meta.Goal + "  ·  " + where
@@ -165,6 +177,12 @@ func (t *tile) update(s Snapshot) {
 	t.miniTitle.SetText(clip(s.Meta.Title, 24))
 	t.miniAgent.SetText(agentIcon(s.Meta.Provider))
 	t.miniLine.SetText(clip(text, 54))
+	if color == "$stFail" {
+		t.miniLine.SetColor(color)
+	} else {
+		t.miniLine.SetColor("$inkDim")
+	}
+	t.miniHost.SetText(tileHost(s.Meta))
 
 	key := ""
 	if len(s.Pending) > 0 {
@@ -334,6 +352,30 @@ func clipLeft(s string, n int) string {
 
 func statusLine(s Snapshot) (string, string) {
 	text, color := statusText(s)
+	if c := s.Meta.Cloud; c != nil && c.Kind == "codex" {
+		text, color = "In "+cloudName(c.Kind), "$stWork"
+		switch {
+		case c.Done:
+			text, color = "Finished in "+cloudName(c.Kind)+"; bring it back from the palette", "$stReady"
+		case c.Status != "":
+			text += ", " + c.Status
+		}
+	} else if c != nil {
+		switch {
+		case c.Unread != "":
+			text, color = "Cannot read the cloud session: "+oneLine(c.Unread), "$stFail"
+		case s.State == NeedsYou && len(s.Pending) > 0 && s.Pending[0].Tool == "":
+			text = strings.TrimSuffix("Needs you on claude.ai: "+s.Pending[0].Summary, ": ")
+		case s.State == NeedsYou:
+			text += " on claude.ai"
+		case c.Status == "archived":
+			text, color = "Archived on claude.ai", "$inkFaint"
+		case s.State == Ready && c.Branch != "":
+			text, color = "Pushed "+c.Branch+"; bring it back from the palette", "$stReady"
+		}
+	} else if s.Meta.Host != "" && hostState(s.Meta.Host) != host.Connected {
+		text, color = "Offline: "+s.Meta.Host+" is unreachable  ·  "+text, "$stFail"
+	}
 	if n := len(s.Queued); n > 0 {
 		text = map[bool]string{true: "1 message pending", false: fmt.Sprintf("%d messages pending", n)}[n == 1] + "  ·  " + text
 	}
@@ -490,6 +532,13 @@ func (t *tile) inboxCard(s Snapshot) *caution.Node {
 	var rule string
 	var buttonsW, extra float64
 	switch {
+	case s.Meta.Cloud != nil:
+		text, _ := statusLine(s)
+		url := s.Meta.Cloud.URL
+		ask = caution.Label(clip(text, 90)).FontSize(13).Color("$ink")
+		buttons = []*caution.Node{
+			caution.Button("Open on claude.ai").Primary().Tip("Only claude.ai can answer a cloud session's prompt").OnClick(func() { openURL(url) }),
+		}
 	case len(p.Questions) > 0 || p.Tool == "ExitPlanMode":
 		text, _ := statusLine(s)
 		ask = caution.Label(clip(text, 90)).FontSize(13).Color("$ink")
@@ -498,16 +547,16 @@ func (t *tile) inboxCard(s Snapshot) *caution.Node {
 		}
 	default:
 		buttons = []*caution.Node{
-			caution.Button("Deny  D").OnClick(func() { a.Answer(p.ReqID, false, false, nil) }),
+			caution.Button(denyLabel).OnClick(func() { a.Answer(p.ReqID, false, false, nil) }),
 		}
-		labels := []string{"Deny  D", "Allow  A"}
+		labels := []string{denyLabel, allowLabel}
 		if p.CanAlways {
 			label := alwaysLabel
 			labels = append(labels, label)
 			rule = alwaysRule(s.Meta.Provider, p)
 			buttons = append(buttons, caution.Button(label).Tip(rule).OnClick(func() { a.Answer(p.ReqID, true, true, nil) }))
 		}
-		buttons = append(buttons, caution.Button("Allow  A").Primary().OnClick(func() { a.Answer(p.ReqID, true, false, nil) }))
+		buttons = append(buttons, caution.Button(allowLabel).Primary().OnClick(func() { a.Answer(p.ReqID, true, false, nil) }))
 		buttonsW = float64(len(labels)-1) * 6
 		for _, l := range labels {
 			buttonsW += buttonW(l)
@@ -731,8 +780,8 @@ func (t *tile) inboxRow(s Snapshot) *caution.Node {
 		right = []*caution.Node{caution.Button("Answer  Enter").Primary().OnClick(func() { t.v.openFocus(a) })}
 	} else {
 		right = []*caution.Node{
-			caution.Button("Deny  D").OnClick(func() { a.Answer(p.ReqID, false, false, nil) }),
-			caution.Button("Allow  A").Primary().OnClick(func() { a.Answer(p.ReqID, true, false, nil) }),
+			caution.Button(denyLabel).OnClick(func() { a.Answer(p.ReqID, false, false, nil) }),
+			caution.Button(allowLabel).Primary().OnClick(func() { a.Answer(p.ReqID, true, false, nil) }),
 		}
 	}
 	return caution.Panel().Radius(10).Clips().H(52).Kids(
@@ -804,4 +853,14 @@ func (t *tile) restyle() {
 		t.pulse.Add(caution.Shader(caution.FX{Frag: pulseFrag, Animate: true, Uniforms: map[string]float64{
 			"tintR": r, "tintG": g, "tintB": b, "baseR": wr, "baseG": wg, "baseB": wb, "rad": tileRadius - bw}}).Anchor(fill()))
 	}
+}
+
+func tileHost(m Meta) string {
+	switch {
+	case m.Cloud != nil:
+		return "cloud"
+	case m.Host != "":
+		return m.Host
+	}
+	return ""
 }

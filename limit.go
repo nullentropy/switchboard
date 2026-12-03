@@ -5,8 +5,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"switchboard/platform"
 )
 
 const limitNote = "[switchboard] Your usage limit has reset. Carry on where you left off."
@@ -135,7 +133,7 @@ func (a *Agent) CancelWait() {
 	a.mu.Unlock()
 	if waiting {
 		a.changed()
-		a.hub.report(a, "is no longer waiting for its usage limit; the user cancelled the wait")
+		a.hub.report(a, "stopped waiting for its usage limit; the user cancelled the wait")
 	}
 }
 
@@ -166,11 +164,29 @@ func (h *Hub) waiting(a *Agent, at time.Time) {
 
 func (h *Hub) watchLimits() {
 	for range time.Tick(limitTick) {
-		a := dueWaiting(append(h.Agents(), h.Dispatcher), clock())
-		if a == nil || !platform.ReadLoad().Calm() {
+		for _, a := range h.resumeDue(clock()) {
+			h.report(a, "is resuming now that its usage limit has reset")
+			go a.resumeLimit()
+		}
+	}
+}
+
+func (h *Hub) resumeDue(now time.Time) []*Agent {
+	byHost := map[string][]*Agent{}
+	for _, a := range append(h.Agents(), h.Dispatcher) {
+		on := a.Snapshot().Meta.Host
+		byHost[on] = append(byHost[on], a)
+	}
+	var out []*Agent
+	for on, list := range byHost {
+		a := dueWaiting(list, now)
+		if a == nil {
 			continue
 		}
-		h.report(a, "is resuming now that its usage limit has reset")
-		go a.resumeLimit()
+		if l, err := h.loadOf(on); err != nil || !l.Calm() {
+			continue
+		}
+		out = append(out, a)
 	}
+	return out
 }

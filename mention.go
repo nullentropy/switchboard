@@ -117,7 +117,7 @@ func (m *mentions) input(value string) {
 		m.cmdOnce.Do(func() {
 			snap := m.f.a.Snapshot()
 			go func() {
-				cmds := m.f.v.hub.commands(providerOf(snap.Meta), snap.Meta.Cwd)
+				cmds := m.f.v.hub.commands(snap.Meta.Host, snap.Meta.Account, providerOf(snap.Meta), snap.Meta.Cwd)
 				m.mu.Lock()
 				m.cmds = cmds
 				m.mu.Unlock()
@@ -141,9 +141,9 @@ func (m *mentions) input(value string) {
 		return
 	}
 	m.once.Do(func() {
-		dir := m.f.a.Snapshot().Meta.Cwd
+		meta := m.f.a.Snapshot().Meta
 		go func() {
-			files := projectFiles(dir)
+			files := projectFiles(meta.Host, meta.Cwd)
 			m.mu.Lock()
 			m.files = files
 			m.mu.Unlock()

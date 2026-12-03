@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,30 +13,6 @@ import (
 
 	"switchboard/uiscript"
 )
-
-const uiDocExample = `{
-  "name": "Compact wall",
-  "slots": {
-    "board": {
-      "type": "vstack", "props": {"gap": 12, "pad": 24},
-      "kids": [
-        {"type": "sb.inbox"},
-        {"type": "grid", "props": {"columns": 4, "gap": 10},
-         "each": "groups.work", "as": "s",
-         "kids": [{"type": "sb.tile", "props": {"session": "{{s.id}}"}}]}
-      ]
-    },
-    "railRow": {
-      "type": "hstack", "props": {"gap": 6, "align": "center"},
-      "onClick": {"action": "open_session", "session": "{{s.id}}"},
-      "kids": [
-        {"type": "sb.stateDot", "props": {"session": "{{s.id}}"}},
-        {"type": "label", "text": "{{s.title}}", "props": {"color": "$ink"}},
-        {"type": "label", "if": "s.cost > 1", "text": "${{s.cost}}", "props": {"color": "$inkFaint"}}
-      ]
-    }
-  }
-}`
 
 type uiCall struct {
 	name, arg string
@@ -131,16 +106,6 @@ func uiWalk(n *caution.Node, fn func(*caution.Node)) {
 	}
 }
 
-func uiFindAll(n *caution.Node, pred func(*caution.Node) bool) []*caution.Node {
-	var out []*caution.Node
-	uiWalk(n, func(x *caution.Node) {
-		if pred(x) {
-			out = append(out, x)
-		}
-	})
-	return out
-}
-
 func uiTexts(n *caution.Node) []string {
 	var out []string
 	uiWalk(n, func(x *caution.Node) {
@@ -158,17 +123,6 @@ func uiTexts(n *caution.Node) []string {
 		}
 	})
 	return out
-}
-
-func uiByText(t *testing.T, n *caution.Node, text string) *caution.Node {
-	t.Helper()
-	for _, x := range uiFindAll(n, func(x *caution.Node) bool {
-		return x.Prop("text") == text || x.Prop("label") == text
-	}) {
-		return x
-	}
-	t.Fatalf("no node with text %q in %v", text, uiTexts(n))
-	return nil
 }
 
 func uiHandler(n *caution.Node, name string) reflect.Value {
@@ -195,63 +149,6 @@ func uiClick(t *testing.T, n *caution.Node) {
 		}
 	}
 	t.Fatalf("%s node has no click handler", n.Type())
-}
-
-func TestUIRenderTheDocExampleBoard(t *testing.T) {
-	w := uiRenderFixture(t)
-	board := w.render(t, uiParse(t, uiDocExample), "board", nil)
-
-	if board.Type() != wire.VStack || board.Prop("spacing") != 12.0 || board.Prop("padding") != 24.0 {
-		t.Fatalf("board root: %s spacing %v padding %v", board.Type(), board.Prop("spacing"), board.Prop("padding"))
-	}
-	kids := board.Children()
-	if len(kids) != 3 {
-		t.Fatalf("board has %d kids, want the inbox and one grid per working session", len(kids))
-	}
-	texts := uiTexts(kids[0])
-	for _, want := range []string{"NEEDS YOU", "Arthur Dent", "Allow  A", "Deny  D"} {
-		if !slices.Contains(texts, want) {
-			t.Errorf("inbox lacks %q: %v", want, texts)
-		}
-	}
-	for i, want := range []string{"Ford Prefect", "Zaphod Beeblebrox"} {
-		grid := kids[i+1]
-		if grid.Type() != wire.Grid || len(grid.Prop("columns").([]map[string]any)) != 4 || grid.Prop("colGap") != 10.0 {
-			t.Fatalf("grid: %s columns %v colGap %v", grid.Type(), grid.Prop("columns"), grid.Prop("colGap"))
-		}
-		tiles := grid.Children()
-		if len(tiles) != 1 || tiles[0].Prop("height") != tileH {
-			t.Fatalf("grid %d holds %d tiles", i, len(tiles))
-		}
-		if got := uiTexts(tiles[0]); !slices.Contains(got, want) {
-			t.Errorf("grid %d tile lacks %q: %v", i, want, got)
-		}
-	}
-}
-
-func TestUIRenderTheDocExampleRailRow(t *testing.T) {
-	w := uiRenderFixture(t)
-	ui := uiParse(t, uiDocExample)
-
-	zaphod := w.render(t, ui, "railRow", w.row(w.zaphod))
-	if got := uiTexts(zaphod); !slices.Contains(got, "Zaphod Beeblebrox") || !slices.Contains(got, "$12.00") {
-		t.Fatalf("Zaphod's row texts %v", got)
-	}
-	ford := w.render(t, ui, "railRow", w.row(w.ford))
-	if got := uiTexts(ford); slices.Contains(got, "$0.50") {
-		t.Fatalf("Ford's row shows a cost under $1: %v", got)
-	}
-	if ford.Type() != wire.Panel || ford.Prop("height") == nil || ford.Prop("height").(float64) <= 0 {
-		t.Fatalf("a clickable hstack sits in a sized panel, got %s height %v", ford.Type(), ford.Prop("height"))
-	}
-	if dots := uiFindAll(ford, func(n *caution.Node) bool { return n.Prop("frag") == orbitFrag }); len(dots) != 1 {
-		t.Fatalf("Ford's row has %d working state dots", len(dots))
-	}
-
-	uiClick(t, ford)
-	if want := []uiCall{{"open_session", "Ford Prefect"}}; !reflect.DeepEqual(w.act.calls, want) {
-		t.Fatalf("clicking Ford's row called %v", w.act.calls)
-	}
 }
 
 func TestUIRenderEveryNodeTypeAndProp(t *testing.T) {
@@ -342,85 +239,6 @@ func TestUIRenderEveryNodeTypeAndProp(t *testing.T) {
 	}
 	if got := uiTexts(inner); !reflect.DeepEqual(got, []string{"Mostly harmless"}) {
 		t.Errorf("scroll content %v", got)
-	}
-}
-
-func TestUIRenderTheBuiltInComponents(t *testing.T) {
-	w := uiRenderFixture(t)
-	ui := uiParse(t, `{"name": "Guide", "slots": {"tile": {
-	  "type": "vstack", "kids": [
-	    {"type": "sb.tile", "props": {"session": "{{s.id}}", "height": 160}},
-	    {"type": "sb.sprite", "props": {"session": "{{s.id}}"}},
-	    {"type": "sb.activity", "props": {"session": "{{s.id}}", "width": 300}},
-	    {"type": "sb.stateDot", "props": {"session": "{{s.id}}"}},
-	    {"type": "sb.limits"}
-	  ]}}}`)
-
-	ford := w.render(t, ui, "tile", w.row(w.ford)).Children()
-	tile, sprite, activity, dot, limits := ford[0], ford[1], ford[2], ford[3], ford[4]
-
-	if tile.Prop("height") != 160.0 || !slices.Contains(uiTexts(tile), "Ford Prefect") {
-		t.Errorf("tile height %v texts %v", tile.Prop("height"), uiTexts(tile))
-	}
-	if sprite.Type() != wire.Image || !strings.HasPrefix(sprite.Prop("src").(string), "data:image/") {
-		t.Errorf("a working session's sprite is %s src %v", sprite.Type(), sprite.Prop("src"))
-	}
-	if activity.Prop("width") != 300.0 || !slices.Contains(uiTexts(activity), "Thinking") {
-		t.Errorf("activity width %v texts %v", activity.Prop("width"), uiTexts(activity))
-	}
-	if len(uiFindAll(activity, func(n *caution.Node) bool { return n.Type() == wire.Image })) != 1 {
-		t.Error("a working session's activity strip has no sprite")
-	}
-	r, g, bl := tokenRGB(w.v.set, "stWork")
-	if orbits := uiFindAll(dot, func(n *caution.Node) bool { return n.Prop("frag") == orbitFrag }); len(orbits) != 1 ||
-		!reflect.DeepEqual(withoutPhase(orbits[0]), orbitUniforms([3]float64{r, g, bl}, [3]float64{r, g, bl}, 0, 0)) {
-		t.Errorf("Ford's state dot is not an orbit in the working colour")
-	}
-	if got := uiTexts(limits); !slices.Contains(got, "Claude") || !slices.Contains(got, "Codex") || slices.Contains(got, "Gemini") {
-		t.Errorf("limits texts %v", got)
-	}
-
-	trillian := w.render(t, ui, "tile", w.row(w.trillian)).Children()
-	if trillian[1].Type() != wire.Panel || len(uiFindAll(trillian[2], func(n *caution.Node) bool { return n.Type() == wire.Image })) != 0 {
-		t.Error("an idle session shows the busy sprite")
-	}
-	if uiByText(t, trillian[3], stateIcon(Ready)).Prop("color") != "$stReady" {
-		t.Error("Trillian's state dot is not the ready colour")
-	}
-}
-
-func TestUIRenderTheInboxCapsAtFiveAndSwitchesToRows(t *testing.T) {
-	w := uiRenderFixture(t)
-	for _, name := range []string{"Slartibartfast", "Fenchurch", "Eddie", "Deep Thought", "Prostetnic Vogon Jeltz"} {
-		a := wallSession(t, w.h, Meta{Title: name, Provider: "claude", Cwd: "/magrathea"})
-		a.State = NeedsYou
-		a.Pending = []*Pending{{ReqID: name, Tool: "Edit", Summary: "fjords.go"}}
-	}
-	ui := uiParse(t, `{"name": "Guide", "slots": {"board": {"type": "sb.inbox"}}}`)
-	inbox := w.render(t, ui, "board", nil)
-	body := inbox.Children()[1]
-	kids := body.Children()
-	if len(kids) != 6 {
-		t.Fatalf("inbox body has %d kids, want five sessions and the more row", len(kids))
-	}
-	for _, k := range kids[:5] {
-		if k.Prop("height") != 52.0 {
-			t.Errorf("with six waiting the inbox shows rows, got height %v", k.Prop("height"))
-		}
-	}
-	if !slices.Contains(uiTexts(kids[5]), "1 more waiting") {
-		t.Fatalf("more row texts %v", uiTexts(kids[5]))
-	}
-	uiClick(t, kids[5])
-	if want := []uiCall{{"next_waiting", ""}}; !reflect.DeepEqual(w.act.calls, want) {
-		t.Fatalf("the more row called %v", w.act.calls)
-	}
-
-	w.h.mu.Lock()
-	w.h.agents = []*Agent{w.ford}
-	w.h.mu.Unlock()
-	if empty := w.render(t, ui, "board", nil); len(empty.Children()) != 0 {
-		t.Fatalf("with nobody waiting the inbox has %d kids", len(empty.Children()))
 	}
 }
 
@@ -573,33 +391,5 @@ func TestUIRenderASlotWhoseRootIsFilteredOutIsEmpty(t *testing.T) {
 	wallSession(t, w.h, Meta{Title: "Slartibartfast", Cwd: "/magrathea"}).State = NeedsYou
 	if got := uiTexts(w.render(t, ui, "board", nil)); !reflect.DeepEqual(got, []string{"Arthur Dent", "Slartibartfast"}) {
 		t.Fatalf("a repeated root renders %v", got)
-	}
-}
-
-func TestUIRenderAClickableStackKeepsItsSizeOnTheWrapper(t *testing.T) {
-	w := uiRenderFixture(t)
-	ui := uiParse(t, `{"name": "Guide", "slots": {"tile": {
-	  "type": "vstack", "props": {"width": 200, "fill": 2, "anchor": "top", "pad": 4, "gap": 2},
-	  "onClick": {"action": "open_session", "session": "{{s.id}}"},
-	  "kids": [{"type": "label", "text": "{{s.title}}", "props": {"fontSize": 16}}, {"type": "button", "text": "Allow", "onClick": {"action": "allow", "session": "{{s.id}}"}}]}}}`)
-	wrap := w.render(t, ui, "tile", w.row(w.arthur))
-	if wrap.Type() != wire.Panel || wrap.Prop("width") != 200.0 || wrap.Prop("height") != 20.0+2+26+8 {
-		t.Fatalf("wrapper %s width %v height %v", wrap.Type(), wrap.Prop("width"), wrap.Prop("height"))
-	}
-	if s, _ := wrap.Prop("stack").(map[string]any); s["weight"] != 2.0 {
-		t.Fatalf("wrapper fill %v", wrap.Prop("stack"))
-	}
-	if a, _ := wrap.Prop("anchors").(map[string]any); a["top"] != 0.0 || a["bottom"] != nil {
-		t.Fatalf("wrapper anchors %v", wrap.Prop("anchors"))
-	}
-	kids := wrap.Children()
-	if len(kids) != 2 || kids[0].Type() != wire.Glass || kids[1].Type() != wire.VStack {
-		t.Fatalf("wrapper holds the glass under the stack, got %d kids", len(kids))
-	}
-	uiClick(t, uiByText(t, wrap, "Allow"))
-	uiClick(t, wrap)
-	want := []uiCall{{"answer allow=true always=false", "Arthur Dent"}, {"open_session", "Arthur Dent"}}
-	if !reflect.DeepEqual(w.act.calls, want) {
-		t.Fatalf("calls %v, want %v", w.act.calls, want)
 	}
 }

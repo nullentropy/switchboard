@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -382,4 +384,56 @@ func under(n, top *caution.Node) bool {
 		}
 	}
 	return false
+}
+
+func readRemoteImage(m Meta, im *widget.Image) error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	hh := hosts.get(m.Host)
+	info, err := hh.Info(ctx)
+	if err != nil {
+		return fmt.Errorf("image: %v", err)
+	}
+	real := func(p string) string {
+		if r, err := hh.RealPath(ctx, p); err == nil {
+			return r
+		}
+		return path.Clean(p)
+	}
+	target := real(im.Path)
+	var roots []string
+	for _, r := range []string{m.Cwd, m.Worktree, info.Temp, "/tmp"} {
+		if r != "" {
+			roots = append(roots, r)
+		}
+	}
+	ok := false
+	for _, r := range roots {
+		rr := real(r)
+		if target == rr || strings.HasPrefix(target, strings.TrimSuffix(rr, "/")+"/") {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("image: %s is outside the folders this session can show images from on %s: %s", im.Path, m.Host, strings.Join(roots, ", "))
+	}
+	st, err := hh.Stat(ctx, target)
+	if err != nil {
+		return fmt.Errorf("image: %v", err)
+	}
+	if st.Dir {
+		return fmt.Errorf("image: %s is a folder", im.Path)
+	}
+	if st.Size > widget.MaxImageBytes {
+		return fmt.Errorf("image: %s is too large to show; images up to %d MB can be shown", im.Path, widget.MaxImageBytes>>20)
+	}
+	data, err := hh.ReadFile(ctx, target, widget.MaxImageBytes+1)
+	if err != nil {
+		return fmt.Errorf("image: %v", err)
+	}
+	if err := im.Load(data); err != nil {
+		return fmt.Errorf("image: %s %v", im.Path, err)
+	}
+	return nil
 }

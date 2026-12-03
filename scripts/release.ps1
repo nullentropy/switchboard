@@ -32,6 +32,8 @@ try {
 	# in the throwaway checkout instead.
 	Set-Content -Path (Join-Path $src 'version_release.go') -Value "package main`n`nfunc init() { version = `"$Version`" }"
 	Push-Location $src
+	& (Join-Path $src 'scripts/hostd.ps1')
+	if (@(Get-ChildItem (Join-Path $src 'hostdbin/switchboard-hostd-*')).Count -ne 4) { throw 'the helper builds are missing' }
 	go run github.com/nullentropy/caution/cmd/winapp -pkg . -name Switchboard -icon icon.png -o $stage -cc gcc
 	if ($LASTEXITCODE -ne 0) { throw 'winapp failed' }
 	Pop-Location

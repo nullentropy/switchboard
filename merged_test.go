@@ -9,12 +9,12 @@ import (
 
 func TestASquashMergedWorktreeBranchReadsAsMerged(t *testing.T) {
 	dir := testRepo(t)
-	cwd, branch, err := addWorktree(dir, t.TempDir(), "Trillian")
+	cwd, branch, err := addWorktree("", dir, settledDir(t), "Trillian")
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := newHub(nil, "")
-	a := wallSession(t, h, Meta{Title: "Trillian", Cwd: cwd, Repo: repoRoot(dir), Worktree: cwd, WorkBranch: branch, Mode: "default"})
+	a := wallSession(t, h, Meta{Title: "Trillian", Cwd: cwd, Repo: repoRoot("", dir), Worktree: cwd, WorkBranch: branch, Mode: "default"})
 	a.drv = &stubDriver{}
 	m := &mcpServer{hub: h}
 
@@ -51,7 +51,7 @@ func TestShellEditsInTheMainCheckoutCountUnlessAnotherSessionTouchedThem(t *test
 		t.Fatal(err)
 	}
 	a.drv = &stubDriver{}
-	wallSession(t, h, Meta{Title: "Ford", Cwd: dir, Repo: repoRoot(dir), Touched: map[string]string{"ford.txt": "x"}})
+	wallSession(t, h, Meta{Title: "Ford", Cwd: dir, Repo: repoRoot("", dir), Touched: map[string]string{"ford.txt": "x"}})
 	m := &mcpServer{hub: h}
 
 	a.Send("Compute the Answer")

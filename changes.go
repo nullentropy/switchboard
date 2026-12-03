@@ -2,15 +2,15 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"io"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
+	"switchboard/host"
+	"switchboard/repo"
 	"sync"
 	"time"
-
-	"switchboard/platform"
 )
 
 type diffLine struct {
@@ -31,6 +31,8 @@ type fileDiff struct {
 }
 
 type changes struct {
+	on             string
+	stale          bool
 	files          []fileDiff
 	top, base      string
 	from, tree     string
@@ -47,127 +49,38 @@ type diffLimits struct {
 
 var changeLimits = diffLimits{fileLines: 10000, totalLines: 100000, lineBytes: 2000}
 
-func firstCheckpoint(checkpoints []string) string {
-	for _, sha := range checkpoints {
-		if sha != "" {
-			return sha
-		}
+func firstCheckpoint(checkpoints []string) string { return repo.FirstCheckpoint(checkpoints) }
+
+const patchCap = 32 << 20
+
+func markCut(files []fileDiff, cut bool) {
+	if cut && len(files) > 0 {
+		files[len(files)-1].tooLarge = true
 	}
-	return ""
 }
 
-func changeBase(top string, checkpoints []string) string {
-	sha := firstCheckpoint(checkpoints)
-	if sha == "" {
-		return ""
-	}
-	if _, err := git(top, nil, "cat-file", "-e", sha+"^{commit}"); err != nil {
-		return ""
-	}
-	if tree := withUpstream(top, sha); tree != "" {
-		return tree
-	}
-	return sha + "^{tree}"
-}
-
-func withUpstream(top, cp string) string {
-	up := upstreamRef(top)
-	if up == "" {
-		return ""
-	}
-	from, err := git(top, nil, "merge-base", cp, up)
-	if err != nil {
-		return ""
-	}
-	now, err := git(top, nil, "merge-base", "HEAD", up)
-	if err != nil || now == from {
-		return ""
-	}
-	tree, applied := cp, false
-	for _, seg := range upstreamSegments(top, up, from, now) {
-		if seg[0] == seg[1] {
-			continue
-		}
-		out, err := git(top, nil, "merge-tree", "--write-tree", "--merge-base="+seg[0], tree, seg[1])
-		if err != nil {
-			return ""
-		}
-		tree, _, _ = strings.Cut(out, "\n")
-		applied = true
-	}
-	if !applied {
-		return ""
-	}
-	return tree
-}
-
-func upstreamSegments(top, up, from, now string) [][2]string {
-	ancestor := func(a, b string) bool {
-		_, err := git(top, nil, "merge-base", "--is-ancestor", a, b)
-		return err == nil
-	}
-	var pushes [][2]string
-	path, _ := git(top, nil, "rev-parse", "--path-format=absolute", "--git-path", "logs/"+up)
-	b, _ := os.ReadFile(path)
-	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	for _, line := range slices.Backward(lines[max(0, len(lines)-100):]) {
-		head, msg, _ := strings.Cut(line, "\t")
-		f := strings.Fields(head)
-		if len(f) < 2 || ancestor(f[1], from) {
-			break
-		}
-		if msg != "update by push" {
-			continue
-		}
-		if strings.Trim(f[0], "0") == "" {
-			f[0] = from
-		}
-		pushes = append(pushes, [2]string{f[0], f[1]})
-	}
-	segs, at := [][2]string{}, from
-	for _, p := range slices.Backward(pushes) {
-		if ancestor(at, p[0]) && ancestor(p[0], p[1]) && ancestor(p[1], now) {
-			segs = append(segs, [2]string{at, p[0]})
-			at = p[1]
+func computeChanges(on, dir string, checkpoints []string, lim diffLimits) changes {
+	var files []fileDiff
+	var p repo.Patch
+	var err error
+	if d, ok := opsOn(on).(repo.Direct); ok && on == "" {
+		p, err = d.ChangesStream(dir, checkpoints, func(r io.Reader) { files = parsePatch(r, lim) })
+	} else {
+		p, err = opsOn(on).Changes(dir, checkpoints, patchCap)
+		if err == nil && p.From != "" {
+			files = parsePatch(bytes.NewReader(p.Text), lim)
+			markCut(files, p.Cut)
 		}
 	}
-	return append(segs, [2]string{at, now})
-}
-
-func computeChanges(dir string, checkpoints []string, lim diffLimits) changes {
-	start := time.Now()
-	top, err := git(dir, nil, "rev-parse", "--show-toplevel")
-	if err != nil || top == "" {
+	switch {
+	case p.NoGit:
 		return changes{noGit: true}
+	case err != nil:
+		return changes{on: on, err: err.Error()}
+	case p.From == "":
+		return changes{on: on}
 	}
-	base := changeBase(top, checkpoints)
-	if base == "" {
-		return changes{}
-	}
-	tree, err := snapshotTree(top)
-	if err != nil {
-		return changes{err: err.Error()}
-	}
-	cmd := platform.Command("git", "-C", top, "-c", "core.quotepath=off", "diff", "-M", "--no-color", "--no-ext-diff",
-		"--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", base, tree)
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		return changes{err: err.Error()}
-	}
-	if err := cmd.Start(); err != nil {
-		return changes{err: err.Error()}
-	}
-	slow := time.AfterFunc(time.Minute, func() { _ = cmd.Process.Kill() })
-	files := parsePatch(out, lim)
-	_, _ = io.Copy(io.Discard, out)
-	werr := cmd.Wait()
-	if !slow.Stop() {
-		return changes{err: "git diff took longer than a minute"}
-	}
-	if werr != nil {
-		return changes{err: "git diff: " + werr.Error()}
-	}
-	c := changes{files: files, top: top, base: firstCheckpoint(checkpoints), from: base, tree: tree, took: time.Since(start)}
+	c := changes{on: on, files: files, top: p.Top, base: p.Base, from: p.From, tree: p.Tree, took: p.Took}
 	for _, f := range files {
 		c.added += f.added
 		c.deleted += f.deleted
@@ -444,10 +357,20 @@ func (h *Hub) refreshChanges(a *Agent) {
 
 func (h *Hub) computeFor(a *Agent) changes {
 	a.mu.Lock()
-	dir, cps, notes := a.Meta.Cwd, slices.Clone(a.Meta.Checkpoints), a.Meta.Notes
+	on, dir, cps, notes := a.Meta.Host, a.Meta.Cwd, slices.Clone(a.Meta.Checkpoints), a.Meta.Notes
 	a.mu.Unlock()
+	if on != "" && hostState(on) != host.Connected {
+		changeMu.Lock()
+		st := changeStore[a]
+		changeMu.Unlock()
+		if st != nil && st.have && st.c.err == "" && !st.c.noGit {
+			c := st.c
+			c.stale = true
+			return c
+		}
+	}
 	changeSlots <- struct{}{}
-	c := computeChanges(dir, cps, changeLimits)
+	c := computeChanges(on, dir, cps, changeLimits)
 	<-changeSlots
 	c.base = firstCheckpoint(cps)
 	c = h.settleNotes(a, notes, c)

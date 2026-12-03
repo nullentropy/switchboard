@@ -15,7 +15,7 @@ func TestTheDispatcherSavesACustomThemeThatSurvivesARestart(t *testing.T) {
 			}
 		}
 	}
-	path := filepath.Join(t.TempDir(), "state.json")
+	path := filepath.Join(settledDir(t), "state.json")
 	h := newHub(map[string]string{}, path)
 	m := &mcpServer{hub: h}
 

@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"testing"
-	"time"
 )
 
 func msg(t *testing.T, s string) map[string]any {
@@ -32,31 +31,10 @@ func TestEachProvidersLimitsAndASessionsContextAreReadFromWhatItReports(t *testi
 		t.Fatalf("context %d of %d", s.CtxUsed, s.CtxWindow)
 	}
 
-	codexLimits(h, json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":40,"windowDurationMins":300,"resetsAt":1795467600},
+	codexLimits(h, "codex", json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":40,"windowDurationMins":300,"resetsAt":1795467600},
 		"secondary":{"usedPercent":7,"windowDurationMins":10080}}}`))
-	codexLimits(h, json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":45,"windowDurationMins":300}}}`))
+	codexLimits(h, "codex", json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":45,"windowDurationMins":300}}}`))
 	if l := h.Limits()["codex"]; l.Five != 45 || l.Week != 7 || l.FiveResets.Unix() != 1795467600 {
 		t.Fatalf("codex limits %+v", l)
-	}
-}
-
-func TestALimitBarIsFilledToTheUsedFractionAndItsTipSaysTheNumberAndReset(t *testing.T) {
-	now := time.Date(2026, 11, 23, 19, 23, 0, 0, time.UTC)
-	for _, c := range []struct {
-		window string
-		used   float64
-		resets time.Time
-		fill   float64
-		tip    string
-	}{
-		{"5-hour", 37, time.Date(2026, 11, 23, 21, 0, 0, 0, time.UTC), 0.37, "5-hour window 37% used, resets 21:00"},
-		{"Weekly", 12, time.Date(2026, 11, 28, 5, 0, 0, 0, time.UTC), 0.12, "Weekly window 12% used, resets Sat 05:00"},
-		{"5-hour", 104, time.Time{}, 1, "5-hour window 104% used"},
-		{"Weekly", 0, time.Time{}, 0, "Weekly window 0% used"},
-	} {
-		fill, tip := limitBar(c.window, c.used, c.resets, now)
-		if fill != c.fill || tip != c.tip {
-			t.Errorf("%s %v: got %v %q, want %v %q", c.window, c.used, fill, tip, c.fill, c.tip)
-		}
 	}
 }

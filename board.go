@@ -9,6 +9,7 @@ import (
 	caution "github.com/nullentropy/caution"
 	"github.com/nullentropy/caution/terminal/gfx"
 
+	"switchboard/host"
 	"switchboard/platform"
 )
 
@@ -171,7 +172,8 @@ func (v *View) display() []*Agent {
 		for _, a := range v.order {
 			if t := v.tiles[a]; t != nil && groupOf(t.state) == g && (v.goal == "" || t.snap.Meta.Goal == v.goal) &&
 				(t.snap.Meta.Goal == v.goal || !v.hub.GoalDone(t.snap.Meta.Goal)) &&
-				(v.project == "" || projectOf(t.snap.Meta) == v.project) {
+				(v.project == "" || projectOf(t.snap.Meta) == v.project) &&
+				(v.hostOnly == "" || hostLabel(t.snap.Meta.Host) == v.hostOnly) {
 				out = append(out, a)
 			}
 		}
@@ -807,6 +809,22 @@ func (v *View) confirmEnd(a *Agent) {
 }
 
 func (v *View) confirmResume(list []*Agent) {
+	head := "Switchboard quit while this session was in the middle of a turn or had background work running:"
+	if len(list) > 1 {
+		head = fmt.Sprintf("Switchboard quit while these %d sessions were in the middle of a turn or had background work running:", len(list))
+	}
+	v.resumeDialog(list, head, "Resume tells each one Switchboard restarted and to carry on where it left off.", func() { v.hub.Resume(list) })
+}
+
+func (v *View) confirmReconnect(on string, list []*Agent) {
+	head := fmt.Sprintf("The connection to %s dropped while this session was working:", on)
+	if len(list) > 1 {
+		head = fmt.Sprintf("The connection to %s dropped while these %d sessions were working:", on, len(list))
+	}
+	v.resumeDialog(list, head, "Resume tells each one its turn stopped and to carry on where it left off.", func() { v.hub.ResumeDropped(list) })
+}
+
+func (v *View) resumeDialog(list []*Agent, head, what string, resume func()) {
 	var names []string
 	for _, a := range list {
 		names = append(names, "• "+a.Snapshot().Meta.Title)
@@ -814,19 +832,15 @@ func (v *View) confirmResume(list []*Agent) {
 	if len(names) > 8 {
 		names = append(names[:7], fmt.Sprintf("• and %d more", len(list)-7))
 	}
-	head := "Switchboard quit while this session was in the middle of a turn or had background work running:"
-	if len(list) > 1 {
-		head = fmt.Sprintf("Switchboard quit while these %d sessions were in the middle of a turn or had background work running:", len(list))
-	}
 	v.showDialog(caution.Dialog("Resume interrupted sessions?").CardSize(460, 170+18*float64(len(names))).Kids(
 		caution.VStack().Gap(8).Align("stretch").Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)}).Kids(
 			caution.Label(head).FontSize(13).Color("$inkDim").Wrap(),
 			caution.Label(strings.Join(names, "\n")).FontSize(13).Wrap(),
-			caution.Label("Resume tells each one Switchboard restarted and to carry on where it left off.").FontSize(13).Color("$inkDim").Wrap(),
+			caution.Label(what).FontSize(13).Color("$inkDim").Wrap(),
 		),
 		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(20)}).Kids(
 			caution.Button("Not now").OnClick(v.closeDialog),
-			caution.Button("Resume all").Primary().OnClick(func() { v.closeDialog(); v.hub.Resume(list) }),
+			caution.Button("Resume all").Primary().OnClick(func() { v.closeDialog(); resume() }),
 		),
 	))
 }
@@ -857,7 +871,9 @@ func (v *View) paletteItems() []paletteItem {
 			paletteItem{"End the session", "", icCircle, func() { v.confirmEnd(a) }, g},
 			paletteItem{"Remove from the wall", platform.ModLabel + platform.BackspaceLabel, icCircle, func() { v.confirmRemove(a) }, g},
 		)
+		items = append(items, v.hostItems(a, g)...)
 	}
+	items = append(items, v.hostActions()...)
 	for i, a := range v.shown {
 		a := a
 		s := a.Snapshot()
@@ -883,6 +899,15 @@ func (v *View) paletteItems() []paletteItem {
 	}
 	if v.project != "" {
 		items = append(items, paletteItem{"All projects", "", icFolder, func() { v.filterProject(v.project) }, "Projects"})
+	}
+	if v.hostOnly != "" {
+		items = append(items, paletteItem{"All hosts", "", icFolder, func() { v.filterHost("") }, "Hosts"})
+	}
+	if names := v.boardHosts(); len(names) > 1 {
+		for _, name := range names {
+			name := name
+			items = append(items, paletteItem{"Show only sessions on " + name, "", icFolder, func() { v.filterHost(name) }, "Hosts"})
+		}
 	}
 	if names := v.projects(); len(names) > 1 {
 		for _, name := range names {
@@ -1003,15 +1028,51 @@ func fuzzy(s, q string) bool {
 	return i == len(q)
 }
 
+type removeFacts struct {
+	top       string
+	left      string
+	leftErr   error
+	unfetched string
+}
+
+func (v *View) gatherRemoveFacts(m Meta) removeFacts {
+	var f removeFacts
+	if m.Worktree != "" {
+		f.left, f.leftErr = worktreeLeftovers(m)
+		f.top = worktreeTop(m)
+	}
+	f.unfetched = v.hub.unfetched(m)
+	return f
+}
+
 func (v *View) confirmRemove(a *Agent) {
 	m := a.Snapshot().Meta
+	if m.Host == "" {
+		v.showRemove(a, m, v.gatherRemoveFacts(m))
+		return
+	}
+	v.showDialog(caution.Dialog("Remove "+m.Title+"?").CardSize(480, 150).Kids(
+		caution.Label("Checking its work on "+m.Host+"…").FontSize(13).Color("$inkDim").Anchor(caution.A{Left: px(20), Top: px(16)}),
+		caution.Button("Cancel").Anchor(caution.A{Right: px(20), Bottom: px(20)}).OnClick(v.closeDialog)))
+	d := v.dialog
+	go func() {
+		f := v.gatherRemoveFacts(m)
+		v.s.Update(func() {
+			if v.dialog == d {
+				v.showRemove(a, m, f)
+			}
+		})
+	}()
+}
+
+func (v *View) showRemove(a *Agent, m Meta, f removeFacts) {
 	text := "This ends its process and takes it off the wall. Its conversation stays on disk."
 	buttons := []*caution.Node{
 		caution.Button("Cancel").OnClick(v.closeDialog),
 		caution.Button("Remove").Primary().OnClick(func() { v.closeDialog(); go v.hub.Remove(a, m.Worktree != "") }),
 	}
 	if m.Worktree != "" {
-		left, err := worktreeLeftovers(m)
+		left, err := f.left, f.leftErr
 		switch {
 		case err == nil && left == "":
 			text += " Its worktree and branch " + m.WorkBranch + " have nothing unmerged, so they go too."
@@ -1019,7 +1080,7 @@ func (v *View) confirmRemove(a *Agent) {
 			if left == "" {
 				left = "changes switchboard could not check"
 			}
-			text = "Its worktree has " + left + ". Keep worktree leaves it at " + shortPath(worktreeTop(m)) +
+			text = "Its worktree has " + left + ". Keep worktree leaves it at " + shortPathOn(m.Host, f.top) +
 				" on branch " + m.WorkBranch + ". Delete worktree throws that work away."
 			buttons = []*caution.Node{
 				caution.Button("Cancel").OnClick(v.closeDialog),
@@ -1028,7 +1089,13 @@ func (v *View) confirmRemove(a *Agent) {
 			}
 		}
 	}
-	d := caution.Dialog("Remove "+m.Title+"?").CardSize(480, 190).Kids(
+	if u := f.unfetched; u != "" {
+		text += " Its " + u + "."
+	}
+	if m.Host != "" && hostState(m.Host) != host.Connected {
+		text += " " + m.Host + " is unreachable, so its checkpoints, and its worktree if you remove it, are cleaned up when the host is back."
+	}
+	d := caution.Dialog("Remove "+m.Title+"?").CardSize(480, 210).Kids(
 		caution.Label(text).FontSize(13).Color("$inkDim").Wrap().Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)}),
 		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(20)}).Kids(buttons...),
 	)

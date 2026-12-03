@@ -669,13 +669,13 @@ func (r *uiRenderer) inbox(sc *uiscript.Scope) (*caution.Node, error) {
 func (r *uiRenderer) limits() *caution.Node {
 	box := caution.HStack().Gap(24).Align("center")
 	all := r.v.hub.Limits()
-	for _, p := range providers {
+	for _, p := range limitKeys(all) {
 		l, ok := all[p]
 		if !ok || (!l.HasFive && !l.HasWeek) {
 			continue
 		}
 		group := caution.HStack().Gap(10).Align("center").Kids(
-			caution.Label(providerName(p)).FontSize(12).Color("$inkFaint"))
+			caution.Label(limitName(p)).FontSize(12).Color("$inkFaint"))
 		if l.HasFive {
 			group.Add(limitMeter("5h", "5-hour", l.Five, l.FiveResets))
 		}

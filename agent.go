@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"switchboard/platform"
+	"switchboard/host"
 	"switchboard/widget"
 )
 
@@ -38,9 +38,10 @@ func (s State) String() string {
 	return stateWords[groupOf(s)]
 }
 
-// lastState is how a session is shown after a restart, when its process is
-// gone. A Stopped session counts only when the user or dispatcher stopped it.
 func (a *Agent) lastState() string {
+	if a.stopAsked {
+		return "stopped"
+	}
 	switch a.State {
 	case Working, Starting:
 		return "interrupted"
@@ -145,6 +146,10 @@ type Meta struct {
 	Thread      string            `json:"thread,omitempty"`
 	Title       string            `json:"title"`
 	Cwd         string            `json:"cwd"`
+	Host        string            `json:"host,omitempty"`
+	Account     string            `json:"account,omitempty"`
+	HostProc    string            `json:"hostProc,omitempty"`
+	Cloud       *CloudRef         `json:"cloud,omitempty"`
 	Model       string            `json:"model,omitempty"`
 	Effort      string            `json:"effort,omitempty"`
 	Mode        string            `json:"mode"`
@@ -211,11 +216,17 @@ type Agent struct {
 	costUnknown        bool
 	ctxUsed, ctxWindow int
 	replaying          bool
+	replayEnded        bool
 	lastAt             time.Time
 	station            string
 	subs               map[string]*Sub
 	subOrder           []string
 	stopped            bool
+	stopAsked          bool
+	lastAtQuit         string
+	liveReplay         bool
+	sendAfterStop      bool
+	replayDeny         []*Pending
 	turn               string
 	marks              []Mark
 	note               string
@@ -228,6 +239,12 @@ type Agent struct {
 	idleFrom           time.Time
 	compacting         bool
 	idleCompacted      bool
+	cloudAt            string
+	cloudSeen          map[string]bool
+	cloudOpen          []cloudTool
+	cloudEcho          []string
+	cloudNext          time.Time
+	cloudTipNext       time.Time
 }
 
 type Mark struct {
@@ -321,15 +338,23 @@ func newAgent(h *Hub, m Meta) *Agent {
 	} else {
 		a.costUnknown = m.Launched
 	}
-	if m.Provider == "codex" || m.Provider == "gemini" {
+	if m.Provider == "codex" || m.Provider == "gemini" || m.Cloud != nil {
 		a.costUnknown = true
 	}
 	a.Meta.Cost = nil
 	return a
 }
 
+func (m Meta) copied() Meta {
+	if m.Cloud != nil {
+		c := *m.Cloud
+		m.Cloud = &c
+	}
+	return m
+}
+
 func (a *Agent) savedMeta() Meta {
-	m := a.Meta
+	m := a.Meta.copied()
 	if !a.costUnknown {
 		c := a.Cost
 		m.Cost = &c
@@ -413,7 +438,7 @@ func (a *Agent) Snapshot() Snapshot {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return Snapshot{
-		Meta: a.Meta, State: a.State, Activity: a.Activity, Branch: a.Branch,
+		Meta: a.Meta.copied(), State: a.State, Activity: a.Activity, Branch: a.Branch,
 		Entries: append([]Entry(nil), a.Entries...), Pending: append([]*Pending(nil), a.Pending...),
 		Cost: a.Cost, CostUnknown: a.costUnknown, TurnFrom: a.TurnFrom, LastAt: a.lastAt, Err: a.Err, Station: a.station, Subs: a.subList(),
 		Marks: append([]Mark(nil), a.marks...), CtxUsed: a.ctxUsed, CtxWindow: a.ctxWindow,
@@ -478,9 +503,10 @@ func (a *Agent) enqueueWith(text, from string, imgs []Image) {
 
 func (a *Agent) Queue(text, from string, denyPending bool) (bool, *Pending) {
 	text = strings.TrimSpace(text)
+	a.wakeHost(a.Snapshot().Meta.Host)
 	a.mu.Lock()
 	waiting := a.blockingPrompt(denyPending)
-	held := text != "" && (a.busy() || a.editing != 0 || waiting != nil)
+	held := text != "" && (a.busy() || a.editing != 0 || waiting != nil || a.waitsForHost())
 	if held {
 		a.enqueue(text, from)
 	}
@@ -567,6 +593,25 @@ func (a *Agent) BeginEdit(id int) (string, bool) {
 	return "", false
 }
 
+func (a *Agent) SwitchEdit(from, to int) (string, bool) {
+	a.mu.Lock()
+	for _, q := range a.queue {
+		if q.ID == to && q.From != "widget" {
+			a.editing = to
+			a.mu.Unlock()
+			a.changed()
+			return q.Text, true
+		}
+	}
+	if a.editing == from {
+		a.editing = 0
+	}
+	a.mu.Unlock()
+	a.changed()
+	go a.flush()
+	return "", false
+}
+
 func (a *Agent) EndEdit(id int, text string, save bool) {
 	text = strings.TrimSpace(text)
 	a.mu.Lock()
@@ -586,9 +631,9 @@ func (a *Agent) EndEdit(id int, text string, save bool) {
 	a.flush()
 }
 
-func (a *Agent) SendNow(text string) { a.SendNowImages(text, nil) }
+func (a *Agent) SendNow(text string) bool { return a.SendNowImages(text, nil) }
 
-func (a *Agent) SendNowImages(text string, imgs []Image) {
+func (a *Agent) SendNowImages(text string, imgs []Image) bool {
 	text = strings.TrimSpace(text)
 	a.mu.Lock()
 	if text != "" || len(imgs) > 0 {
@@ -600,9 +645,35 @@ func (a *Agent) SendNowImages(text string, imgs []Image) {
 	a.changed()
 	if live {
 		a.drv.interrupt(a)
-		return
+		return true
 	}
 	a.SendFrom("", "")
+	return false
+}
+
+func (a *Agent) waitsForHost() bool {
+	if a.Meta.Host == "" || a.Meta.Cloud != nil {
+		return false
+	}
+	if a.p == nil && a.Meta.HostProc != "" {
+		return true
+	}
+	return hostState(a.Meta.Host) != host.Connected
+}
+
+func (a *Agent) wakeHost(on string) {
+	if on != "" && suspended(on) {
+		go a.hub.wakeIdle(on)
+	}
+}
+
+func (a *Agent) flushQueued() {
+	a.mu.Lock()
+	ready := !a.busy() && a.editing == 0 && len(a.queue) > 0 && !a.waitsForHost() && !a.stopAsked
+	a.mu.Unlock()
+	if ready {
+		a.SendFrom("", "")
+	}
 }
 
 func (a *Agent) flush() {
@@ -620,6 +691,25 @@ func (a *Agent) SendImages(text string, imgs []Image) { a.deliver(text, "", imgs
 
 func (a *Agent) deliver(text, from string, imgs []Image) {
 	text = strings.TrimSpace(text)
+	a.wakeHost(a.Snapshot().Meta.Host)
+	if a.Snapshot().Meta.Cloud != nil {
+		if len(imgs) > 0 {
+			a.mu.Lock()
+			a.addEntry(Entry{Kind: EntryError, Text: "A cloud session takes text only; the images were not sent."})
+			a.mu.Unlock()
+			a.changed()
+		}
+		if text == "" {
+			return
+		}
+		if err := a.hub.cloudSend(a, text); err != nil {
+			a.mu.Lock()
+			a.addEntry(Entry{Kind: EntryError, Text: err.Error()})
+			a.mu.Unlock()
+			a.changed()
+		}
+		return
+	}
 	has := text != "" || len(imgs) > 0
 	a.mu.Lock()
 	goal := a.Meta.Goal
@@ -627,9 +717,13 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 	capped, why := a.hub.goalCapped(goal)
 	a.mu.Lock()
 	a.claimed = false
-	if a.busy() || a.editing != 0 || (from == "dispatcher" && a.blockingPrompt(true) != nil) {
+	stopping := a.p != nil && a.stopAsked
+	if a.busy() || a.editing != 0 || (from == "dispatcher" && a.blockingPrompt(true) != nil) || a.waitsForHost() || stopping {
 		if has {
 			a.enqueueWith(text, from, imgs)
+			if stopping {
+				a.sendAfterStop = true
+			}
 		}
 		a.mu.Unlock()
 		if has {
@@ -678,7 +772,7 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 	toolsMoved := false
 	if !running {
 		toolsMoved = a.noteToolChanges()
-		a.stopped = false
+		a.stopped, a.stopAsked = false, false
 		a.procModel = a.Meta.Model
 		a.effortSeen = ""
 	}
@@ -785,7 +879,7 @@ func (a *Agent) takeCheckpoint() string {
 	if a == a.hub.Dispatcher || m.Repo == "" {
 		return ""
 	}
-	sha, err := checkpoint(m.Cwd, checkpointRef(m.ID, len(m.Checkpoints)))
+	sha, err := checkpoint(m.Host, m.Cwd, checkpointRef(m.ID, len(m.Checkpoints)))
 	if err != nil {
 		log.Printf("checkpoint %s: %v", m.Title, err)
 		return ""
@@ -803,7 +897,7 @@ func (a *Agent) Restore(n int, before string) error {
 	if n < 0 || n >= len(m.Checkpoints) || m.Checkpoints[n] == "" {
 		return fmt.Errorf("there is no checkpoint for that message")
 	}
-	if err := restoreCheckpoint(m.Cwd, m.Checkpoints[n]); err != nil {
+	if err := restoreCheckpoint(m.Host, m.Cwd, m.Checkpoints[n]); err != nil {
 		return err
 	}
 	a.mu.Lock()
@@ -830,7 +924,7 @@ func (a *Agent) Interrupt() {
 func (a *Agent) Stop() {
 	a.mu.Lock()
 	p := a.p
-	a.stopped = true
+	a.stopped, a.stopAsked = true, true
 	a.Meta.ResumeAt = time.Time{}
 	a.Meta.Held = false
 	idle := p == nil && a.State != Stopped
@@ -838,11 +932,19 @@ func (a *Agent) Stop() {
 		a.State = Stopped
 		a.Activity = ""
 	}
+	var away pendingCleanup
+	if ref := a.Meta.HostProc; ref != "" && a.hub != nil && hostState(a.Meta.Host) != host.Connected {
+		away = pendingCleanup{Meta: a.Meta, Proc: ref}
+		a.Meta.HostProc = ""
+	}
 	a.mu.Unlock()
+	if away.Proc != "" {
+		a.hub.queueCleanup(away)
+	}
 	if p != nil {
 		p.stop()
 	}
-	if idle {
+	if idle || away.Proc != "" {
 		a.changed()
 	}
 }
@@ -853,15 +955,21 @@ func (a *Agent) release() {
 	a.stopped = true
 	a.mu.Unlock()
 	if p != nil {
-		_ = p.stdin.Close()
+		p.closeInput()
 	}
 }
 
 func (a *Agent) SetMode(mode string) error {
 	a.mu.Lock()
-	cwd := a.Meta.Cwd
+	on, cwd, root := a.Meta.Host, a.Meta.Cwd, a.Meta.Repo
 	a.mu.Unlock()
-	if err := a.hub.checkPolicyMode(cwd, mode); err != nil {
+	var err error
+	if root != "" {
+		err = a.hub.checkPolicyModeAt(on, root, mode)
+	} else {
+		err = a.hub.checkPolicyMode(on, cwd, mode)
+	}
+	if err != nil {
 		return err
 	}
 	a.mu.Lock()
@@ -881,6 +989,10 @@ func (a *Agent) SetMode(mode string) error {
 
 func (a *Agent) Answer(reqID string, allow, always bool, answers map[string]string) bool {
 	a.mu.Lock()
+	if a.Meta.Cloud != nil {
+		a.mu.Unlock()
+		return false
+	}
 	var p *Pending
 	for i, q := range a.Pending {
 		if q.ReqID == reqID {
@@ -995,13 +1107,21 @@ func (a *Agent) setDiff(id string, d []fileDiff) {
 	}
 }
 
+const readOnlyRefusal = "This conversation is read-only. Switchboard refused this without asking the user. Do not try to change files or run commands; answer from what you can read."
+
 func (a *Agent) ask(p *Pending) {
 	if a.Meta.About != nil && len(p.Questions) == 0 {
-		go a.drv.answer(a, p, false, false, nil, "This conversation is read-only. Switchboard refused this without asking the user. Do not try to change files or run commands; answer from what you can read.")
+		if a.replaying {
+			a.replayDeny = append(a.replayDeny, p)
+			return
+		}
+		go a.drv.answer(a, p, false, false, nil, readOnlyRefusal)
 		return
 	}
 	a.Pending = append(a.Pending, p)
-	go a.hub.alert(a)
+	if !a.replaying {
+		go a.hub.alert(a)
+	}
 }
 
 func (a *Agent) turnEnd(errText string) {
@@ -1021,6 +1141,10 @@ func (a *Agent) turnEnd(errText string) {
 	a.clearSubs()
 	if a.hasBackground() {
 		a.State = Background
+	}
+	if a.replaying {
+		a.replayEnded = true
+		return
 	}
 	go a.refreshBranch()
 	if len(a.edited) > 0 {
@@ -1073,7 +1197,10 @@ func (a *Agent) exited(p *proc, err error) {
 		a.mu.Unlock()
 		return
 	}
+	between := a.State == Ready && len(a.Pending) == 0
+	background := a.State == Background
 	a.p = nil
+	a.Meta.HostProc = ""
 	a.compacting = false
 	a.effortSeen = ""
 	a.station = ""
@@ -1083,7 +1210,34 @@ func (a *Agent) exited(p *proc, err error) {
 	a.procCost = 0
 	a.Pending = nil
 	a.Activity = ""
-	if err != nil && !a.stopped {
+	if p.reaped && !a.stopped {
+		what := "between turns"
+		if between {
+			a.State = Ready
+		} else {
+			a.State, what = Interrupted, "in the middle of its turn"
+			if a.Meta.Last != "background" {
+				a.Meta.Last = "interrupted"
+			}
+		}
+		a.addEntry(Entry{Kind: EntryNote, Text: "The helper on " + hostLabel(a.Meta.Host) + " ended the agent " + what + " after it was quiet for its limit while Switchboard was away. A message resumes it."})
+		if a.State == Interrupted {
+			a.hub.noteInterrupted(a)
+		}
+	} else if p.lost && !a.stopped && between {
+		a.State = Ready
+	} else if p.lost && !a.stopped {
+		a.State = Interrupted
+		what := "this turn"
+		switch {
+		case background:
+			a.Meta.Last, what = "background", "its background work"
+		case a.Meta.Last != "background":
+			a.Meta.Last = "interrupted"
+		}
+		a.addEntry(Entry{Kind: EntryNote, Text: "The connection to " + hostLabel(a.Meta.Host) + " dropped, which ended " + what})
+		a.hub.noteInterrupted(a)
+	} else if err != nil && !a.stopped {
 		a.State = Failed
 		a.Err = strings.TrimSpace(p.stderr.String())
 		if a.Err == "" {
@@ -1093,8 +1247,16 @@ func (a *Agent) exited(p *proc, err error) {
 	} else {
 		a.State = Stopped
 	}
+	waiting := len(a.queue) > 0 && a.sendAfterStop
+	a.sendAfterStop = false
+	if waiting {
+		a.stopAsked = false
+	}
 	a.mu.Unlock()
 	a.changed()
+	if waiting {
+		go a.flushQueued()
+	}
 }
 
 func (a *Agent) subList() []Sub {
@@ -1123,20 +1285,19 @@ func (a *Agent) clearSubs() {
 
 func (a *Agent) refreshBranch() {
 	a.mu.Lock()
-	needRepo := a.Meta.Repo == ""
+	needRepo, on, cwd := a.Meta.Repo == "", a.Meta.Host, a.Meta.Cwd
 	a.mu.Unlock()
 	if needRepo {
-		if root := repoRoot(a.Meta.Cwd); root != "" {
+		if root := repoRoot(on, cwd); root != "" {
 			a.mu.Lock()
 			a.Meta.Repo = root
 			a.mu.Unlock()
 		}
 	}
-	out, err := platform.Command("git", "-C", a.Meta.Cwd, "branch", "--show-current").Output()
+	b, err := opsOn(on).Branch(cwd)
 	if err != nil {
 		return
 	}
-	b := strings.TrimSpace(string(out))
 	a.mu.Lock()
 	meta := a.Meta
 	a.mu.Unlock()

@@ -1,19 +1,30 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"log"
 	"maps"
 	"math"
+	"slices"
+	"sort"
+	"strings"
 	"time"
+
+	"switchboard/host"
 
 	caution "github.com/nullentropy/caution"
 )
 
 type Limits struct {
-	Five, Week             float64
-	FiveResets, WeekResets time.Time
-	HasFive, HasWeek       bool
+	Five       float64   `json:"five,omitempty"`
+	Week       float64   `json:"week,omitempty"`
+	FiveResets time.Time `json:"fiveResets,omitzero"`
+	WeekResets time.Time `json:"weekResets,omitzero"`
+	HasFive    bool      `json:"hasFive,omitempty"`
+	HasWeek    bool      `json:"hasWeek,omitempty"`
+	Read       time.Time `json:"read,omitzero"`
 }
 
 func (h *Hub) Limits() map[string]Limits {
@@ -27,14 +38,26 @@ func (h *Hub) setLimits(provider string, fn func(*Limits)) {
 	if h.limits == nil {
 		h.limits = map[string]Limits{}
 	}
-	l := h.limits[provider]
+	old := h.limits[provider]
+	l := old
 	fn(&l)
-	changed := l != h.limits[provider]
+	changed := !l.same(old)
+	l.Read = time.Now()
 	h.limits[provider] = l
+	delete(h.limitWhy, provider)
 	h.mu.Unlock()
 	if changed {
 		go h.each(func(v *View) { v.limitsChanged() })
 	}
+}
+
+func (l Limits) same(o Limits) bool {
+	return l.Five == o.Five && l.Week == o.Week && l.HasFive == o.HasFive && l.HasWeek == o.HasWeek &&
+		l.FiveResets.Equal(o.FiveResets) && l.WeekResets.Equal(o.WeekResets)
+}
+
+func sameLimits(a, b map[string]Limits) bool {
+	return maps.EqualFunc(a, b, Limits.same)
 }
 
 func unixTime(v any) time.Time {
@@ -44,13 +67,13 @@ func unixTime(v any) time.Time {
 	return time.Time{}
 }
 
-func claudeLimits(h *Hub, m map[string]any) {
+func claudeLimits(h *Hub, key string, m map[string]any) {
 	info, _ := m["rate_limit_info"].(map[string]any)
 	wins, _ := info["unifiedWindows"].(map[string]any)
 	if wins == nil {
 		return
 	}
-	h.setLimits("claude", func(l *Limits) {
+	h.setLimits(key, func(l *Limits) {
 		if w, ok := wins["five_hour"].(map[string]any); ok {
 			if u, ok := w["utilization"].(float64); ok {
 				l.Five, l.HasFive = math.Round(u*1000)/10, true
@@ -101,7 +124,7 @@ func claudeWindow(a *Agent, m map[string]any) {
 	}
 }
 
-func codexLimits(h *Hub, raw json.RawMessage) {
+func codexLimits(h *Hub, key string, raw json.RawMessage) {
 	type window struct {
 		UsedPercent *float64 `json:"usedPercent"`
 		Mins        int      `json:"windowDurationMins"`
@@ -116,7 +139,7 @@ func codexLimits(h *Hub, raw json.RawMessage) {
 	if json.Unmarshal(raw, &r) != nil {
 		return
 	}
-	h.setLimits("codex", func(l *Limits) {
+	h.setLimits(key, func(l *Limits) {
 		for i, w := range []*window{r.RateLimits.Primary, r.RateLimits.Secondary} {
 			if w == nil || w.UsedPercent == nil {
 				continue
@@ -196,14 +219,43 @@ func limitBar(window string, used float64, resets, now time.Time) (float64, stri
 }
 
 func limitMeter(label, window string, used float64, resets time.Time) *caution.Node {
-	fill, tip := limitBar(window, used, resets, time.Now())
-	bar := caution.Panel().W(limitBarW).H(5).Radius(2.5).Bg("$edgeSoft").Tip(tip)
-	if w := limitBarW * fill; w > 0 {
-		bar.Add(caution.Panel().W(max(w, 2.5)).H(5).Radius(2.5).Bg(limitColor(used)).Anchor(caution.A{Left: px(0), CenterY: px(0)}))
+	g := newLimitGauge(label)
+	g.show(window, used, resets, time.Now())
+	return g.row
+}
+
+type limitGauge struct {
+	row, bar, fill, pct *caution.Node
+}
+
+func newLimitGauge(label string) *limitGauge {
+	g := &limitGauge{
+		bar:  caution.Panel().W(limitBarW).H(5).Radius(2.5).Bg("$edgeSoft"),
+		fill: caution.Panel().H(5).Radius(2.5).Anchor(caution.A{Left: px(0), CenterY: px(0)}),
+		pct:  caution.Label("").FontSize(11).Mono(),
 	}
-	return caution.HStack().Gap(limitLabelGap).Align("center").Tip(tip).Kids(
-		caution.Label(label).FontSize(12).Color("$inkFaint"), bar,
-		caution.Label(limitPct(used)).FontSize(11).Mono().Color(limitColor(used)))
+	g.row = caution.HStack().Gap(limitLabelGap).Align("center").Kids(
+		caution.Label(label).FontSize(12).Color("$inkFaint"), g.bar, g.pct)
+	return g
+}
+
+func (g *limitGauge) show(window string, used float64, resets, now time.Time) {
+	fill, tip := limitBar(window, used, resets, now)
+	color := limitColor(used)
+	setChanged(g.row, "tip", tip)
+	setChanged(g.bar, "tip", tip)
+	w := limitBarW * fill
+	setKid(g.bar, g.fill, w > 0)
+	setChanged(g.fill, "width", max(math.Round(w*2)/2, 2.5))
+	setChanged(g.fill, "bg", color)
+	setChanged(g.pct, "text", limitPct(used))
+	setChanged(g.pct, "color", color)
+}
+
+func setChanged(n *caution.Node, k string, v any) {
+	if n.Prop(k) != v {
+		n.SetProp(k, v)
+	}
 }
 
 func resetText(resets, now time.Time) string {
@@ -224,16 +276,16 @@ func limitMeterW(label string, used float64) float64 {
 
 func worstLimit(all map[string]Limits) (string, float64) {
 	label, worst := "", -1.0
-	for _, p := range providers {
+	for _, p := range limitKeys(all) {
 		l, ok := all[p]
 		if !ok {
 			continue
 		}
 		if l.HasFive && l.Five > worst {
-			label, worst = providerName(p)+" 5h", l.Five
+			label, worst = limitName(p)+" 5h", l.Five
 		}
 		if l.HasWeek && l.Week > worst {
-			label, worst = providerName(p)+" 7d", l.Week
+			label, worst = limitName(p)+" 7d", l.Week
 		}
 	}
 	return label, worst
@@ -286,12 +338,12 @@ func (v *View) openUsage() {
 	h := 110.0
 	all := v.hub.Limits()
 	now := time.Now()
-	for _, p := range providers {
+	for _, p := range limitKeys(all) {
 		l, ok := all[p]
 		if !ok || (!l.HasFive && !l.HasWeek) {
 			continue
 		}
-		box.Add(caution.Label(providerName(p)).FontSize(12).Weight(600).Color("$ink"))
+		box.Add(caution.Label(limitName(p)).FontSize(12).Weight(600).Color("$ink"))
 		h += 30
 		for _, m := range []struct {
 			has    bool
@@ -330,29 +382,177 @@ func (v *View) openUsage() {
 		caution.Button("Done").Primary().Anchor(caution.A{Right: px(20), Bottom: px(16)}).OnClick(v.closeDialog)))
 }
 
+type limitGroup struct {
+	node, name *caution.Node
+	five, week *limitGauge
+}
+
+func newLimitGroup() *limitGroup {
+	g := &limitGroup{name: caution.Label("").FontSize(12).Color("$inkFaint"), five: newLimitGauge("5h"), week: newLimitGauge("7d")}
+	g.node = caution.HStack().Gap(limitGroupGap).Align("center").Kids(g.name)
+	return g
+}
+
+func (g *limitGroup) show(key string, l Limits, now time.Time) float64 {
+	setChanged(g.name, "text", limitName(key))
+	w := textW(limitName(key), 12, false)
+	kids := []*caution.Node{g.name}
+	if l.HasFive {
+		g.five.show("5-hour", l.Five, l.FiveResets, now)
+		kids = append(kids, g.five.row)
+		w += limitGroupGap + limitMeterW("5h", l.Five)
+	}
+	if l.HasWeek {
+		g.week.show("Weekly", l.Week, l.WeekResets, now)
+		kids = append(kids, g.week.row)
+		w += limitGroupGap + limitMeterW("7d", l.Week)
+	}
+	setKids(g.node, kids)
+	return w
+}
+
 func (v *View) drawLimits() {
 	all := v.hub.Limits()
-	v.limitGroups, v.limitWs = nil, nil
-	for _, p := range providers {
+	now := time.Now()
+	drawn := map[string]*limitGroup{}
+	var groups []*caution.Node
+	var ws []float64
+	for _, p := range limitKeys(all) {
 		l, ok := all[p]
 		if !ok || (!l.HasFive && !l.HasWeek) {
 			continue
 		}
-		group := caution.HStack().Gap(limitGroupGap).Align("center").Kids(
-			caution.Label(providerName(p)).FontSize(12).Color("$inkFaint"))
-		w := textW(providerName(p), 12, false)
-		if l.HasFive {
-			group.Add(limitMeter("5h", "5-hour", l.Five, l.FiveResets))
-			w += limitGroupGap + limitMeterW("5h", l.Five)
+		g := v.limitDrawn[p]
+		if g == nil {
+			g = newLimitGroup()
 		}
-		if l.HasWeek {
-			group.Add(limitMeter("7d", "Weekly", l.Week, l.WeekResets))
-			w += limitGroupGap + limitMeterW("7d", l.Week)
-		}
-		v.limitGroups = append(v.limitGroups, group)
-		v.limitWs = append(v.limitWs, w)
+		drawn[p] = g
+		ws = append(ws, g.show(p, l, now))
+		groups = append(groups, g.node)
 	}
-	if v.header != nil {
+	v.limitDrawn = drawn
+	moved := !slices.Equal(groups, v.limitGroups) || !slices.Equal(ws, v.limitWs)
+	v.limitGroups, v.limitWs = groups, ws
+	if v.header == nil || v.s == nil {
+		return
+	}
+	if w, _ := v.s.Viewport(); moved || v.headerLayout(w).fit().chip {
 		v.fitHeader()
+	}
+}
+
+func limitKeys(all map[string]Limits) []string {
+	var out []string
+	for _, p := range providers {
+		if _, ok := all[p]; ok {
+			out = append(out, p)
+		}
+		var more []string
+		for k := range all {
+			if strings.HasPrefix(k, p+"@") {
+				more = append(more, k)
+			}
+		}
+		sort.Strings(more)
+		out = append(out, more...)
+	}
+	return out
+}
+
+func limitProvider(key string) string {
+	p, _, _ := strings.Cut(key, "@")
+	return p
+}
+
+func limitName(key string) string {
+	p, rest, ok := strings.Cut(key, "@")
+	if !ok {
+		return providerName(p)
+	}
+	on, account, _ := strings.Cut(rest, "/")
+	var where []string
+	if on != "" {
+		where = append(where, on)
+	}
+	if account != "" {
+		where = append(where, account)
+	}
+	return providerName(p) + " (" + strings.Join(where, ", ") + ")"
+}
+
+func accountNamesOf(list []Account) []string {
+	var out []string
+	for _, a := range list {
+		out = append(out, a.Name)
+	}
+	return out
+}
+
+func limitRow(l Limits, ok bool, why string, now time.Time) any {
+	if !ok || (!l.HasFive && !l.HasWeek) {
+		if why != "" {
+			return map[string]any{"unknown": why}
+		}
+		return "unknown"
+	}
+	row := map[string]any{}
+	if why != "" {
+		row["last_read_failed"] = why
+	}
+	window := func(name string, has bool, used float64, resets time.Time) {
+		if !has {
+			return
+		}
+		if !resets.IsZero() && now.After(resets) {
+			row[name+"_used_percent"] = 0
+			return
+		}
+		row[name+"_used_percent"] = used
+		if !resets.IsZero() {
+			row[name+"_resets"] = resets.Format(time.RFC3339)
+		}
+	}
+	window("five_hour", l.HasFive, l.Five, l.FiveResets)
+	window("weekly", l.HasWeek, l.Week, l.WeekResets)
+	if !l.Read.IsZero() {
+		row["read"] = l.Read.Format(time.RFC3339)
+	}
+	return row
+}
+
+func (h *Hub) readCodexLimits(on string) {
+	set := h.Settings()
+	for _, name := range append([]string{""}, accountNamesOf(set.accounts(on))...) {
+		env := set.accountEnv(on, name)
+		bin := h.binFor(on, "codex")
+		if on != "" {
+			if p, err := whichOn(on, env, "codex"); err != nil || p == "" {
+				continue
+			}
+		} else if checkBin(h, "codex") != nil {
+			return
+		}
+		lines := []string{
+			`{"id":1,"method":"initialize","params":{"clientInfo":{"name":"switchboard","title":"Switchboard","version":"0.1"}}}`,
+			`{"method":"initialized"}`,
+			`{"id":2,"method":"account/rateLimits/read"}`,
+		}
+		var reply struct {
+			ID     int             `json:"id"`
+			Result json.RawMessage `json:"result"`
+		}
+		line, err := h.oneShot(on, env, []string{bin, "app-server"}, "", lines, 30*time.Second, func(b []byte) bool {
+			return json.Unmarshal(b, &reply) == nil && reply.ID == 2
+		})
+		key := accountKey(Meta{Provider: "codex", Host: on, Account: name})
+		if err != nil {
+			log.Printf("codex limits on %s for %s: %v", hostLabel(on), cmp.Or(name, "the default account"), err)
+			h.setUsageWhy(key, "could not run codex to read usage: "+host.Redact(err.Error()))
+			continue
+		}
+		_ = json.Unmarshal(line, &reply)
+		if reply.Result != nil {
+			codexLimits(h, key, reply.Result)
+		}
 	}
 }

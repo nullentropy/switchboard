@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
@@ -131,6 +133,7 @@ func claudeReplayUser(content any) (Entry, bool) {
 	blocks, _ := content.([]any)
 	var texts []string
 	var imgs []Image
+	hadImage := false
 	for _, b := range blocks {
 		blk, _ := b.(map[string]any)
 		switch blk["type"] {
@@ -139,6 +142,7 @@ func claudeReplayUser(content any) (Entry, bool) {
 				texts = append(texts, t)
 			}
 		case "image":
+			hadImage = true
 			src, _ := blk["source"].(map[string]any)
 			s, _ := src["data"].(string)
 			if data, err := base64.StdEncoding.DecodeString(s); err == nil {
@@ -151,7 +155,7 @@ func claudeReplayUser(content any) (Entry, bool) {
 		}
 	}
 	text := strings.Join(texts, "\n\n")
-	if len(imgs) == 0 || strings.HasPrefix(text, "<") {
+	if !hadImage || len(imgs) == 0 && text == "" || strings.HasPrefix(text, "<") {
 		return Entry{}, false
 	}
 	return Entry{Kind: EntryUser, Text: text, Images: imgs}, true
@@ -174,12 +178,35 @@ func imageFile(dir string, im Image) (string, error) {
 }
 
 func codexInput(text string, imgs []Image, dir string) ([]any, error) {
+	return codexInputWith(text, imgs, func(im Image) (string, error) { return imageFile(dir, im) })
+}
+
+func remoteImageFile(on string, im Image) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	hh := hosts.get(on)
+	info, err := hh.Info(ctx)
+	if err != nil {
+		return "", err
+	}
+	dir := info.Data + "/switchboard/images"
+	if err := hh.MkdirAll(ctx, dir, 0o700); err != nil {
+		return "", err
+	}
+	p := dir + "/" + im.ID + imageExt[im.Type]
+	if _, err := hh.Stat(ctx, p); err == nil {
+		return p, nil
+	}
+	return p, hh.WriteFile(ctx, p, im.Data, 0o600)
+}
+
+func codexInputWith(text string, imgs []Image, save func(Image) (string, error)) ([]any, error) {
 	var in []any
 	if text != "" || len(imgs) == 0 {
 		in = append(in, map[string]any{"type": "text", "text": text, "text_elements": []any{}})
 	}
 	for _, im := range imgs {
-		p, err := imageFile(dir, im)
+		p, err := save(im)
 		if err != nil {
 			return nil, fmt.Errorf("save an image for Codex: %w", err)
 		}

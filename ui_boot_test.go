@@ -11,7 +11,7 @@ const testUI = `{"name":"Compact","slots":{"header":{"type":"label","text":"hi"}
 
 func uiHub(t *testing.T) (string, *Hub) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "state.json")
+	path := filepath.Join(settledDir(t), "state.json")
 	h := newHub(map[string]string{}, path)
 	h.UpdateSettings(func(s *Settings) {
 		s.Interfaces = map[string]json.RawMessage{"Compact": json.RawMessage(testUI)}

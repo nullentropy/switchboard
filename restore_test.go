@@ -30,7 +30,7 @@ func TestARestartShowsEachSessionsLastStateAndOnlyAnExplicitStopAsStopped(t *tes
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
 	self, _ := os.Executable()
 	bins := map[string]string{"claude": self}
-	path := filepath.Join(t.TempDir(), "state.json")
+	path := filepath.Join(settledDir(t), "state.json")
 	h := newHub(bins, path)
 	m := &mcpServer{hub: h}
 
@@ -79,7 +79,7 @@ func TestARestartShowsEachSessionsLastStateAndOnlyAnExplicitStopAsStopped(t *tes
 }
 
 func TestASessionSavedByAnOlderBuildComesBackReady(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state.json")
+	path := filepath.Join(settledDir(t), "state.json")
 	old := `{"settings": {"theme": "Gruvbox"}, "sessions": [{"id": "42424242-0000-4000-8000-000000000042", "title": "Slartibartfast", "cwd": "` + t.TempDir() + `", "mode": "default", "launched": false}]}`
 	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestResumingAfterARestartContinuesEachInterruptedSessionAndAsksOnce(t *test
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
 	self, _ := os.Executable()
 	bins := map[string]string{"claude": self}
-	path := filepath.Join(t.TempDir(), "state.json")
+	path := filepath.Join(settledDir(t), "state.json")
 	h := newHub(bins, path)
 	for _, title := range []string{"Ford Prefect", "Deep Thought"} {
 		a, _ := h.New(Meta{Title: title, Cwd: t.TempDir(), Mode: "default"}, false)
@@ -165,7 +165,7 @@ func TestASessionsCostSurvivesARestartAndAResumedProcessAddsOnTop(t *testing.T) 
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
 	self, _ := os.Executable()
 	bins := map[string]string{"claude": self}
-	path := filepath.Join(t.TempDir(), "state.json")
+	path := filepath.Join(settledDir(t), "state.json")
 	h := newHub(bins, path)
 
 	zaphod, _ := h.New(Meta{Title: "Zaphod Beeblebrox", Cwd: t.TempDir(), Mode: "default"}, false)
@@ -194,7 +194,7 @@ func TestASessionsCostSurvivesARestartAndAResumedProcessAddsOnTop(t *testing.T) 
 }
 
 func TestASessionSavedWithoutACostShowsNoAmountRatherThanZero(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state.json")
+	path := filepath.Join(settledDir(t), "state.json")
 	session := func(id, title, provider string, launched bool) string {
 		return fmt.Sprintf(`{"id": "%s", "title": "%s", "provider": "%s", "cwd": "%s", "mode": "default", "goal": "Find the Question", "launched": %v}`, id, title, provider, t.TempDir(), launched)
 	}
@@ -228,6 +228,7 @@ func TestASessionSavedWithoutACostShowsNoAmountRatherThanZero(t *testing.T) {
 func TestClaudeHistoryComesBackWhenTheFolderIsASymlink(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

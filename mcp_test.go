@@ -28,7 +28,7 @@ func onWall(h *Hub, a *Agent) bool {
 }
 
 func TestTheDispatcherRemovesAStoppedSessionAndRefusesOthers(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state.json")
+	path := filepath.Join(settledDir(t), "state.json")
 	h := newHub(map[string]string{}, path)
 	m := &mcpServer{hub: h}
 
@@ -60,15 +60,15 @@ func TestTheDispatcherRemovesAStoppedSessionAndRefusesOthers(t *testing.T) {
 func TestRemovingAWorktreeSessionDropsACleanWorktreeAndRefusesOneWithWork(t *testing.T) {
 	dir := testRepo(t)
 	home := t.TempDir()
-	h := newHub(map[string]string{}, filepath.Join(t.TempDir(), "state.json"))
+	h := newHub(map[string]string{}, filepath.Join(settledDir(t), "state.json"))
 	m := &mcpServer{hub: h}
 	session := func(title string) (*Agent, Meta) {
-		cwd, branch, err := addWorktree(dir, home, title)
+		cwd, branch, err := addWorktree("", dir, home, title)
 		if err != nil {
 			t.Fatal(err)
 		}
-		a := wallSession(t, h, Meta{Title: title, Cwd: cwd, Repo: repoRoot(dir), Worktree: cwd, WorkBranch: branch})
-		if _, err := checkpoint(cwd, checkpointRef(a.Meta.ID, 0)); err != nil {
+		a := wallSession(t, h, Meta{Title: title, Cwd: cwd, Repo: repoRoot("", dir), Worktree: cwd, WorkBranch: branch})
+		if _, err := checkpoint("", cwd, checkpointRef(a.Meta.ID, 0)); err != nil {
 			t.Fatal(err)
 		}
 		return a, a.Meta

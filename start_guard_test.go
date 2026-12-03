@@ -184,3 +184,22 @@ func TestACancelledStartTakesItsPromptBack(t *testing.T) {
 		t.Fatal("a cancelled start made a session")
 	}
 }
+
+func TestStartSessionWithoutAnAbsoluteFolderIsRefusedBeforeAskingTheUser(t *testing.T) {
+	h, m, known := guardHub(t)
+	for name, args := range map[string]map[string]any{
+		"cwd instead of folder": {"cwd": known, "prompt": "Find the Heart of Gold", "permission_mode": "auto"},
+		"relative folder":       {"folder": ".", "prompt": "Find the Heart of Gold", "permission_mode": "auto"},
+		"cloud without folder":  {"host": cloudHost, "cwd": known, "prompt": "Find the Heart of Gold"},
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_, err := m.callCtx(ctx, "start_session", args)
+		cancel()
+		if err == nil || !strings.Contains(err.Error(), "folder") {
+			t.Errorf("%s: %v, want a refusal naming folder", name, err)
+		}
+	}
+	if len(h.Agents()) != 0 {
+		t.Fatal("a start without an absolute folder started a session")
+	}
+}

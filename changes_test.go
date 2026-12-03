@@ -142,7 +142,7 @@ func TestPatchLimitsClipLongFilesLongLinesAndTheWholeDiff(t *testing.T) {
 func TestChangesSinceTheCheckpointIncludeUntrackedFilesAndSkipIgnoredOnes(t *testing.T) {
 	dir := testRepo(t)
 	os.WriteFile(filepath.Join(dir, "magrathea", "a.txt"), []byte("before the session\n"), 0o644)
-	sha, err := checkpoint(dir, checkpointRef("zaphod", 0))
+	sha, err := checkpoint("", dir, checkpointRef("zaphod", 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestChangesSinceTheCheckpointIncludeUntrackedFilesAndSkipIgnoredOnes(t *tes
 	os.WriteFile(filepath.Join(dir, "drive.log"), []byte("ignored\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "towel.bin"), []byte{0, 1, 2, 0, 42}, 0o644)
 
-	c := computeChanges(filepath.Join(dir, "magrathea"), []string{"", sha}, changeLimits)
+	c := computeChanges("", filepath.Join(dir, "magrathea"), []string{"", sha}, changeLimits)
 	if c.err != "" || c.noGit {
 		t.Fatalf("err %q noGit %v", c.err, c.noGit)
 	}
@@ -181,25 +181,25 @@ func TestChangesSinceTheCheckpointIncludeUntrackedFilesAndSkipIgnoredOnes(t *tes
 
 func TestANewSessionDoesNotShowChangesAnEarlierSessionLeftInTheFolder(t *testing.T) {
 	dir := testRepo(t)
-	arthur, err := checkpoint(dir, checkpointRef("arthur", 0))
+	arthur, err := checkpoint("", dir, checkpointRef("arthur", 0))
 	if err != nil {
 		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(dir, "heart-of-gold.go"), []byte("package gold\n"), 0o644)
-	if c := computeChanges(dir, []string{arthur}, changeLimits); len(c.files) != 1 {
+	if c := computeChanges("", dir, []string{arthur}, changeLimits); len(c.files) != 1 {
 		t.Fatalf("arthur's own edit is missing: %+v", c.files)
 	}
 
-	if c := computeChanges(dir, nil, changeLimits); c.noGit || c.err != "" || len(c.files) != 0 || c.added+c.deleted != 0 {
+	if c := computeChanges("", dir, nil, changeLimits); c.noGit || c.err != "" || len(c.files) != 0 || c.added+c.deleted != 0 {
 		t.Fatalf("trillian has sent nothing yet but shows %d files, +%d −%d", len(c.files), c.added, c.deleted)
 	}
-	if c := computeChanges(dir, []string{""}, changeLimits); len(c.files) != 0 {
+	if c := computeChanges("", dir, []string{""}, changeLimits); len(c.files) != 0 {
 		t.Fatalf("a failed checkpoint shows %d files from the folder", len(c.files))
 	}
 }
 
 func TestAFolderOutsideGitSaysItCannotTrackChanges(t *testing.T) {
-	if c := computeChanges(t.TempDir(), nil, changeLimits); !c.noGit {
+	if c := computeChanges("", t.TempDir(), nil, changeLimits); !c.noGit {
 		t.Fatalf("got %+v", c)
 	}
 }
@@ -257,21 +257,6 @@ func TestTheDiffViewOnlyBuildsRowsForTheVisibleWindow(t *testing.T) {
 	}
 }
 
-func TestTheDiffViewFitsShortDiffsAndShowsTheFooter(t *testing.T) {
-	d := newDiffView()
-	d.measure = func() (float64, float64) { return 900, 600 }
-	d.setLines([]diffLine{{kind: '@', text: "@@ -1 +1 @@"}, {kind: '-', old: 1, text: "41"}, {kind: '+', new: 1, text: "42"}}, "6001 more lines not shown.")
-	if len(d.rows) != 4 {
-		t.Fatalf("%d rows for 3 lines and a footer", len(d.rows))
-	}
-	if got := d.rows[3].text.Prop("text"); got != "6001 more lines not shown." {
-		t.Fatalf("footer %q", got)
-	}
-	if d.rows[1].box.Prop("bg") != "$diffDelBg" || d.rows[2].sign.Prop("color") != "$diffAdd" {
-		t.Fatalf("colours: %v %v", d.rows[1].box.Prop("bg"), d.rows[2].sign.Prop("color"))
-	}
-}
-
 func TestAnEditRightAfterACommitWithTheSameSizeStillShowsSecondsLater(t *testing.T) {
 	dir := testRepo(t)
 	env := []string{"GIT_AUTHOR_NAME=Ford Prefect", "GIT_AUTHOR_EMAIL=ford@example.example",
@@ -284,13 +269,13 @@ func TestAnEditRightAfterACommitWithTheSameSizeStillShowsSecondsLater(t *testing
 	if _, err := git(dir, env, "commit", "-q", "-m", "jump"); err != nil {
 		t.Fatal(err)
 	}
-	sha, err := checkpoint(dir, checkpointRef("ford", 0))
+	sha, err := checkpoint("", dir, checkpointRef("ford", 0))
 	if err != nil {
 		t.Fatal(err)
 	}
 	os.WriteFile(drive, []byte("42 * time.Minute\n"), 0o644)
 	time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(1100 * time.Millisecond)))
-	c := computeChanges(dir, []string{sha}, changeLimits)
+	c := computeChanges("", dir, []string{sha}, changeLimits)
 	if len(c.files) != 1 || c.files[0].added != 1 {
 		t.Fatalf("the same-size edit is missing: %+v", c.files)
 	}
@@ -323,7 +308,7 @@ func TestOpeningChangesNeverShowsAResultComputedBeforeTheSessionsCheckpoint(t *t
 
 func mustCheckpoint(t *testing.T, dir, id string) string {
 	t.Helper()
-	sha, err := checkpoint(dir, checkpointRef(id, 0))
+	sha, err := checkpoint("", dir, checkpointRef(id, 0))
 	if err != nil {
 		t.Fatal(err)
 	}

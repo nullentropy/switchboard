@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"path"
+	"reflect"
 	"strings"
 
 	caution "github.com/nullentropy/caution"
@@ -33,40 +34,45 @@ type changesPane struct {
 
 func newChangesPane(f *focusView) *changesPane {
 	p := &changesPane{f: f}
-	p.chipStat = caution.RichText().FontSize(11)
-	p.chip = caution.Panel().H(28).Radius(7).Bg("$panelAlt").Border("$edgeSoft", 1)
-	if f.a != f.v.hub.Dispatcher {
-		p.c, p.have = f.v.hub.changesOf(f.a)
-		f.v.hub.ensureChanges(f.a)
+	p.chipStat = caution.RichText().FontSize(11).W(0)
+	p.chip = caution.Panel().H(28).W(0).Clips().Radius(7).Bg("$panelAlt").Border("$edgeSoft", 1)
+	if f.a == f.v.hub.Dispatcher {
+		return p
 	}
-	p.drawChip()
-	return p
-}
-
-func (p *changesPane) drawChip() {
-	if p.f.a == p.f.v.hub.Dispatcher {
-		p.chip.W(0)
-		return
-	}
-	label := "Changes"
-	w := textW(label, 12, false) + 40
-	var spans []caution.Span
-	if p.have && (p.c.added > 0 || p.c.deleted > 0) {
-		spans = append(statSpans(p.c.added, p.c.deleted), noteSpans(len(p.c.notes))...)
-		w += textW(diffStat(p.c.added, p.c.deleted), 11, true) + noteSpansW(len(p.c.notes), 11) + 8
-	}
-	p.chipStat.SetSpans(spans...).W(max(0, w-textW(label, 12, false)-40))
-	p.chip.Clear()
-	p.chip.W(w).Kids(
+	p.chip.Kids(
 		caution.HStack().Gap(6).Align("center").Anchor(caution.A{Left: px(9), CenterY: px(0)}).Kids(
 			icon(icBranch, 13, "$inkDim"),
-			caution.Label(label).FontSize(12).Weight(550).Color("$inkDim"),
+			caution.Label(chipLabel).FontSize(12).Weight(550).Color("$inkDim"),
 			p.chipStat,
 		),
 		caution.Glass().HoverFill("$hover").Anchor(fill()).
 			Tip("What this session changed in its folder ("+platform.ShiftLabel+platform.ModLabel+"C)").
 			OnPick(func(_, _ float64, _ *caution.Node) { p.toggle() }),
 	)
+	p.c, p.have = f.v.hub.changesOf(f.a)
+	f.v.hub.ensureChanges(f.a)
+	p.drawChip()
+	return p
+}
+
+const chipLabel = "Changes"
+
+func (p *changesPane) drawChip() {
+	if p.f.a == p.f.v.hub.Dispatcher || !p.have || p.c.err != "" {
+		return
+	}
+	if p.c.noGit || len(p.c.files) == 0 {
+		p.chip.W(0)
+		return
+	}
+	var spans []caution.Span
+	statW := 0.0
+	if p.c.added > 0 || p.c.deleted > 0 {
+		spans = append(statSpans(p.c.added, p.c.deleted), noteSpans(len(p.c.notes))...)
+		statW = textW(diffStat(p.c.added, p.c.deleted), 11, true) + noteSpansW(len(p.c.notes), 11) + 8
+	}
+	p.chipStat.SetSpans(spans...).W(statW)
+	p.chip.W(textW(chipLabel, 12, false) + 40 + statW)
 }
 
 func statSpans(added, deleted int) []caution.Span {
@@ -166,6 +172,9 @@ func (p *changesPane) diffSize() (float64, float64) {
 }
 
 func (p *changesPane) show(c changes) {
+	if p.have && sameChanges(p.c, c) {
+		return
+	}
 	p.c, p.have = c, true
 	p.drawChip()
 	if p.isOpen() {
@@ -202,7 +211,11 @@ func (p *changesPane) render() {
 	if len(c.files) == 1 {
 		files = "file"
 	}
-	p.sum.SetText(fmt.Sprintf("Since the session started · %d %s · %s", len(c.files), files, diffStat(c.added, c.deleted)))
+	sum := fmt.Sprintf("Since the session started · %d %s · %s", len(c.files), files, diffStat(c.added, c.deleted))
+	if c.stale {
+		sum += " · as of before " + c.on + " went offline"
+	}
+	p.sum.SetText(sum)
 	for i, fd := range c.files {
 		if i == changesListMax {
 			p.list.Add(caution.Label(fmt.Sprintf("%d more files", len(c.files)-changesListMax)).FontSize(12).Color("$inkFaint"))
@@ -400,8 +413,16 @@ func (t *tile) showChanges(c changes, ok bool) {
 	t.diff.SetSpans(statSpans(c.added, c.deleted)...).W(textW(diffStat(c.added, c.deleted), 11, true) + 4)
 }
 
+func sameChanges(a, b changes) bool {
+	a.took, b.took = 0, 0
+	return reflect.DeepEqual(a, b)
+}
+
 func (v *View) changesReady(a *Agent) {
 	c, ok := v.hub.changesOf(a)
+	if !ok {
+		return
+	}
 	if t := v.tiles[a]; t != nil {
 		t.showChanges(c, ok)
 	}

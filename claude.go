@@ -2,13 +2,17 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"switchboard/platform"
 	"time"
 )
 
@@ -37,12 +41,18 @@ func claudeArgs(m Meta, extra []string) []string {
 }
 
 func (claudeDriver) launch(a *Agent) (*proc, error) {
-	if err := checkBin(a.hub, "claude"); err != nil {
-		return nil, err
-	}
 	a.mu.Lock()
 	m := a.Meta
 	a.mu.Unlock()
+	if err := checkBinOn(a.hub, m.Host, m.Account, "claude"); err != nil {
+		return nil, err
+	}
+	if err := claudeSignedIn(a.hub, m); err != nil {
+		return nil, err
+	}
+	if m.Mode == "bypassPermissions" && isContainer(m.Host) && runsAsRoot(m.Host) {
+		return nil, fmt.Errorf("Claude refuses bypass mode as root, and %s runs commands as root; set a user for it in Settings > Hosts, or pick another mode", m.Host)
+	}
 	var extra []string
 	if a.extraArgs != nil {
 		extra = a.extraArgs()
@@ -50,15 +60,14 @@ func (claudeDriver) launch(a *Agent) (*proc, error) {
 		extra = a.hub.sessionMCPArgs(a)
 	}
 	args := claudeArgs(m, extra)
-	var p *proc
-	p, err := startProc(a, a.hub.bin("claude"), args, func(line []byte) {
+	p, err := startProc(a, a.hub.binFor(m.Host, "claude"), args, func(p *proc, line []byte) {
 		var msg map[string]any
 		if json.Unmarshal(line, &msg) != nil {
 			return
 		}
 		a.event(func() bool { return claudeApply(a, p, msg) })
 	})
-	if i := slices.Index(args, "--mcp-config"); i >= 0 && i+1 < len(args) {
+	if i := slices.Index(args, "--mcp-config"); i >= 0 && i+1 < len(args) && m.Host == "" {
 		cfg := args[i+1]
 		if err != nil {
 			_ = os.Remove(cfg)
@@ -187,7 +196,7 @@ func claudeApply(a *Agent, p *proc, m map[string]any) bool {
 		a.clearConversation()
 		return true
 	case "rate_limit_event":
-		claudeLimits(a.hub, m)
+		claudeLimits(a.hub, accountKey(a.Meta), m)
 		return false
 	case "assistant":
 		msg, _ := m["message"].(map[string]any)
@@ -216,7 +225,7 @@ func claudeApply(a *Agent, p *proc, m map[string]any) bool {
 				if bg, _ := input["run_in_background"].(bool); bg {
 					a.Entries[a.toolIdx[id]].BG = true
 				}
-				if (name == "Task" || name == "Agent") && !a.replaying {
+				if (name == "Task" || name == "Agent") && (!a.replaying || a.liveReplay) {
 					if a.subs == nil {
 						a.subs = map[string]*Sub{}
 					}
@@ -338,7 +347,7 @@ func claudeSub(a *Agent, parent string, m map[string]any) bool {
 }
 
 func claudeTask(a *Agent, sub string, m map[string]any) bool {
-	if a.replaying {
+	if a.replaying && !a.liveReplay {
 		return false
 	}
 	if owned, _ := m["owned_by_subagent"].(bool); owned {
@@ -473,20 +482,113 @@ func resultText(c any) string {
 
 var slugRE = regexp.MustCompile(`[^a-zA-Z0-9]`)
 
+func claudeConfigDir(h *Hub, m Meta) string {
+	var env []string
+	if h != nil {
+		env = h.Settings().accountEnv(m.Host, m.Account)
+	}
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "CLAUDE_CONFIG_DIR="); ok && v != "" {
+			return remoteHome(m.Host, v)
+		}
+	}
+	if m.Host == "" {
+		if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
+			return expandHome(d)
+		}
+		home, _ := os.UserHomeDir()
+		return filepath.Join(home, ".claude")
+	}
+	if d := hostLoginVar(m.Host, "CLAUDE_CONFIG_DIR"); d != "" {
+		return remoteHome(m.Host, d)
+	}
+	return remoteHome(m.Host, "~/.claude")
+}
+
+func hostLoginVar(on, key string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	info, err := hosts.get(on).Info(ctx)
+	if err != nil {
+		return ""
+	}
+	for _, kv := range info.Env {
+		if v, ok := strings.CutPrefix(kv, key+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
 func claudeProjectDir(cwd string) string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".claude", "projects", slugRE.ReplaceAllString(realPath(cwd), "-"))
+	return claudeProjectDirIn(claudeConfigDir(nil, Meta{}), realPath(cwd))
+}
+
+func claudeProjectDirIn(conf, realCwd string) string {
+	return filepath.Join(conf, "projects", slugRE.ReplaceAllString(realCwd, "-"))
+}
+
+func claudeProjectDirOn(conf, realCwd string) string {
+	return path.Join(conf, "projects", slugRE.ReplaceAllString(realCwd, "-"))
+}
+
+func claudeTranscript(h *Hub, m Meta) ([]byte, error) {
+	if m.Host == "" {
+		return os.ReadFile(filepath.Join(claudeProjectDirIn(claudeConfigDir(h, m), realPath(m.Cwd)), m.ID+".jsonl"))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	hh := hosts.get(m.Host)
+	cwd, err := hh.RealPath(ctx, m.Cwd)
+	if err != nil {
+		cwd = path.Clean(m.Cwd)
+	}
+	file := claudeProjectDirOn(claudeConfigDir(h, m), cwd) + "/" + m.ID + ".jsonl"
+	st, err := hh.Stat(ctx, file)
+	if err != nil {
+		return nil, err
+	}
+	cache := transcriptCache(m)
+	if cache != "" {
+		if cst, err := os.Stat(cache); err == nil && cst.Size() == st.Size && cst.ModTime().Equal(st.Mod) {
+			return os.ReadFile(cache)
+		}
+	}
+	b, err := hh.ReadFile(ctx, file, 0)
+	if err != nil {
+		return nil, err
+	}
+	if cache != "" {
+		_ = os.MkdirAll(filepath.Dir(cache), 0o700)
+		if os.WriteFile(cache, b, 0o600) == nil {
+			_ = os.Chtimes(cache, st.Mod, st.Mod)
+		}
+	}
+	return b, nil
+}
+
+func transcriptCache(m Meta) string {
+	base, err := platform.DataDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(base, "switchboard", "transcripts", slug(m.Host), m.ID+".jsonl")
 }
 
 func (claudeDriver) history(a *Agent) {
-	f, err := os.Open(filepath.Join(claudeProjectDir(a.Meta.Cwd), a.Meta.ID+".jsonl"))
+	b, err := claudeTranscript(a.hub, a.Meta)
 	if err != nil {
 		return
 	}
-	defer f.Close()
+	claudeReplay(a, b)
+}
+
+func claudeReplay(a *Agent, b []byte) { claudeReplayUntil(a, b, time.Time{}) }
+
+func claudeReplayUntil(a *Agent, b []byte, until time.Time) {
 	a.replaying = true
 	defer func() { a.replaying = false }()
-	sc := bufio.NewScanner(f)
+	sc := bufio.NewScanner(bytes.NewReader(b))
 	sc.Buffer(make([]byte, 0, 1<<20), 64<<20)
 	for sc.Scan() {
 		var m map[string]any
@@ -498,36 +600,43 @@ func (claudeDriver) history(a *Agent) {
 		}
 		if ts, _ := m["timestamp"].(string); ts != "" {
 			if at, err := time.Parse(time.RFC3339, ts); err == nil {
+				if !until.IsZero() && !at.Before(until) {
+					break
+				}
 				a.lastAt = at
 			}
 		}
-		switch m["type"] {
-		case "assistant":
-			claudeApply(a, nil, m)
-		case "system":
-			if m["subtype"] == "compact_boundary" {
-				claudeCompacted(a, m)
-			}
-		case "user":
-			meta, _ := m["isMeta"].(bool)
-			summary, _ := m["isCompactSummary"].(bool)
-			if meta || summary {
-				continue
-			}
-			msg, _ := m["message"].(map[string]any)
-			if t, ok := msg["content"].(string); ok {
-				if t = a.replayWidgetReplies(t); t != "" && !strings.HasPrefix(t, "<") {
-					a.addEntry(Entry{Kind: EntryUser, Text: t})
-				}
-				continue
-			}
-			if e, ok := claudeReplayUser(msg["content"]); ok {
-				a.addEntry(e)
-				continue
-			}
-			claudeApply(a, nil, m)
-		}
+		claudeReplayLine(a, m)
 	}
 	a.State = Stopped
 	a.Activity = ""
+}
+
+func claudeReplayLine(a *Agent, m map[string]any) {
+	switch m["type"] {
+	case "assistant":
+		claudeApply(a, nil, m)
+	case "system":
+		if m["subtype"] == "compact_boundary" {
+			claudeCompacted(a, m)
+		}
+	case "user":
+		meta, _ := m["isMeta"].(bool)
+		summary, _ := m["isCompactSummary"].(bool)
+		if meta || summary {
+			return
+		}
+		msg, _ := m["message"].(map[string]any)
+		if t, ok := msg["content"].(string); ok {
+			if t = a.replayWidgetReplies(t); t != "" && !strings.HasPrefix(t, "<") {
+				a.addEntry(Entry{Kind: EntryUser, Text: t})
+			}
+			return
+		}
+		if e, ok := claudeReplayUser(msg["content"]); ok {
+			a.addEntry(e)
+			return
+		}
+		claudeApply(a, nil, m)
+	}
 }

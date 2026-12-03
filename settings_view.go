@@ -40,6 +40,7 @@ var settingsTabs = []settingsTab{
 	{"Appearance", icLayers},
 	{"Animations", icSparkles},
 	{"Agents", icBot},
+	{"Hosts", icTerminal},
 }
 
 func (p *settingsPane) build(tab string) {
@@ -52,6 +53,8 @@ func (p *settingsPane) build(tab string) {
 		p.animations()
 	case "Agents":
 		p.agents()
+	case "Hosts":
+		p.hosts()
 	}
 }
 
@@ -63,6 +66,8 @@ func paneShape(v *View, tab string, set Settings) string {
 		return strings.Join(spriteNames(set), ",")
 	case "Agents":
 		return agentsShape(v, set)
+	case "Hosts":
+		return hostsShape(set)
 	}
 	return ""
 }
@@ -352,7 +357,7 @@ func (p *settingsPane) appearance() {
 	p.syncs = append(p.syncs, func(set Settings) { syncSelected(pickUI, uiIndex(set)) })
 	p.body.Add(caution.Panel().H(22))
 	p.row("Interface", interfaceHelp(), pickUI)
-	p.row("", "Go back to the built-in layout. Your saved interfaces stay in the list.",
+	p.row("", "Go back to the built-in layout.",
 		caution.Button("Reset to Default").OnClick(func() { v.useUI("") }))
 }
 
@@ -549,7 +554,7 @@ func (p *settingsPane) agents() {
 	p.syncs = append(p.syncs, func(set Settings) { syncSelected(mode, modeIndex(set)) })
 	p.row("Permissions", "What a session may do before it asks you.", mode)
 
-	p.section("Limits", "Codex and Gemini sessions report no cost, so the goal spend cap cannot count them. A "+policyFile+" in a repo can lower these limits and the allowed permission modes for sessions there, never raise them.")
+	p.section("Limits", "Codex and Gemini sessions report no cost, so the goal spend cap cannot count them. A "+policyFile+" in a repo can lower these limits and the allowed permission modes for sessions there, but not raise them.")
 	capName := func(set Settings) string {
 		if c := set.sessionCap(); c > 0 {
 			return fmt.Sprint(c)
@@ -571,7 +576,7 @@ func (p *settingsPane) agents() {
 		})
 	})
 	p.syncs = append(p.syncs, func(set Settings) { syncSelected(sessCap, indexOf(capNames, capName(set))) })
-	p.row("Running sessions", "The most sessions the dispatcher runs at once, counting those working or waiting on you. Past it, a new session waits and starts when one finishes. Sessions you start yourself are never held.", sessCap)
+	p.row("Running sessions", "The most sessions the dispatcher runs at once, counting those working or waiting on you. Past it, a new session waits and starts when one finishes. Sessions you start yourself do not wait.", sessCap)
 
 	goalName := func(set Settings) string {
 		if set.GoalCapUSD > 0 {

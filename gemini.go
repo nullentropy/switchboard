@@ -38,18 +38,18 @@ func geminiServers(url string, http bool) []any {
 }
 
 func (d *geminiDriver) launch(a *Agent) (*proc, error) {
-	if err := checkBin(a.hub, "gemini"); err != nil {
-		return nil, err
-	}
 	a.mu.Lock()
 	m := a.Meta
 	a.mu.Unlock()
+	if err := checkBinOn(a.hub, m.Host, m.Account, "gemini"); err != nil {
+		return nil, err
+	}
 	args := []string{"--acp"}
 	if m.Model != "" {
 		args = append(args, "-m", m.Model)
 	}
-	var p *proc
-	p, err := startProc(a, a.hub.bin("gemini"), args, func(line []byte) {
+	mcpURL := a.hub.sessionMCPURL(a)
+	p, err := startProc(a, a.hub.binFor(m.Host, "gemini"), args, func(p *proc, line []byte) {
 		if msg, ok := p.route(line); ok {
 			d.handle(a, p, msg)
 		}
@@ -75,7 +75,7 @@ func (d *geminiDriver) launch(a *Agent) (*proc, error) {
 		} `json:"agentCapabilities"`
 	}
 	_ = json.Unmarshal(raw, &caps)
-	servers := geminiServers(a.hub.sessionMCPURL(a), caps.Agent.MCP.HTTP)
+	servers := geminiServers(mcpURL, caps.Agent.MCP.HTTP)
 	session := m.Thread
 	if session != "" {
 		a.mu.Lock()
@@ -104,6 +104,9 @@ func (d *geminiDriver) launch(a *Agent) (*proc, error) {
 		raw, err := p.call("session/new", map[string]any{"cwd": m.Cwd, "mcpServers": servers}, 120*time.Second)
 		if err != nil {
 			if strings.Contains(err.Error(), "missing or not configured") || strings.Contains(err.Error(), "auth") {
+				if m.Host != "" {
+					return fail(fmt.Errorf("Gemini is not logged in on %s. Run `%s` in a terminal once to log in, or set GEMINI_API_KEY in the host's shell profile, then send again.", m.Host, terminal(m.Host, "gemini")))
+				}
 				return fail(errors.New("Gemini is not logged in. Run `gemini` in a terminal once to log in, or set GEMINI_API_KEY, then send again."))
 			}
 			return fail(fmt.Errorf("start a Gemini session: %w", err))
@@ -143,30 +146,34 @@ func (d *geminiDriver) send(a *Agent, text string, imgs []Image) error {
 	go func() {
 		raw, err := p.call("session/prompt", map[string]any{"sessionId": session,
 			"prompt": prompt}, 24*time.Hour)
-		var res struct {
-			StopReason string `json:"stopReason"`
-		}
-		_ = json.Unmarshal(raw, &res)
-		a.event(func() bool {
-			d.flush(a)
-			errText := ""
-			switch {
-			case err != nil && errors.Is(err, errExited):
-				return false
-			case err != nil:
-				errText = err.Error()
-			case res.StopReason == "max_tokens":
-				errText = "Gemini ran out of context."
-			case res.StopReason == "max_turn_requests":
-				errText = "Gemini stopped after too many steps in one turn."
-			case res.StopReason == "refusal":
-				errText = "Gemini refused."
-			}
-			a.turnEnd(errText)
-			return true
-		})
+		d.promptDone(a, raw, err)
 	}()
 	return nil
+}
+
+func (d *geminiDriver) promptDone(a *Agent, raw json.RawMessage, err error) {
+	var res struct {
+		StopReason string `json:"stopReason"`
+	}
+	_ = json.Unmarshal(raw, &res)
+	a.event(func() bool {
+		d.flush(a)
+		errText := ""
+		switch {
+		case err != nil && errors.Is(err, errExited):
+			return false
+		case err != nil:
+			errText = err.Error()
+		case res.StopReason == "max_tokens":
+			errText = "Gemini ran out of context."
+		case res.StopReason == "max_turn_requests":
+			errText = "Gemini stopped after too many steps in one turn."
+		case res.StopReason == "refusal":
+			errText = "Gemini refused."
+		}
+		a.turnEnd(errText)
+		return true
+	})
 }
 
 func (d *geminiDriver) interrupt(a *Agent) {

@@ -1,16 +1,14 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"sort"
 	"strings"
+	"switchboard/host"
 	"time"
 	"unicode"
-
-	"switchboard/platform"
 )
 
 type slashCmd struct {
@@ -26,70 +24,79 @@ type claudeInit struct {
 	} `json:"models"`
 }
 
-func (h *Hub) claudeInitialize(dir string) (*claudeInit, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	cmd := platform.CommandContext(ctx, h.bin("claude"), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose")
-	cmd.Dir = dir
-	stdin, err := cmd.StdinPipe()
+func (h *Hub) oneShot(on string, env []string, argv []string, dir string, lines []string, timeout time.Duration, pick func([]byte) bool) ([]byte, error) {
+	got := make(chan []byte, 1)
+	p, err := h.hostFor(on).Start(host.Spec{Argv: argv, Dir: dir, Env: env}, func(line []byte) {
+		if pick(line) {
+			select {
+			case got <- append([]byte(nil), line...):
+			default:
+			}
+		}
+	})
 	if err != nil {
-		return nil, err
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	cmd.Cancel = func() error {
-		platform.KillTree(cmd.Process)
-		return nil
-	}
-	if err := h.start(cmd, false); err != nil {
 		return nil, err
 	}
 	defer func() {
-		stdin.Close()
-		platform.KillTree(cmd.Process)
-		cmd.Wait()
-		h.reaped(cmd.Process)
+		_ = p.CloseInput()
+		p.Kill()
 	}()
-	req, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": "commands", "request": map[string]any{"subtype": "initialize"}})
-	if _, err := stdin.Write(append(req, '\n')); err != nil {
-		return nil, err
-	}
-	sc := bufio.NewScanner(stdout)
-	sc.Buffer(make([]byte, 0, 1<<20), 16<<20)
-	for sc.Scan() {
-		var m struct {
-			Type     string `json:"type"`
-			Response struct {
-				RequestID string     `json:"request_id"`
-				Response  claudeInit `json:"response"`
-			} `json:"response"`
-		}
-		if json.Unmarshal(sc.Bytes(), &m) == nil && m.Type == "control_response" && m.Response.RequestID == "commands" {
-			return &m.Response.Response, nil
+	for _, l := range lines {
+		if err := p.Write([]byte(l + "\n")); err != nil {
+			return nil, err
 		}
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	select {
+	case b := <-got:
+		return b, nil
+	case <-p.Done():
+		select {
+		case b := <-got:
+			return b, nil
+		default:
+		}
+		return nil, errors.New(argv[0] + " exited without answering")
+	case <-time.After(timeout):
+		return nil, context.DeadlineExceeded
 	}
-	if err := sc.Err(); err != nil {
-		return nil, err
-	}
-	return nil, errors.New("claude exited without answering initialize")
 }
 
-func (h *Hub) commands(provider, dir string) []slashCmd {
+type claudeInitReply struct {
+	Type     string `json:"type"`
+	Response struct {
+		RequestID string     `json:"request_id"`
+		Response  claudeInit `json:"response"`
+	} `json:"response"`
+}
+
+func (h *Hub) claudeInitialize(on string, env []string, dir string) (*claudeInit, error) {
+	req, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": "commands", "request": map[string]any{"subtype": "initialize"}})
+	line, err := h.oneShot(on, env, []string{h.binFor(on, "claude"), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"},
+		dir, []string{string(req)}, 30*time.Second, func(b []byte) bool {
+			var m claudeInitReply
+			return json.Unmarshal(b, &m) == nil && m.Type == "control_response" && m.Response.RequestID == "commands"
+		})
+	if err != nil {
+		return nil, err
+	}
+	var m claudeInitReply
+	_ = json.Unmarshal(line, &m)
+	return &m.Response.Response, nil
+}
+
+func (h *Hub) commands(on, account, provider, dir string) []slashCmd {
 	if provider != "" && provider != "claude" {
 		return nil
 	}
+	env := h.Settings().accountEnv(on, account)
+	key := on + "\x00" + strings.Join(env, "\x00") + "\x00" + dir
 	h.mu.Lock()
-	cached, ok := h.cmds[dir]
+	cached, ok := h.cmds[key]
 	h.mu.Unlock()
 	if ok {
 		return cached
 	}
-	info, err := h.claudeInitialize(dir)
+	info, err := h.claudeInitialize(on, env, dir)
 	if err != nil {
 		return nil
 	}
@@ -98,7 +105,7 @@ func (h *Hub) commands(provider, dir string) []slashCmd {
 	if h.cmds == nil {
 		h.cmds = map[string][]slashCmd{}
 	}
-	h.cmds[dir] = cmds
+	h.cmds[key] = cmds
 	h.mu.Unlock()
 	return cmds
 }

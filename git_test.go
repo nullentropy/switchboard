@@ -5,11 +5,28 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
+
+func settledDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "sbtest-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for i := 0; i < 50 && os.RemoveAll(dir) != nil; i++ {
+			time.Sleep(100 * time.Millisecond)
+		}
+		time.Sleep(200 * time.Millisecond)
+		_ = os.RemoveAll(dir)
+	})
+	return dir
+}
 
 func testRepo(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := settledDir(t)
 	run := func(args ...string) {
 		if _, err := git(dir, []string{"GIT_AUTHOR_NAME=Arthur Dent", "GIT_AUTHOR_EMAIL=arthur@example.example",
 			"GIT_COMMITTER_NAME=Arthur Dent", "GIT_COMMITTER_EMAIL=arthur@example.example"}, args...); err != nil {
@@ -42,7 +59,7 @@ func TestRestoringACheckpointPutsTheFilesBackAndLeavesTheBranchAndIndexAlone(t *
 	os.WriteFile(filepath.Join(dir, "towel.txt"), []byte("mine"), 0o644)
 	statusBefore, _ := git(dir, nil, "status", "--porcelain")
 
-	sha, err := checkpoint(filepath.Join(dir, "magrathea"), checkpointRef("s1", 0))
+	sha, err := checkpoint("", filepath.Join(dir, "magrathea"), checkpointRef("s1", 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +68,7 @@ func TestRestoringACheckpointPutsTheFilesBackAndLeavesTheBranchAndIndexAlone(t *
 	os.Remove(filepath.Join(dir, "towel.txt"))
 	os.WriteFile(filepath.Join(dir, "build.log"), []byte("ignored"), 0o644)
 
-	if err := restoreCheckpoint(dir, sha); err != nil {
+	if err := restoreCheckpoint("", dir, sha); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, filepath.Join(dir, "magrathea", "a.txt")); got != "two" {
@@ -72,7 +89,7 @@ func TestRestoringACheckpointPutsTheFilesBackAndLeavesTheBranchAndIndexAlone(t *
 	if b, _ := git(dir, nil, "branch", "--show-current"); b != "main" {
 		t.Errorf("branch is %q", b)
 	}
-	dropCheckpoints(dir, "s1")
+	dropCheckpoints("", dir, "s1")
 	if refs, _ := git(dir, nil, "for-each-ref", "refs/switchboard/"); refs != "" {
 		t.Errorf("refs left: %q", refs)
 	}
@@ -81,17 +98,17 @@ func TestRestoringACheckpointPutsTheFilesBackAndLeavesTheBranchAndIndexAlone(t *
 func TestAWorktreeKeepsTheSubfolderAndIsRemovedWithItsBranch(t *testing.T) {
 	dir := testRepo(t)
 	home := t.TempDir()
-	cwd, branch, err := addWorktree(filepath.Join(dir, "magrathea"), home, "find-the-question")
+	cwd, branch, err := addWorktree("", filepath.Join(dir, "magrathea"), home, "find-the-question")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if filepath.Base(cwd) != "magrathea" || read(t, filepath.Join(cwd, "a.txt")) != "one" {
 		t.Fatalf("cwd %s", cwd)
 	}
-	if root := repoRoot(cwd); root != repoRoot(dir) {
-		t.Fatalf("repo of the worktree is %q, want %q", root, repoRoot(dir))
+	if root := repoRoot("", cwd); root != repoRoot("", dir) {
+		t.Fatalf("repo of the worktree is %q, want %q", root, repoRoot("", dir))
 	}
-	m := Meta{Cwd: cwd, Repo: repoRoot(dir), Worktree: filepath.Dir(cwd), WorkBranch: branch}
+	m := Meta{Cwd: cwd, Repo: repoRoot("", dir), Worktree: filepath.Dir(cwd), WorkBranch: branch}
 	if left, _ := worktreeLeftovers(m); left != "" {
 		t.Fatalf("a fresh worktree has leftovers: %s", left)
 	}
@@ -121,11 +138,11 @@ func TestIgnoredFilesInAWorktreeAreLeftoversAndAreNamed(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, ".git", "info", "exclude"), []byte(".env\nbabel-fish/\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cwd, branch, err := addWorktree(dir, t.TempDir(), "deep-thought")
+	cwd, branch, err := addWorktree("", dir, settledDir(t), "deep-thought")
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := Meta{Cwd: cwd, Repo: repoRoot(dir), Worktree: cwd, WorkBranch: branch}
+	m := Meta{Cwd: cwd, Repo: repoRoot("", dir), Worktree: cwd, WorkBranch: branch}
 	os.WriteFile(filepath.Join(cwd, ".env"), []byte("ANSWER=42"), 0o600)
 	os.MkdirAll(filepath.Join(cwd, "babel-fish"), 0o755)
 	os.WriteFile(filepath.Join(cwd, "babel-fish", "ear.txt"), []byte("translate"), 0o644)

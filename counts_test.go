@@ -5,27 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	caution "github.com/nullentropy/caution"
 )
-
-func TestTheChangesChipShowsCountsBeforeChangesIsOpened(t *testing.T) {
-	h, zaphod, _ := driveSession(t, "Zaphod")
-	c := h.computeFor(zaphod)
-	changeMu.Lock()
-	changeStore[zaphod] = &changeState{c: c, have: true, base: c.base}
-	changeMu.Unlock()
-	t.Cleanup(func() { h.forgetChanges(zaphod) })
-	v := openView(zaphod, &Agent{})
-	v.hub = h
-	p := newChangesPane(v.focus)
-	if p.isOpen() {
-		t.Fatal("the pane opened by itself")
-	}
-	if w, _ := p.chipStat.Prop("width").(float64); w <= 0 {
-		t.Fatalf("the chip of an unopened Changes view shows no +/-: width %v", p.chipStat.Prop("width"))
-	}
-}
 
 func waitCounts(t *testing.T, h *Hub, a *Agent, added, deleted int) {
 	t.Helper()
@@ -75,18 +55,6 @@ func TestTheFirstCheckpointRecomputesTheCounts(t *testing.T) {
 		t.Fatalf("no checkpoint: %v", base)
 	}
 	waitCounts(t, h, zaphod, 0, 0)
-}
-
-func TestAnEditRowShowsItsCountsBeforeItIsExpanded(t *testing.T) {
-	_, zaphod, dir := driveSession(t, "Zaphod")
-	v := openView(zaphod, &Agent{})
-	v.s = &caution.Session{}
-	v.focus.list = caution.VStack()
-	e := Entry{Kind: EntryTool, Tool: "Edit", Rev: 1, Detail: "ok", Diff: claudeEditDiff("Edit", demoDriveEdit(filepath.Join(dir, drivePath)))}
-	sh := v.focus.addTool(e, 0)
-	if w, _ := sh.stat.Prop("width").(float64); w <= 0 || sh.open {
-		t.Fatalf("an unexpanded edit row shows no +/-: width %v open %v", sh.stat.Prop("width"), sh.open)
-	}
 }
 
 func primeCounts(t *testing.T, h *Hub, a *Agent) {

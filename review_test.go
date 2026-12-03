@@ -10,7 +10,7 @@ import (
 func TestANoteSurvivesAnEditAboveItWhileTheDiffIsBeingRead(t *testing.T) {
 	h, zaphod, dir := driveSession(t, "Zaphod")
 	mustAnnotate(t, zaphod, noteArgs("path", drivePath, "start", 10.0, "note", minutesWhy))
-	snap := computeChanges(dir, zaphod.Snapshot().Meta.Checkpoints, changeLimits)
+	snap := computeChanges("", dir, zaphod.Snapshot().Meta.Checkpoints, changeLimits)
 	writeDrive(t, dir, strings.Replace(driveAfter, "import \"time\"\n", "import \"time\"\n\nvar Towel = 42\n", 1))
 
 	c := h.settleNotes(zaphod, zaphod.Snapshot().Meta.Notes, snap)
@@ -68,7 +68,7 @@ func TestConversationsAndRequestsMatchRealRangesNotLooseText(t *testing.T) {
 func TestADiffTooLargeToShowKeepsItsNotesHidden(t *testing.T) {
 	h, zaphod, _ := driveSession(t, "Zaphod")
 	mustAnnotate(t, zaphod, noteArgs("path", drivePath, "start", 10.0, "note", minutesWhy))
-	c := computeChanges(zaphod.Snapshot().Meta.Cwd, zaphod.Snapshot().Meta.Checkpoints, changeLimits)
+	c := computeChanges("", zaphod.Snapshot().Meta.Cwd, zaphod.Snapshot().Meta.Checkpoints, changeLimits)
 	for i := range c.files {
 		c.files[i].tooLarge, c.files[i].lines = true, nil
 	}
@@ -76,7 +76,7 @@ func TestADiffTooLargeToShowKeepsItsNotesHidden(t *testing.T) {
 		t.Fatalf("a too-large diff shows notes: %+v", got.notes)
 	}
 	onlyNote(t, zaphod)
-	c = computeChanges(zaphod.Snapshot().Meta.Cwd, zaphod.Snapshot().Meta.Checkpoints, diffLimits{fileLines: 2, totalLines: 2, lineBytes: 2000})
+	c = computeChanges("", zaphod.Snapshot().Meta.Cwd, zaphod.Snapshot().Meta.Checkpoints, diffLimits{fileLines: 2, totalLines: 2, lineBytes: 2000})
 	h.settleNotes(zaphod, zaphod.Snapshot().Meta.Notes, c)
 	onlyNote(t, zaphod)
 }

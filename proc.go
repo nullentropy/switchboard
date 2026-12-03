@@ -1,25 +1,27 @@
 package main
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os/exec"
 	"strconv"
+	"switchboard/host"
 	"sync"
+	"sync/atomic"
 	"time"
-
-	"switchboard/platform"
 )
 
 type proc struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	wmu    sync.Mutex
-	stderr *tailBuf
-	done   chan struct{}
+	hp       host.Proc
+	stderr   interface{ String() string }
+	done     chan struct{}
+	lost     bool
+	reaped   bool
+	on       string
+	ready    chan struct{}
+	muted    atomic.Bool
+	dmu      sync.Mutex
+	deferred [][]byte
 
 	rmu    sync.Mutex
 	nextID int
@@ -42,30 +44,45 @@ type rpcMsg struct {
 
 var errExited = errors.New("the process exited")
 
-func startProc(a *Agent, bin string, args []string, onLine func([]byte)) (*proc, error) {
-	cmd := platform.Command(bin, args...)
-	cmd.Dir = a.Meta.Cwd
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
+type stderrOf struct{ hp host.Proc }
+
+func (s stderrOf) String() string { return s.hp.Stderr() }
+
+func startProc(a *Agent, bin string, args []string, onLine func(p *proc, line []byte)) (*proc, error) {
+	a.mu.Lock()
+	m := a.Meta
+	a.mu.Unlock()
+	h := a.hub.hostFor(m.Host)
+	if !h.IsLocal() && a.hub.quitting.Load() {
+		return nil, errQuitting
 	}
-	stdout, err := cmd.StdoutPipe()
+	p := &proc{done: make(chan struct{}), waits: map[string]chan rpcMsg{}, on: m.Host, ready: make(chan struct{})}
+	hp, err := h.Start(host.Spec{Argv: append([]string{bin}, args...), Dir: m.Cwd, Env: a.hub.sessionEnv(m),
+		Low: a != a.hub.Dispatcher && a.hub.Settings().lowOn(m.Host), Key: m.ID, Note: a.hub.mcpToken(a)}, func(line []byte) {
+		if line == nil {
+			gapNote(a)
+			return
+		}
+		onLine(p, line)
+	})
 	if err != nil {
-		return nil, err
-	}
-	p := &proc{cmd: cmd, stdin: stdin, stderr: &tailBuf{max: 4096}, done: make(chan struct{}), waits: map[string]chan rpcMsg{}}
-	cmd.Stderr = p.stderr
-	if err := a.hub.start(cmd, a != a.hub.Dispatcher); err != nil {
 		return nil, fmt.Errorf("start %s: %w", bin, err)
 	}
+	p.hp, p.stderr = hp, stderrOf{hp}
+	close(p.ready)
+	if ref, ok := hp.(interface{ Ref() string }); ok {
+		a.mu.Lock()
+		a.Meta.HostProc = ref.Ref()
+		a.mu.Unlock()
+		go a.hub.save()
+	}
 	go func() {
-		sc := bufio.NewScanner(stdout)
-		sc.Buffer(make([]byte, 0, 1<<20), 64<<20)
-		for sc.Scan() {
-			onLine(sc.Bytes())
+		<-hp.Done()
+		err := hp.Err()
+		p.lost = hp.Lost()
+		if r, ok := hp.(interface{ Reaped() bool }); ok {
+			p.reaped = r.Reaped()
 		}
-		err := cmd.Wait()
-		a.hub.reaped(cmd.Process)
 		close(p.done)
 		a.exited(p, err)
 	}()
@@ -77,19 +94,40 @@ func (p *proc) writeJSON(v any) error {
 	if err != nil {
 		return err
 	}
-	p.wmu.Lock()
-	defer p.wmu.Unlock()
-	_, err = p.stdin.Write(append(b, '\n'))
-	return err
+	if p.muted.Load() {
+		p.dmu.Lock()
+		p.deferred = append(p.deferred, b)
+		p.dmu.Unlock()
+		return nil
+	}
+	if p.ready != nil {
+		select {
+		case <-p.ready:
+		case <-p.done:
+			return errExited
+		}
+	}
+	if p.hp == nil {
+		return errExited
+	}
+	return p.hp.Write(append(b, '\n'))
+}
+
+func (p *proc) closeInput() {
+	if p.hp != nil {
+		_ = p.hp.CloseInput()
+	}
 }
 
 func (p *proc) stop() {
-	_ = p.stdin.Close()
+	p.closeInput()
 	go func() {
 		select {
 		case <-p.done:
 		case <-time.After(3 * time.Second):
-			platform.KillTree(p.cmd.Process)
+			if p.hp != nil {
+				p.hp.Kill()
+			}
 		}
 	}()
 }
@@ -102,6 +140,8 @@ func (p *proc) envelope(m map[string]any) map[string]any {
 }
 
 func (p *proc) call(method string, params any, timeout time.Duration) (json.RawMessage, error) {
+	quit := make(chan struct{})
+	defer close(quit)
 	p.rmu.Lock()
 	p.nextID++
 	id := p.nextID
@@ -119,7 +159,7 @@ func (p *proc) call(method string, params any, timeout time.Duration) (json.RawM
 		return m.Result, nil
 	case <-p.done:
 		return nil, fmt.Errorf("%s: %w", method, errExited)
-	case <-time.After(timeout):
+	case <-connectedFor(p.on, timeout, p.done, quit):
 		return nil, fmt.Errorf("%s: no answer after %s", method, timeout)
 	}
 }
@@ -158,24 +198,59 @@ func (p *proc) route(line []byte) (rpcMsg, bool) {
 	return m, m.Method != ""
 }
 
-type tailBuf struct {
-	mu  sync.Mutex
-	b   []byte
-	max int
-}
-
-func (t *tailBuf) Write(b []byte) (int, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.b = append(t.b, b...)
-	if len(t.b) > t.max {
-		t.b = t.b[len(t.b)-t.max:]
+func connectedFor(on string, d time.Duration, stop, quit <-chan struct{}) <-chan time.Time {
+	if on == "" {
+		return time.After(d)
 	}
-	return len(b), nil
+	ch := make(chan time.Time, 1)
+	go func() {
+		const step = 250 * time.Millisecond
+		var spent time.Duration
+		t := time.NewTicker(step)
+		defer t.Stop()
+		for spent < d {
+			select {
+			case <-stop:
+				return
+			case <-quit:
+				return
+			case <-t.C:
+				if hostState(on) == host.Connected {
+					spent += step
+				}
+			}
+		}
+		ch <- time.Now()
+	}()
+	return ch
 }
 
-func (t *tailBuf) String() string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return string(t.b)
+func (p *proc) unansweredReplies(answered map[string]bool) [][]byte {
+	p.dmu.Lock()
+	list := p.deferred
+	p.deferred = nil
+	p.dmu.Unlock()
+	var out [][]byte
+	for _, b := range list {
+		if id := replyID(b); id != "" && !answered[id] {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+func replyID(b []byte) string {
+	var m map[string]any
+	if json.Unmarshal(b, &m) != nil {
+		return ""
+	}
+	if r, _ := m["response"].(map[string]any); m["type"] == "control_response" {
+		id, _ := r["request_id"].(string)
+		return id
+	}
+	if id, ok := m["id"]; ok && m["method"] == nil {
+		raw, _ := json.Marshal(id)
+		return string(raw)
+	}
+	return ""
 }

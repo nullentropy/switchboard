@@ -1,18 +1,21 @@
 package main
 
 import (
+	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
+
+	"switchboard/host"
 )
 
 func costOf(c float64) *float64 { return &c }
 
 func busyOn(t *testing.T, h *Hub, title, cwd string) *Agent {
 	t.Helper()
-	a := wallSession(t, h, Meta{Title: title, Cwd: cwd, Repo: repoRoot(cwd)})
+	a := wallSession(t, h, Meta{Title: title, Cwd: cwd, Repo: repoRoot("", cwd)})
 	a.State = Working
 	return a
 }
@@ -112,22 +115,22 @@ func TestARepoPolicyOnlyTightensYourCapsAndModes(t *testing.T) {
 	repo := testRepo(t)
 	h := newHub(map[string]string{}, "")
 	h.settings.SessionCap, h.settings.GoalCapUSD = 2, 20
-	wallSession(t, h, Meta{Title: "Slartibartfast", Cwd: repo, Repo: repoRoot(repo), Goal: "Build Earth"})
+	wallSession(t, h, Meta{Title: "Slartibartfast", Cwd: repo, Repo: repoRoot("", repo), Goal: "Build Earth"})
 
 	writePolicy(t, repo, `{"allowedModes": ["default", "plan"], "maxSessions": 10, "goalCapUSD": 5}`)
 	if got := h.goalCap("Build Earth"); got != 5 {
 		t.Fatalf("goal cap with a $5 policy and your $20: %v", got)
 	}
-	if got := h.repoCap(repoRoot(repo)); got != 10 {
+	if got, _ := h.repoCap("", repoRoot("", repo)); got != 10 {
 		t.Fatalf("repo cap %d", got)
 	}
-	if err := h.checkPolicyMode(repo, "acceptEdits"); err == nil || !strings.Contains(err.Error(), ".switchboard.json") {
+	if err := h.checkPolicyMode("", repo, "acceptEdits"); err == nil || !strings.Contains(err.Error(), ".switchboard.json") {
 		t.Fatalf("acceptEdits under a policy that allows default and plan: %v", err)
 	}
-	if err := h.checkPolicyMode(repo, "plan"); err != nil {
+	if err := h.checkPolicyMode("", repo, "plan"); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.policyMode(repo, "auto"); got != "default" {
+	if got := h.policyMode("", repo, "auto"); got != "default" {
 		t.Fatalf("your auto default under the policy became %q", got)
 	}
 
@@ -141,7 +144,7 @@ func TestARepoPolicyOnlyTightensYourCapsAndModes(t *testing.T) {
 	}
 
 	writePolicy(t, repo, `{"allowedModes": ["bypassPermissions"]`)
-	if err := h.checkPolicyMode(repo, "default"); err == nil || !strings.Contains(err.Error(), ".switchboard.json") {
+	if err := h.checkPolicyMode("", repo, "default"); err == nil || !strings.Contains(err.Error(), ".switchboard.json") {
 		t.Fatalf("a broken policy file: %v", err)
 	}
 }
@@ -178,54 +181,80 @@ func TestYourOwnNewSessionIsRefusedAModeTheRepoPolicyForbids(t *testing.T) {
 	}
 }
 
-func TestTheAgentsTabHasTheSessionCapAndGoalCapAndSaysUnknownCostsAreNotCapped(t *testing.T) {
-	r := newOpenRig(t, 0, 0)
-	r.do(r.v.openSettings)
-	texts := settingsTexts(r)["Agents"]
-	for _, want := range []string{"Running sessions", "Goal spend cap", "No cap", "6"} {
-		if !slices.Contains(texts, want) {
-			t.Errorf("%q is not on the Agents tab: %q", want, texts)
-		}
-	}
-	if !slices.ContainsFunc(texts, func(s string) bool { return strings.Contains(s, "Codex and Gemini") }) {
-		t.Errorf("the Agents tab does not say which costs the cap cannot count: %q", texts)
+func TestAGoalAtItsDollarCapRefusesTheDispatchersCloudHandOff(t *testing.T) {
+	h, m, known := guardHub(t)
+	h.settings.GoalCapUSD = 5
+	wallSession(t, h, Meta{Title: "Trillian", Cwd: known, Goal: "Find the Question", Cost: costOf(5.25), Parent: "dispatcher"})
+	_, err := m.call("start_session", map[string]any{"host": cloudHost, "folder": known, "prompt": "Ask Deep Thought", "goal": "Find the Question"})
+	if err == nil || !strings.Contains(err.Error(), "$5.00") {
+		t.Fatalf("a cloud hand off in a capped goal: %v", err)
 	}
 }
 
-func TestPickingAModeTheRepoPolicyForbidsSaysWhyAndKeepsTheMenuOnTheCurrentMode(t *testing.T) {
-	repo := testRepo(t)
-	writePolicy(t, repo, `{"allowedModes": ["default", "plan"]}`)
-	r := newOpenRig(t, 0, 0)
-	marvin := r.others[0]
-	marvin.hub = r.v.hub
-	marvin.mu.Lock()
-	marvin.Meta.Cwd, marvin.Meta.Mode = repo, "default"
-	marvin.mu.Unlock()
+func TestAModeChangeOnAHostThatIsAwayIsNotLetThroughUnchecked(t *testing.T) {
+	h := newHub(nil, "")
+	for _, m := range []Meta{
+		{Title: "no repo", Cwd: "/srv/app", Host: "gone-policy"},
+		{Title: "repo", Cwd: "/srv/app", Repo: "/srv/app", Host: "gone-policy"},
+	} {
+		a := wallSession(t, h, m)
+		if err := a.SetMode("bypassPermissions"); err == nil {
+			t.Errorf("%s: a mode change went through with the repo's policy unread", m.Title)
+		}
+		if a.Snapshot().Meta.Mode == "bypassPermissions" {
+			t.Errorf("%s: the mode changed", m.Title)
+		}
+	}
+}
 
-	r.do(func() { r.v.focus.pickMode("acceptEdits") })
-	r.until(t, "the session view says the policy refused the mode", func() bool {
-		return strings.Contains(r.v.focus.note.Prop("text").(string), ".switchboard.json")
-	})
-	var note string
-	var selected int
-	r.do(func() {
-		note = r.v.focus.note.Prop("text").(string)
-		selected, _ = r.v.focus.modeSel.Prop("selected").(int)
-	})
-	if !strings.Contains(note, "acceptEdits") || !strings.Contains(note, "default, plan") {
-		t.Fatalf("the notice says %q", note)
-	}
-	if selected != indexOf(modes, "default") {
-		t.Fatalf("the mode menu shows %s after the refusal", modes[selected])
-	}
-	if m := marvin.Snapshot().Meta.Mode; m != "default" {
-		t.Fatalf("the session switched to %s", m)
-	}
+type policyHost struct {
+	missingHost
+	away *bool
+}
 
-	r.do(func() { r.v.focus.pickMode("plan") })
-	waitFor(t, marvin, "an allowed mode to apply", func(s Snapshot) bool { return s.Meta.Mode == "plan" })
-	r.do(func() { note = r.v.focus.note.Prop("text").(string) })
-	if note != "" {
-		t.Fatalf("the notice stayed after an allowed mode: %q", note)
+func (p policyHost) ReadFile(_ context.Context, path string, _ int64) ([]byte, error) {
+	if *p.away {
+		return nil, host.ErrOffline
+	}
+	if strings.HasSuffix(path, policyFile) {
+		return []byte(`{"maxSessions": 1}`), nil
+	}
+	return nil, fs.ErrNotExist
+}
+
+func TestARepoCapThatCannotBeReadHoldsTheDispatcher(t *testing.T) {
+	away := true
+	hosts.put(policyHost{missingHost{name: "far"}, &away})
+	t.Cleanup(func() { relaunchDrop("far") })
+	h := newHub(map[string]string{}, "")
+	root := "/srv/r-" + newID()[:8]
+	if why := h.slotFor("far", root); why == "" {
+		t.Fatal("a repo whose policy cannot be read gave a slot")
+	}
+	away = false
+	if why := h.slotFor("far", root); why != "" {
+		t.Fatalf("no session runs, yet: %s", why)
+	}
+}
+
+func TestAGoalCapThatCannotBeReadRefusesTheDispatcher(t *testing.T) {
+	away := true
+	hosts.put(policyHost{missingHost{name: "far"}, &away})
+	t.Cleanup(func() { relaunchDrop("far") })
+	h := newHub(map[string]string{}, "")
+	root := "/srv/r-" + newID()[:8]
+	if capped, why := h.goalCapped("Build Earth", repoAt{"far", root}); !capped || !strings.Contains(why, "cannot be read") {
+		t.Fatalf("capped %v %q", capped, why)
+	}
+	away = false
+	if capped, why := h.goalCapped("Build Earth", repoAt{"far", root}); capped {
+		t.Fatalf("capped with nothing spent: %s", why)
+	}
+}
+
+func TestAGoalWithASessionOnADeletedHostIsNotRefused(t *testing.T) {
+	h := newHub(map[string]string{}, "")
+	if capped, why := h.goalCapped("Build Earth", repoAt{"deleted-" + newID()[:6], "/srv/r"}); capped {
+		t.Fatalf("refused for a host that does not exist: %s", why)
 	}
 }

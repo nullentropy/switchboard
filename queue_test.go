@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"reflect"
+	"switchboard/host"
 	"sync"
 	"testing"
 	"time"
@@ -18,7 +19,7 @@ type stubDriver struct {
 }
 
 func (d *stubDriver) launch(a *Agent) (*proc, error) {
-	return &proc{stderr: &tailBuf{max: 4096}, done: make(chan struct{})}, nil
+	return &proc{stderr: &host.Tail{Max: 4096}, done: make(chan struct{})}, nil
 }
 
 func (d *stubDriver) send(a *Agent, text string, imgs []Image) error {
@@ -248,4 +249,74 @@ func TestADispatcherMessageToABusySessionIsQueuedAndMarked(t *testing.T) {
 	}
 	endTurn(a)
 	wantDelivered(t, d, "Find the Ultimate Question", "Report to Zaphod")
+}
+
+func TestAMessageAfterAStopWaitsForTheStoppedAgentToExit(t *testing.T) {
+	h := newHub(nil, "")
+	a := wallSession(t, h, Meta{Title: "Marvin", Cwd: t.TempDir()})
+	d := &stubDriver{}
+	a.drv = d
+	old := &proc{stderr: &host.Tail{Max: 10}, done: make(chan struct{})}
+	a.mu.Lock()
+	a.p, a.State = old, Ready
+	a.mu.Unlock()
+	a.Stop()
+	a.Send("one more thing")
+	d.mu.Lock()
+	early := len(d.sent)
+	d.mu.Unlock()
+	if early != 0 {
+		t.Fatal("the message went to the agent that is stopping")
+	}
+	if s := a.Snapshot(); len(s.Queued) != 1 {
+		t.Fatalf("%d queued after the stop", len(s.Queued))
+	}
+	close(old.done)
+	a.exited(old, nil)
+	waitFor(t, a, "the message to start a new turn", func(s Snapshot) bool {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return len(d.sent) == 1 && a.proc() != nil && a.proc() != old
+	})
+}
+
+func TestAStopDoesNotSendWhatWasQueuedBeforeIt(t *testing.T) {
+	h := newHub(nil, "")
+	a := wallSession(t, h, Meta{Title: "Marvin", Cwd: t.TempDir()})
+	d := &stubDriver{}
+	a.drv = d
+	old := &proc{stderr: &host.Tail{Max: 10}, done: make(chan struct{})}
+	a.mu.Lock()
+	a.p, a.State = old, Working
+	a.mu.Unlock()
+	a.Send("and then the towel")
+	a.Stop()
+	close(old.done)
+	a.exited(old, nil)
+	time.Sleep(200 * time.Millisecond)
+	d.mu.Lock()
+	sent := len(d.sent)
+	d.mu.Unlock()
+	if s := a.Snapshot(); sent != 0 || s.State != Stopped || a.proc() != nil {
+		t.Fatalf("after a Stop: %s, %d sent, process %v", s.State, sent, a.proc() != nil)
+	}
+}
+
+func TestMovingAnEditToAnotherPendingMessageKeepsDeliveryHeld(t *testing.T) {
+	a, d := busyAgent(t)
+	a.Send("Bring a towel")
+	a.Send("Mind the Vogons")
+	q := a.Snapshot().Queued
+	a.BeginEdit(q[0].ID)
+	endTurn(a)
+	waitFor(t, a, "turn end", func(s Snapshot) bool { return s.State == Ready })
+	if text, ok := a.SwitchEdit(q[0].ID, q[1].ID); !ok || text != "Mind the Vogons" {
+		t.Fatalf("SwitchEdit gave %q %v", text, ok)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if got := d.delivered(); len(got) != 1 {
+		t.Fatalf("delivered %q while moving the edit", got)
+	}
+	a.EndEdit(q[1].ID, "", false)
+	wantDelivered(t, d, "Find the Ultimate Question", "Bring a towel\n\nMind the Vogons")
 }

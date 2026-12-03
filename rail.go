@@ -168,7 +168,11 @@ func (v *View) updateRow(a *Agent, s Snapshot) {
 		return
 	}
 	r.icon.set(v.set, stateIcon(s.State), "$"+stateToken(s.State))
-	r.title.SetText(clip(s.Meta.Title, 22))
+	title := s.Meta.Title
+	if s.Meta.Cloud != nil {
+		title = "cloud: " + title
+	}
+	r.title.SetText(clip(title, 22))
 	r.agent.SetText(agentIcon(s.Meta.Provider))
 	if a == v.hub.Dispatcher {
 		r.agent.SetText(icSparkles)
@@ -242,6 +246,9 @@ func (v *View) railFilter() *caution.Node {
 	if v.project != "" {
 		parts = append(parts, "Project: "+v.project)
 	}
+	if v.hostOnly != "" {
+		parts = append(parts, "Host: "+v.hostOnly)
+	}
 	if len(parts) == 0 {
 		return nil
 	}
@@ -255,7 +262,7 @@ func (v *View) railFilter() *caution.Node {
 }
 
 func (v *View) clearFilter() {
-	v.goal, v.project = "", ""
+	v.goal, v.project, v.hostOnly = "", "", ""
 	if v.projSel != nil {
 		v.projSel.SetSelected(0)
 	}

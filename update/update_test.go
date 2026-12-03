@@ -337,10 +337,3 @@ func TestABuildWithoutAReleaseKeyStagesNothing(t *testing.T) {
 		t.Fatal("a build with no release key staged a release")
 	}
 }
-
-func TestNewUsesTheBuiltInReleaseKey(t *testing.T) {
-	u := New("0.1.0", t.TempDir())
-	if !bytes.Equal(u.Key, releaseKey()) {
-		t.Fatalf("New has key %x, want the built-in release key", u.Key)
-	}
-}

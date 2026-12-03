@@ -71,7 +71,7 @@ var (
 		"id": uiFStr, "title": uiFStr, "agent": uiFStr, "goal": uiFStr, "goalDone": uiFBool,
 		"folder": uiFStr, "branch": uiFStr, "state": uiFStr, "activity": uiFStr, "cost": uiFMoney,
 		"waiting": uiFStr, "queued": uiFNum, "lastReply": uiFStr, "elapsed": uiFNum,
-		"selected": uiFBool, "key": uiFNum,
+		"selected": uiFBool, "key": uiFNum, "host": uiFStr, "hostState": uiFStr,
 	})
 	uiSessionList = &Field{Kind: List, Item: uiSessionField}
 
@@ -89,7 +89,7 @@ var (
 		}),
 		"load": uiObject(map[string]*Field{"overloaded": uiFBool, "load": uiFNum, "cores": uiFNum, "freeMemory": uiFNum}),
 		"limits": {Kind: List, Item: uiObject(map[string]*Field{
-			"provider": uiFStr, "name": uiFStr, "five": uiFNum, "week": uiFNum,
+			"provider": uiFStr, "account": uiFStr, "name": uiFStr, "five": uiFNum, "week": uiFNum,
 			"hasFive": uiFBool, "hasWeek": uiFBool, "fiveResets": uiFStr, "weekResets": uiFStr,
 		})},
 		"update": uiObject(map[string]*Field{"ready": uiFBool, "version": uiFStr}),
