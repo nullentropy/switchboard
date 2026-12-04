@@ -28,13 +28,13 @@ type tile struct {
 	snap     Snapshot
 	state    State
 	pendKey  string
-	trailKey string
 	selected bool
 	turnFrom time.Time
 	key      int
 	cardCut  bool
 	rowCut   bool
 	expanded string
+	pace     workPace
 }
 
 func icon(glyph string, size float64, color string) *caution.Node {
@@ -140,6 +140,7 @@ func newTile(v *View, a *Agent) *tile {
 
 func (t *tile) update(s Snapshot) {
 	t.snap = s
+	t.pace.note(len(s.Entries), time.Now())
 	stateChanged := s.State != t.state
 	t.state = s.State
 	t.turnFrom = s.TurnFrom
@@ -287,21 +288,6 @@ func (t *tile) setTarget(on bool) {
 	}
 }
 
-func toolPhase(tool, text string) string {
-	switch tool {
-	case "Read", "Grep", "Glob", "LS", "WebFetch", "WebSearch":
-		return "phRead"
-	case "Edit", "Write", "MultiEdit", "NotebookEdit", "Delete", "Move":
-		return "phEdit"
-	case "Bash":
-		if commandStation(text) == "Test" {
-			return "phTest"
-		}
-		return "phRun"
-	}
-	return "phThink"
-}
-
 func trailLabel(e Entry) string {
 	switch e.Tool {
 	case "Read", "Edit", "Write", "MultiEdit", "Delete", "Move":
@@ -341,13 +327,6 @@ func (t *tile) updateTrail(s Snapshot) {
 		line = "No steps yet"
 	}
 	t.trail.SetText(clip(line, 52))
-}
-
-func clipLeft(s string, n int) string {
-	if r := []rune(s); len(r) > n {
-		return "…" + string(r[len(r)-n+1:])
-	}
-	return s
 }
 
 func statusLine(s Snapshot) (string, string) {
@@ -458,42 +437,6 @@ func plainTool(tool, sum string) string {
 		verb = "use " + tool
 	}
 	return strings.TrimSpace(verb + " " + sum)
-}
-
-func previewText(es []Entry) string {
-	s := previewRaw(es)
-	if r := []rune(s); len(r) > 170 {
-		s = string(r[:169]) + "…"
-	}
-	return s
-}
-
-func previewRaw(es []Entry) string {
-	for i := len(es) - 1; i >= 0; i-- {
-		switch es[i].Kind {
-		case EntryAssistant:
-			return lastLines(plain(es[i].Text), 3)
-		case EntryUser:
-			return "You: " + lastLines(userLine(es[i]), 3)
-		case EntryError:
-			return lastLines(es[i].Text, 3)
-		}
-	}
-	return ""
-}
-
-func lastLines(s string, n int) string {
-	ls := strings.Split(strings.TrimSpace(s), "\n")
-	var keep []string
-	for _, l := range ls {
-		if strings.TrimSpace(l) != "" {
-			keep = append(keep, l)
-		}
-	}
-	if len(keep) > n {
-		keep = keep[len(keep)-n:]
-	}
-	return strings.Join(keep, "\n")
 }
 
 func (t *tile) buildAction(s Snapshot) {
@@ -809,6 +752,52 @@ func (t *tile) tickClock() {
 		parts = append(parts, c)
 	}
 	t.meta.SetText(strings.Join(parts, " · "))
+	if t.state == Working || t.state == Starting {
+		if r, changed := t.pace.next(time.Now()); changed {
+			t.icon.pace(r)
+		}
+	}
+}
+
+const (
+	paceWindow = 10 * time.Second
+	paceBusy   = 6
+	paceSlow   = 0.4
+	paceFast   = 1.6
+	paceEase   = 1.5
+)
+
+type workPace struct {
+	seen    int
+	started bool
+	marks   []time.Time
+	sent    float64
+}
+
+func (p *workPace) note(entries int, now time.Time) {
+	if p.started && entries > p.seen {
+		for range min(entries-p.seen, paceBusy) {
+			p.marks = append(p.marks, now)
+		}
+		if n := len(p.marks); n > paceBusy {
+			p.marks = p.marks[n-paceBusy:]
+		}
+	}
+	p.seen, p.started = entries, true
+}
+
+func (p *workPace) next(now time.Time) (float64, bool) {
+	keep := p.marks[:0]
+	for _, m := range p.marks {
+		if now.Sub(m) < paceWindow {
+			keep = append(keep, m)
+		}
+	}
+	p.marks = keep
+	r := paceSlow + (paceFast-paceSlow)*min(float64(len(p.marks))/paceBusy, 1)
+	changed := r != p.sent
+	p.sent = r
+	return r, changed
 }
 
 func elapsed(d time.Duration) string {

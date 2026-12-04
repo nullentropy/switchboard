@@ -129,6 +129,7 @@ func (v *View) showFocus(a *Agent) bool {
 	caretToEnd(f.composer)
 	v.layoutRail()
 	f.update(a.Snapshot())
+	v.syncIdle()
 	return true
 }
 
@@ -143,6 +144,7 @@ func (v *View) closeFocus() {
 	v.shell.Remove()
 	v.focus = nil
 	v.setCompact(false)
+	v.syncIdle()
 }
 
 func (v *View) setCompact(on bool) {

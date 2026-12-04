@@ -1,10 +1,10 @@
 module switchboard
 
-go 1.26
+go 1.27
 
 require (
 	github.com/gorilla/websocket v1.5.3
-	github.com/nullentropy/caution v0.40.4
+	github.com/nullentropy/caution v0.42.0
 	golang.org/x/image v0.45.0
 	golang.org/x/sys v0.47.0
 )

@@ -320,10 +320,9 @@ func (h *Hub) sessionMCPArgsFor(a *Agent, url string) []string {
 }
 
 type rpcReq struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id,omitempty"`
-	Method  string          `json:"method"`
-	Params  json.RawMessage `json:"params,omitempty"`
+	ID     json.RawMessage `json:"id,omitempty"`
+	Method string          `json:"method"`
+	Params json.RawMessage `json:"params,omitempty"`
 }
 
 func (m *mcpServer) serve(w http.ResponseWriter, r *http.Request) {

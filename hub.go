@@ -37,6 +37,7 @@ type Settings struct {
 	Themes            map[string]map[string]string `json:"themes,omitempty"`
 	UpdatesOff        bool                         `json:"updatesOff,omitempty"`
 	MenuBar           bool                         `json:"menuBar,omitempty"`
+	IdleOff           bool                         `json:"idleOff,omitempty"`
 	Sprites           map[string]SpriteDef         `json:"sprites,omitempty"`
 	SpritesOff        []string                     `json:"spritesOff,omitempty"`
 	Interfaces        map[string]json.RawMessage   `json:"interfaces,omitempty"`

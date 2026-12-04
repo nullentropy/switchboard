@@ -51,7 +51,6 @@ const (
 	icBack     = ""
 	icBot      = ""
 	icZap      = ""
-	icKeyboard = ""
 	icCircle   = ""
 	icSquare   = "\ue167"
 	icPower    = "\ue140"
@@ -115,7 +114,7 @@ vec4 effect(vec2 uv) {
   vec2 p = (uv - 0.5) * u_res / (1.0 + 0.12 * pop * step(kind, 1.5));
   float s = 0.5 * min(u_res.x, u_res.y);
   // every rate below is a whole multiple of 2pi/7, so wrapping here is seamless and keeps sin() precise in long sessions
-  float t = mod(u_time + phase, 7.0);
+  float t = mod(u_clock + phase, 7.0);
   float w = 0.8975979;
   float d = length(p);
   float phi = atan(p.y, p.x);
@@ -222,13 +221,14 @@ type stateMark struct {
 	landed            time.Time
 	gen               int
 	phase             float64
+	rate              float64
 }
 
 var markCount atomic.Uint64
 
 func newMark(set Settings, after func(time.Duration, func()), glyph string, size float64, color string) *stateMark {
 	m := &stateMark{after: after, size: size, glyph: icon("", size, color).Anchor(caution.A{CenterX: px(0), CenterY: px(0)}),
-		phase: math.Mod(float64(markCount.Add(1))*goldenTurn, 1) * 7}
+		phase: math.Mod(float64(markCount.Add(1))*goldenTurn, 1) * 7, rate: 1}
 	m.box = caution.Panel().W(size + 4).H(size + 4).Kids(m.glyph)
 	m.set(set, glyph, color)
 	return m
@@ -341,7 +341,19 @@ const goldenTurn = 0.6180339887
 func (m *stateMark) uniforms(from, to [3]float64, kind, prog float64) map[string]float64 {
 	u := orbitUniforms(from, to, kind, prog)
 	u["phase"] = m.phase
+	u["u_rate"] = m.rate
+	u["u_rateEase"] = paceEase
 	return u
+}
+
+func (m *stateMark) pace(rate float64) {
+	if rate == m.rate {
+		return
+	}
+	m.rate = rate
+	if m.orbit != nil {
+		m.orbit.SetUniform("u_rate", rate)
+	}
 }
 
 func orbitUniforms(from, to [3]float64, kind, prog float64) map[string]float64 {

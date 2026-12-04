@@ -26,7 +26,6 @@ const (
 	setFootH         = 56.0
 	setPad           = 28.0
 	setCtrlW         = 220.0
-	setTitleH        = 38.0
 	themeCardH       = 76.0
 	themeCardMin     = 150.0
 	spriteCardH      = 92.0
@@ -425,6 +424,7 @@ func themePreview(t map[string]string) *caution.Node {
 
 func (p *settingsPane) animations() {
 	v := p.s.v
+	p.toggle("Idle animations", "", func(s Settings) bool { return !s.IdleOff }, func(s *Settings, b bool) { s.IdleOff = !b })
 	p.section("While a session works", "One of these plays beside a working session, picked at random from the ones turned on. At least one needs to be enabled.")
 	names := spriteNames(p.set)
 	cols := make([]caution.GridCol, p.s.cols)

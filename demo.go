@@ -357,7 +357,9 @@ func (h *Hub) runDemo(n int) {
 				log.Printf("demo note: %v", err)
 			}
 		}
-		go a.demoLoop(rand.New(rand.NewSource(int64(rng.Int() + i))))
+		if idleTest == 0 {
+			go a.demoLoop(rand.New(rand.NewSource(int64(rng.Int() + i))))
+		}
 	}
 	if n == 0 {
 		return

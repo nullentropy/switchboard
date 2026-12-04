@@ -167,11 +167,10 @@ func handOffText(prompt, branch string) string {
 }
 
 type codexTask struct {
-	ID      string `json:"id"`
-	URL     string `json:"url"`
-	Title   string `json:"title"`
-	Status  string `json:"status"`
-	Updated string `json:"updated_at"`
+	ID     string `json:"id"`
+	URL    string `json:"url"`
+	Title  string `json:"title"`
+	Status string `json:"status"`
 }
 
 func codexTasks(ctx context.Context, h *Hub, env, account string) ([]codexTask, error) {

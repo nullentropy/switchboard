@@ -113,6 +113,7 @@ type View struct {
 	chipW                      float64
 	limitWs                    []float64
 	spentW, compactW           float64
+	idle                       idleFX
 }
 
 func mountView(hub *Hub, native bool) func(s *caution.Session) *caution.Node {
@@ -292,6 +293,7 @@ func (v *View) build() *caution.Node {
 
 	v.root = caution.DockPanel().Kids(v.header, v.uiBar, v.rule, v.body)
 	v.refreshUI()
+	v.watchIdle()
 	return v.root
 }
 
@@ -309,26 +311,16 @@ func (v *View) setFullscreen(on bool) {
 
 func (v *View) placeHeader() {
 	inset := v.titleInset()
-	line := v.titleLineY()
 	statsX := inset + statsLeft
 	if v.headTitle != nil && v.headTitle.Parent() == nil {
 		statsX = inset + headerPadL + brandIconW + headerGap
 	}
-	v.headBrand.Anchor(caution.A{Left: px(headerPadL + inset), CenterY: px(line)})
+	v.headBrand.Anchor(caution.A{Left: px(headerPadL + inset), CenterY: px(0)})
 	v.statsRow.Anchor(caution.A{Left: px(statsX), CenterY: px(0)})
-	v.compact.Anchor(caution.A{Left: px(statsX), CenterY: px(line)})
+	v.compact.Anchor(caution.A{Left: px(statsX), CenterY: px(0)})
 	if v.uiHead != nil {
 		v.uiHead.Anchor(caution.A{Left: px(inset), Right: px(0), Top: px(0), Bottom: px(0)})
 	}
-}
-
-const statNumberLineY = -7
-
-func (v *View) titleLineY() float64 {
-	if v.native || v.compact.Parent() != v.header {
-		return statNumberLineY
-	}
-	return 0
 }
 
 func (v *View) headerH(compact bool) float64 {
@@ -374,7 +366,8 @@ func (v *View) buildConsole() *caution.Node {
 	return caution.Panel().Dock("bottom").H(consoleH).Bg("$titlebar").Clips().Kids(
 		caution.Panel().H(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}),
 		caution.HStack().Gap(10).Align("center").Anchor(caution.A{Left: px(16), Right: px(16), CenterY: px(0)}).Kids(
-			icon(icSparkles, 16, "$accent"), v.cmd.Fill(1), kbd(platform.ModLabel+"L"), v.dActions, shortcutsHint(v.openShortcuts)),
+			icon(icSparkles, 16, "$accent"), v.cmd.Fill(1), kbd(platform.ModLabel+"L"), v.dActions,
+			caution.Button("Send").Primary().OnClick(func() { v.submitBar(valueOf(v.cmd)) })),
 	)
 }
 
@@ -614,6 +607,7 @@ func (v *View) agentChanged(a *Agent) {
 		}
 		v.refreshSummary()
 		v.refreshUI()
+		v.syncIdle()
 	})
 }
 
@@ -670,6 +664,7 @@ func (v *View) settingsChanged() {
 					}
 				}
 			}
+			v.retintIdle()
 		}
 		if v.settings != nil {
 			v.settings.refresh(set)
@@ -679,6 +674,7 @@ func (v *View) settingsChanged() {
 		} else {
 			v.refreshUI()
 		}
+		v.syncIdle()
 	})
 }
 
@@ -771,6 +767,7 @@ func (v *View) closeDialog() {
 		v.dialog.Remove()
 		v.dialog = nil
 	}
+	v.syncIdle()
 }
 
 func (v *View) showDialog(d *caution.Node) {
@@ -780,6 +777,7 @@ func (v *View) showDialog(d *caution.Node) {
 	v.closeDialog()
 	v.dialog = d.OnDismiss(v.closeDialog)
 	v.body.Add(d)
+	v.syncIdle()
 }
 
 var (
