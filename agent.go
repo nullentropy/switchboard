@@ -227,6 +227,7 @@ type Agent struct {
 	liveReplay         bool
 	sendAfterStop      bool
 	replayDeny         []*Pending
+	askedFrom          State
 	turn               string
 	marks              []Mark
 	note               string
@@ -1005,17 +1006,27 @@ func (a *Agent) Answer(reqID string, allow, always bool, answers map[string]stri
 		a.mu.Unlock()
 		return false
 	}
+	betweenTurns := false
 	if len(a.Pending) == 0 && a.State == NeedsYou {
-		a.State = Working
-		a.Activity = "Thinking"
+		betweenTurns = a.askedFrom == Background || a.askedFrom == Ready
+		if betweenTurns {
+			a.State, a.Activity = Background, ""
+			a.settle()
+		} else {
+			a.State = Working
+			a.Activity = "Thinking"
+		}
 	}
 	a.mu.Unlock()
 	a.changed()
 	if p.decide != nil {
 		p.decide(allow)
-		return true
+	} else {
+		a.drv.answer(a, p, allow, always, answers, "")
 	}
-	a.drv.answer(a, p, allow, always, answers, "")
+	if betweenTurns {
+		a.flush()
+	}
 	return true
 }
 
@@ -1023,6 +1034,9 @@ func (a *Agent) event(fn func() bool) {
 	a.mu.Lock()
 	changed := fn()
 	if len(a.Pending) > 0 {
+		if a.State != NeedsYou {
+			a.askedFrom = a.State
+		}
 		a.State = NeedsYou
 		if len(a.Pending[0].Questions) > 0 {
 			a.Activity = "Has a question"

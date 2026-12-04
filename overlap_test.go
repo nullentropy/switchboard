@@ -52,7 +52,7 @@ func TestTwoRunningSessionsTouchingOneFileAreBadgedWithTheFileAndEachOther(t *te
 	}
 }
 
-func TestTheDispatcherGetsAWorktreeInABusyRepoEvenWhenItAsksForTheCheckout(t *testing.T) {
+func TestTheDispatcherGetsTheCheckoutInABusyRepoOnlyWhenItAsksForIt(t *testing.T) {
 	h, m, _ := guardHub(t)
 	t.Setenv("HOME", t.TempDir())
 	repo := testRepo(t)
@@ -62,8 +62,14 @@ func TestTheDispatcherGetsAWorktreeInABusyRepoEvenWhenItAsksForTheCheckout(t *te
 	if _, err := m.call("start_session", map[string]any{"folder": repo, "prompt": "Write the Guide entry", "title": "Arthur", "worktree": false}); err != nil {
 		t.Fatal(err)
 	}
-	if s := h.Agents()[1].Snapshot(); s.Meta.WorkBranch == "" {
-		t.Fatalf("the dispatcher's session in a busy repo runs in %s with no worktree", s.Meta.Cwd)
+	if s := h.Agents()[1].Snapshot(); s.Meta.WorkBranch != "" || s.Meta.Cwd != repo {
+		t.Fatalf("worktree false in a busy repo runs in %s on branch %s", s.Meta.Cwd, s.Meta.WorkBranch)
+	}
+	if _, err := m.call("start_session", map[string]any{"folder": repo, "prompt": "Find a towel", "title": "Zaphod"}); err != nil {
+		t.Fatal(err)
+	}
+	if s := h.Agents()[2].Snapshot(); s.Meta.WorkBranch == "" {
+		t.Fatalf("with worktree left out, a session in a busy repo runs in %s with no worktree", s.Meta.Cwd)
 	}
 }
 

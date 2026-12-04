@@ -126,3 +126,25 @@ git worktree add -q -b switchboard/x ../wt`}}); err != nil {
 		t.Fatalf("a clean worktree: %q %v", left, err)
 	}
 }
+
+func TestLeftoversDoNotCountCommitsAlreadyPushed(t *testing.T) {
+	dir := t.TempDir()
+	repoDir, wt := dir+"/repo", dir+"/wt"
+	sh := func(script string) {
+		t.Helper()
+		if _, err := host.Output(context.Background(), &host.Local{}, host.Cmd{Dir: dir, Argv: []string{"sh", "-c", script}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sh(`git init -q --bare origin.git && git init -q -b main repo && cd repo && git config user.email t@t && git config user.name t &&
+echo a > f && git add f && git commit -qm init && git remote add origin ../origin.git && git push -q origin main &&
+git worktree add -q -b switchboard/heart-of-gold ../wt && cd ../wt && echo b > f && git commit -qam improbable && git push -q -u origin HEAD`)
+	w := Worktree{Cwd: wt, Repo: repoDir, Worktree: wt, Branch: "switchboard/heart-of-gold"}
+	if left, err := (Direct{H: &host.Local{}}).Leftovers(w); err != nil || left != "" {
+		t.Fatalf("a pushed branch: %q %v", left, err)
+	}
+	sh(`cd wt && echo c > f && git commit -qam "forty two"`)
+	if left, err := (Direct{H: &host.Local{}}).Leftovers(w); err != nil || !strings.Contains(left, "1 commit not merged") {
+		t.Fatalf("a commit made after the push: %q %v", left, err)
+	}
+}

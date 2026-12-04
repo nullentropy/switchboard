@@ -543,7 +543,7 @@ func (v *View) confirmRemoveGoal(name string) {
 			go v.hub.RemoveGoal(name, keepWork, true)
 		}
 	}
-	text := fmt.Sprintf("This stops and removes %s. Their conversations stay on disk, and worktrees with nothing unmerged go too.", strings.Join(titles, ", "))
+	text := fmt.Sprintf("This stops and removes %s. Their conversations stay on disk. A worktree goes too when all its work is merged or pushed.", strings.Join(titles, ", "))
 	buttons := []*caution.Node{
 		caution.Button("Cancel").OnClick(v.closeDialog),
 		caution.Button("Remove goal").Primary().OnClick(remove(true)),
@@ -1075,7 +1075,7 @@ func (v *View) showRemove(a *Agent, m Meta, f removeFacts) {
 		left, err := f.left, f.leftErr
 		switch {
 		case err == nil && left == "":
-			text += " Its worktree and branch " + m.WorkBranch + " have nothing unmerged, so they go too."
+			text += " Its worktree and branch " + m.WorkBranch + " go too, since all their work is merged or pushed."
 		default:
 			if left == "" {
 				left = "changes switchboard could not check"

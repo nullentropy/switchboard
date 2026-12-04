@@ -287,16 +287,13 @@ func (d Direct) Leftovers(w Worktree) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ahead := []string{"HEAD", "^" + base}
-	if up := d.UpstreamRef(top); up != "" {
-		ahead = append(ahead, "^"+up)
-	}
+	ahead := []string{"HEAD", "^" + base, "--not", "--remotes"}
 	n, err := d.Git(top, nil, append([]string{"rev-list", "--count"}, ahead...)...)
 	if err != nil {
 		return "", err
 	}
 	if c, _ := strconv.Atoi(n); c > 0 && !d.landedIn(top, base, ahead) {
-		parts = append(parts, counted(c, "commit")+" not merged into "+filepath.Base(w.Repo))
+		parts = append(parts, counted(c, "commit")+" not merged into "+filepath.Base(w.Repo)+" or pushed")
 	}
 	return strings.Join(parts, " and "), nil
 }

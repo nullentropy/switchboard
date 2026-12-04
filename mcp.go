@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -36,7 +37,7 @@ The user's machine has limited CPU and memory, and sessions that compile or run 
 Sessions can also run on other machines: hosts the user added in Settings, such as a Linux box over ssh or a container. list_hosts shows them, whether each is connected, its load and its cap. A session runs on ` + here + ` unless you pass host to start_session; pass one only when the user names it, or when list_hosts marks it placeable and ` + here + ` is busy while that host has room and has the repo. Each host has its own load and its own cap, so overload on one host does not block starts on another, and system_load and the [switchboard] load messages name the host. Name the host in your replies about remote sessions.
 Each machine can have several accounts, each its own login for the agents. list_hosts reports, for each account and agent, how much of the five-hour and weekly usage limits is used, when each resets, and when that was read. When there is no reading, usage says unknown, with the reason when a read failed, such as an account that is not signed in; last_read_failed beside a reading means the newest read failed and the numbers are older. claude_login identifies the Claude login an account resolves to: two accounts with the same id are one login and share one limit, so count them as one. When the user names no account, start the session on the account with the most room left for that agent, prefer an account with a reading over an unknown one, skip an account whose claude_login is not signed in, and say which account you chose. If start_session says the agent is not signed in on that account, use the next one. When the user names an account, use it.
 When you start several sessions in one repository, each one after the first gets its own git worktree and branch unless you set worktree.
-When the user asks what a session changed or whether its work is committed or merged, use session_changes. When the user asks to clear finished sessions off the wall, stop each one with stop_session and then remove it with remove_session. remove_session refuses a session whose worktree still has uncommitted changes or unmerged commits; tell the user which ones and what is left.
+When the user asks what a session changed or whether its work is committed or merged, use session_changes. When the user asks to clear finished sessions off the wall, stop each one with stop_session and then remove it with remove_session. remove_session refuses a session whose worktree still has uncommitted changes or commits that are neither merged nor pushed; tell the user which ones and what is left.
 A show_widget widget renders in your conversation, and the strip tells the user it is there. ` + widgetTriggers + `
 When the user asks whether Switchboard is up to date or to update it, use check_for_updates; it downloads a newer release and does not restart Switchboard, so tell the user the update is ready and that they restart Switchboard themselves.
 Your replies show in a small strip, so keep them to one to three short sentences.`
@@ -386,7 +387,9 @@ func (m *mcpServer) dispatch(ctx context.Context, session *Agent, req rpcReq) (a
 		var err error
 		switch {
 		case session == nil:
-			text, err = m.callCtx(ctx, p.Name, p.Arguments)
+			if err = missingArgs(dispatcherTools(), p.Name, p.Arguments); err == nil {
+				text, err = m.callCtx(ctx, p.Name, p.Arguments)
+			}
 		case p.Name == widgetTool:
 			text, err = session.ShowWidget(p.Arguments)
 		case p.Name == annotateTool:
@@ -400,6 +403,39 @@ func (m *mcpServer) dispatch(ctx context.Context, session *Agent, req rpcReq) (a
 		return map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}}, nil
 	}
 	return nil, fmt.Errorf("method %s not found", req.Method)
+}
+
+func missingArgs(defs []map[string]any, name string, args map[string]any) error {
+	for _, d := range defs {
+		if d["name"] != name {
+			continue
+		}
+		schema, _ := d["inputSchema"].(map[string]any)
+		props, _ := schema["properties"].(map[string]any)
+		required, _ := schema["required"].([]string)
+		var missing, unknown []string
+		for _, k := range required {
+			v, ok := args[k]
+			if s, isStr := v.(string); !ok || isStr && strings.TrimSpace(s) == "" {
+				missing = append(missing, k)
+			}
+		}
+		if len(missing) == 0 {
+			return nil
+		}
+		for k := range args {
+			if _, ok := props[k]; !ok {
+				unknown = append(unknown, k)
+			}
+		}
+		slices.Sort(unknown)
+		msg := fmt.Sprintf("%s needs %s, so nothing was done", name, strings.Join(missing, " and "))
+		if len(unknown) > 0 {
+			msg += fmt.Sprintf("; it has no parameter %s", strings.Join(unknown, " or "))
+		}
+		return errors.New(msg)
+	}
+	return nil
 }
 
 func obj(props map[string]any, required ...string) map[string]any {
@@ -442,14 +478,14 @@ var toolDefs = []map[string]any{
 			"model":           strProp("A model name the chosen agent accepts. Leave out for its default."),
 			"effort":          strProp("Reasoning effort. claude: low, medium, high, xhigh or max. codex: what the model supports, from none, minimal, low, medium, high, xhigh, max and ultra. gemini has no effort setting and refuses this. Leave out for the agent's default."),
 			"permission_mode": strProp("default, acceptEdits, auto or plan. Leave out for the user's default, lowered to fit the repo's .switchboard.json allowedModes. A mode that file does not allow is refused. A mode above the user's default, or a folder outside the repos of sessions on the wall, waits until the user allows it in the window, and fails if the user declines."),
-			"worktree":        map[string]any{"type": "boolean", "description": "true runs it in its own git worktree on a new branch. A session in a repository another session already works in always gets its own worktree, whatever this says."},
+			"worktree":        map[string]any{"type": "boolean", "description": "true runs it in its own git worktree on a new branch; false runs it in the folder itself, even when another session already works in that repository. Leave out to get a worktree only when another session already works in the repository."},
 		}, "folder", "prompt")},
 	{"name": "set_goal_done", "description": "Mark a goal done, or reopen it. Only when the user asks: a goal whose tasks have all finished stays open until the user closes it. Done is the goal's own state, separate from its sessions finishing their turns. Marking it done stops every session in it, keeps their conversations, and hides the goal and its sessions from the board until it is reopened. A goal also reopens when one of its sessions starts a turn or a new session is started with its name.",
 		"inputSchema": obj(map[string]any{
 			"goal": strProp("The goal's name, as given to start_session."),
 			"done": map[string]any{"type": "boolean", "description": "true marks it done, false reopens it. Leave out for true."},
 		}, "goal")},
-	{"name": "remove_goal", "description": "Take a goal and every session in it off the wall, done or not. Stops its sessions, keeps their conversations on disk, drops their checkpoints, and deletes their worktrees and branches. Refuses the whole goal and removes nothing when any of its worktrees has uncommitted changes or unmerged commits, and says which.",
+	{"name": "remove_goal", "description": "Take a goal and every session in it off the wall, done or not. Stops its sessions, keeps their conversations on disk, drops their checkpoints, and deletes their worktrees and branches. Refuses the whole goal and removes nothing when any of its worktrees has uncommitted changes or commits that are neither merged nor pushed, and says which.",
 		"inputSchema": obj(map[string]any{
 			"goal": strProp("The goal's name, as given to start_session."),
 		}, "goal")},
@@ -476,7 +512,7 @@ var toolDefs = []map[string]any{
 		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
 	{"name": "check_for_updates", "description": "Check for a newer release of Switchboard. If there is one, download it so it is ready, whether or not automatic updates are on. It does not restart Switchboard. Returns the current version and, when one was downloaded, the new version.",
 		"inputSchema": obj(map[string]any{})},
-	{"name": "remove_session", "description": "Take an Ended session off the wall, as removing it in the window does. Its conversation stays on disk and its checkpoints are dropped. If it has its own worktree, the worktree and branch are deleted when they hold nothing unmerged; otherwise it refuses and says what is left.",
+	{"name": "remove_session", "description": "Take an Ended session off the wall, as removing it in the window does. Its conversation stays on disk and its checkpoints are dropped. If it has its own worktree, the worktree and branch are deleted when every commit on the branch is merged or pushed and nothing is left uncommitted; otherwise it refuses and says what is left.",
 		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
 }
 
@@ -713,9 +749,9 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		if err := m.hub.approveStart(ctx, prov, on, dir, mode); err != nil {
 			return "", err
 		}
-		wt := m.hub.RepoBusy(on, dir)
-		if b, ok := args["worktree"].(bool); ok && b {
-			wt = true
+		wt, given := args["worktree"].(bool)
+		if !given {
+			wt = m.hub.RepoBusy(on, dir)
 		}
 		m.hub.slotMu.Lock()
 		full := m.hub.slotFor(on, repoRoot(on, dir))

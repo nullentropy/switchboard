@@ -431,3 +431,37 @@ func TestSendMessageWithForceStillWaitsBehindAQuestionToTheUser(t *testing.T) {
 	endTurn(a)
 	wantDelivered(t, d, "Pack for the trip", "Thumb a ride now")
 }
+
+func TestAMessageHeldBehindABackgroundPromptReachesTheAgentWhenThePromptIsAllowed(t *testing.T) {
+	a, d := namedStub(t, "Slartibartfast")
+	a.Send("Design the fjords of Norway")
+	claudeSays(a, toolUse("toolu_coast", "Agent", map[string]any{"description": "Crinkle the coastline", "run_in_background": true}),
+		map[string]any{"type": "user", "tool_use_result": map[string]any{"isAsync": true}, "message": map[string]any{"content": []any{
+			map[string]any{"type": "tool_result", "tool_use_id": "toolu_coast", "content": "started"}}}})
+	endTurn(a)
+	if s := a.Snapshot(); s.State != Background {
+		t.Fatalf("after the turn the state is %s, want Background", s.State)
+	}
+	claudeSays(a, canUseTool("req_glacier", "Bash", map[string]any{"command": "melt glacier"}))
+	out, err := (&mcpServer{hub: a.hub}).call("send_message", map[string]any{"session": "Slartibartfast", "text": "Add Africa next"})
+	if err != nil || !strings.HasPrefix(out, "Queued: Slartibartfast is waiting on the user to allow") {
+		t.Fatalf("send_message said %q %v", out, err)
+	}
+	a.Answer("req_glacier", true, false, nil)
+	wantDelivered(t, d, "Design the fjords of Norway", "Add Africa next")
+}
+
+func TestSendMessageWithTheTextUnderAnotherNameIsRefused(t *testing.T) {
+	a, _ := namedStub(t, "Trillian")
+	a.Send("Plot a course")
+	endTurn(a)
+	params, _ := json.Marshal(map[string]any{"name": "send_message", "arguments": map[string]any{"session": "Trillian", "message": "Engage the Improbability Drive"}})
+	res, err := (&mcpServer{hub: a.hub}).dispatch(t.Context(), nil, rpcReq{ID: []byte("1"), Method: "tools/call", Params: params})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(res)
+	if got := string(b); !strings.Contains(got, `"isError":true`) || !strings.Contains(got, "send_message needs text") || !strings.Contains(got, "no parameter message") {
+		t.Fatalf("send_message without text replied %s", got)
+	}
+}
