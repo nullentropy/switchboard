@@ -26,13 +26,16 @@ type mentions struct {
 	value   string
 	slash   bool
 	matches []pickItem
+	rows    []*caution.Node
+	hi      int
 }
 
 func newMentions(f *focusView) *mentions {
 	m := &mentions{f: f}
 	m.list = caution.VStack().Gap(0).Pad(4).Align("stretch").NoFade().
 		Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
-	m.panel = caution.Panel().Dock("bottom").H(0).Bg("$panel").Clips().Kids(m.list)
+	m.panel = caution.Panel().Dock("bottom").H(0).Bg("$panel").Clips().Kids(caution.Scroll().NoFade().Anchor(fill()).Kids(m.list))
+	f.composer.NavKeys(false).OnNav(m.nav).OnDismiss(func() { m.show(nil) })
 	return m
 }
 
@@ -166,7 +169,10 @@ func (m *mentions) input(value string) {
 
 func (m *mentions) show(items []pickItem) {
 	m.matches = items
+	m.rows = m.rows[:0]
+	m.hi = 0
 	m.list.Clear()
+	m.f.composer.NavKeys(len(items) > 0)
 	if len(items) == 0 {
 		m.panel.H(0)
 		return
@@ -184,8 +190,25 @@ func (m *mentions) show(items []pickItem) {
 			row.Bg("$control")
 		}
 		m.list.Add(row)
+		m.rows = append(m.rows, row)
 	}
 	m.panel.H(float64(len(items))*26 + 8)
+}
+
+func stepIndex(i, d, n int) int {
+	if n == 0 {
+		return 0
+	}
+	return ((i+d)%n + n) % n
+}
+
+func (m *mentions) nav(d int) {
+	if len(m.rows) == 0 {
+		return
+	}
+	m.rows[m.hi].Bg("")
+	m.hi = stepIndex(m.hi, d, len(m.rows))
+	m.rows[m.hi].Bg("$control").Reveal()
 }
 
 func (m *mentions) pick(it pickItem, caret int) {
@@ -217,7 +240,7 @@ func (m *mentions) tab(_ bool, value string, caret int) bool {
 	} else if _, _, ok := mentionToken(value, caret); !ok {
 		return false
 	}
-	m.pick(m.matches[0], caret)
+	m.pick(m.matches[m.hi], caret)
 	return true
 }
 
@@ -228,6 +251,9 @@ func (m *mentions) exact(value string) bool {
 	w := strings.Fields(value)
 	if len(w) == 0 {
 		return false
+	}
+	if m.hi > 0 {
+		return m.matches[m.hi].label == w[0]
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
