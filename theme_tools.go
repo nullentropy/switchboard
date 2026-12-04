@@ -25,13 +25,13 @@ var tokenRoles = map[string]string{
 var hexColor = regexp.MustCompile(`^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
 
 var themeToolDefs = []map[string]any{
-	{"name": "get_theme", "description": "Switchboard's current theme, every theme it has, and each colour token of the current theme with what it paints.",
+	{"name": "get_theme", "description": "Switchboard's current theme, every theme it has, and each color token of the current theme with what it paints.",
 		"inputSchema": obj(map[string]any{})},
-	{"name": "save_theme", "description": "Save a custom theme for Switchboard's own window and switch to it. Tokens you leave out are copied from the base theme. Colours are #rrggbb, or #rrggbbaa for translucent ones.",
+	{"name": "save_theme", "description": "Save a custom theme for Switchboard's own window and switch to it. Tokens you leave out are copied from the base theme. Colors are #rrggbb, or #rrggbbaa for translucent ones.",
 		"inputSchema": obj(map[string]any{
 			"name":   strProp("The theme's name. It cannot be one of the built-in themes. Saving an existing custom name replaces it."),
 			"base":   strProp("The theme to copy missing tokens from. Defaults to the current theme."),
-			"colors": map[string]any{"type": "object", "description": "Token name to colour, for example {\"bg\": \"#002b36\"}.", "additionalProperties": map[string]any{"type": "string"}},
+			"colors": map[string]any{"type": "object", "description": "Token name to color, for example {\"bg\": \"#002b36\"}.", "additionalProperties": map[string]any{"type": "string"}},
 		}, "name", "colors")},
 }
 

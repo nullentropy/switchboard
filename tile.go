@@ -356,7 +356,7 @@ func statusLine(s Snapshot) (string, string) {
 		text, color = "In "+cloudName(c.Kind), "$stWork"
 		switch {
 		case c.Done:
-			text, color = "Finished in "+cloudName(c.Kind)+"; bring it back from the palette", "$stReady"
+			text, color = "Finished in "+cloudName(c.Kind)+"; bring it back from Commands", "$stReady"
 		case c.Status != "":
 			text += ", " + c.Status
 		}
@@ -371,7 +371,7 @@ func statusLine(s Snapshot) (string, string) {
 		case c.Status == "archived":
 			text, color = "Archived on claude.ai", "$inkFaint"
 		case s.State == Ready && c.Branch != "":
-			text, color = "Pushed "+c.Branch+"; bring it back from the palette", "$stReady"
+			text, color = "Pushed "+c.Branch+"; bring it back from Commands", "$stReady"
 		}
 	} else if s.Meta.Host != "" && hostState(s.Meta.Host) != host.Connected {
 		text, color = "Offline: "+s.Meta.Host+" is unreachable  ·  "+text, "$stFail"
@@ -414,13 +414,13 @@ func statusText(s Snapshot) (string, string) {
 		return waitingOn(s.Subs), "$stBg"
 	}
 	if s.Meta.Held {
-		return "Waits for a free session slot", "$inkDim"
+		return "Waiting for a free session slot", "$inkDim"
 	}
 	if s.State == Interrupted {
 		if s.Meta.Last == "background" {
 			return "Its background work stopped when Switchboard quit. A message picks it up again.", "$stNeed"
 		}
-		return "Interrupted when Switchboard quit mid-turn. A message picks it up again.", "$stNeed"
+		return "Switchboard quit in the middle of its turn. A message picks it up again.", "$stNeed"
 	}
 	if r := lastReply(s.Entries); r != "" {
 		return oneLine(plain(r)), "$inkDim"

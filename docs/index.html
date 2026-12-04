@@ -30,7 +30,7 @@
     <a class="button quiet" href="https://github.com/nullentropy/switchboard">Source on GitHub</a>
   </p>
   <figure><video class="clip" muted loop playsinline disablepictureinpicture disableremoteplayback preload="none" width="1440" height="900"
-    poster="video/intro.webp" aria-label="A 40 second tour. Six agents in six terminals, one stuck waiting. Then Switchboard: every session on one board, a waiting request allowed from the board, one sentence to the dispatcher starting a swarm of three sessions, a diff with the agent's note on why, a Critique of that change, and the board reshaped into a custom interface.">
+    poster="video/intro.webp" aria-label="A 40 second tour. Six agents in six terminals, one stuck waiting. Then Switchboard: every session on one wall, a waiting request allowed from the wall, one sentence to the dispatcher starting a swarm of three sessions, a diff with the agent's note on why, a Critique of that change, and the wall reshaped into a custom interface.">
     <source src="video/intro.webm" type="video/webm">
     <source src="video/intro.mp4" type="video/mp4"></video>
   </figure>
@@ -38,12 +38,12 @@
 
 <section class="st st-need">
   <h2>Nothing slips past you</h2>
-  <p>Claude Code, Codex and Gemini, all on one board.
+  <p>Claude Code, Codex and Gemini, all on one wall.
   Whoever is waiting on you is always on top, which is more than can be said for most queues.</p>
   <figure><video class="clip" muted loop playsinline disablepictureinpicture disableremoteplayback preload="none" width="1440" height="900"
-    poster="video/board.webp" aria-label="The Switchboard board at work: three sessions wait for approval, the one on top is allowed and goes back to work, and two others finish and move to Done.">
-    <source src="video/board.webm" type="video/webm">
-    <source src="video/board.mp4" type="video/mp4"></video>
+    poster="video/wall.webp" aria-label="The Switchboard wall at work: three sessions wait for approval, the one on top is allowed and goes back to work, and two others finish and move to Done.">
+    <source src="video/wall.webm" type="video/webm">
+    <source src="video/wall.mp4" type="video/mp4"></video>
   </figure>
 </section>
 
@@ -71,11 +71,11 @@
 <section class="st st-work">
   <h2>Delegate the delegating <span class="sprite" aria-hidden="true"></span></h2>
   <p>The dispatcher is a Claude session that starts, steers and reports on your other sessions. Tell it what you want. It staffs the job and calls you when it's done. It does not hold meetings about it.</p>
-  <p>Bigger jobs run as a swarm: one goal, a short name the board groups sessions under, split into tasks that don't touch the same files, with one session per task. When a new session would share a repository with one that's already working there, the dispatcher gives it its own worktree, a separate git checkout on a new branch, unless you tell it to work in the checkout itself.</p>
+  <p>Bigger jobs run as a swarm: one goal, a short name the wall groups sessions under, split into tasks that don't touch the same files, with one session per task. When a new session would share a repository with one that's already working there, the dispatcher gives it its own worktree, a separate git checkout on a new branch, unless you tell it to work in the checkout itself.</p>
   <p>Every move it makes is an MCP tool call into Switchboard.</p>
   <p>The dispatcher and every session can show screenshots, before and after shots and animated GIFs right in the conversation, instead of describing them. Click one to see it larger.</p>
   <figure><video class="clip" muted loop playsinline disablepictureinpicture disableremoteplayback preload="none" width="1440" height="900"
-    poster="video/swarm.webp" aria-label="One sentence typed to the dispatcher starts three sessions on a new goal, Speed up CI, and the board then shows just that goal.">
+    poster="video/swarm.webp" aria-label="One sentence typed to the dispatcher starts three sessions on a new goal, Speed up CI, and the wall then shows just that goal.">
     <source src="video/swarm.webm" type="video/webm">
     <source src="video/swarm.mp4" type="video/mp4"></video>
   </figure>
@@ -85,7 +85,7 @@
   <h2>Rearrange the furniture</h2>
   <p>Don't like the layout? Tell the dispatcher what you'd rather see and it'll draw new custom components that you can keep. The Appearance tab in Settings switches between the interfaces you've kept, and between themes. You can turn things back off there too. On macOS and Windows, holding <kbd>Shift</kbd> while Switchboard starts returns to the default.</p>
   <figure><video class="clip" muted loop playsinline disablepictureinpicture disableremoteplayback preload="none" width="1440" height="900"
-    poster="video/interface.webp" aria-label="In Settings, the interface switches from Default to Focus, a reshaped board, then the theme from Graphite to Phosphor and then to Amber.">
+    poster="video/interface.webp" aria-label="In Settings, the interface switches from Default to Focus, a reshaped wall, then the theme from Graphite to Phosphor and then to Amber.">
     <source src="video/interface.webm" type="video/webm">
     <source src="video/interface.mp4" type="video/mp4"></video>
   </figure>
@@ -100,7 +100,7 @@
 <section id="cost">
   <h2>What it costs</h2>
   <p>Switchboard has no plan of its own. Each session runs your own <code>claude</code>, <code>codex</code> or <code>gemini</code> CLI on whatever account it's signed in to, so a swarm of three sessions uses roughly three times the quota of one.</p>
-  <p>The board shows spend where the CLI reports it, which today means Claude. Codex and Gemini don't report spend, so the total gets a <code>+</code> when it leaves them out. When a session hits its usage limit, Switchboard pauses it and resumes it after the limit resets.</p>
+  <p>The wall shows spend where the CLI reports it, which today means Claude. Codex and Gemini don't report spend, so the total gets a <code>+</code> when it leaves them out. When a session hits its usage limit, Switchboard pauses it and resumes it after the limit resets.</p>
 </section>
 
 <section id="accounts">
@@ -113,7 +113,7 @@
   <h2>Sessions on other machines</h2>
   <p>A session can run on a Linux box, another Mac or a cloud VM over ssh, in a Docker container or dev container, or in a GitHub Codespace or Coder workspace. Switchboard uses your own <code>ssh</code> and its config. It starts a Codespace or Coder workspace before connecting, and closes the connection after 20 minutes with no working session so the workspace can stop.</p>
   <p>On ssh hosts and containers, a helper, <code>switchboard-hostd</code>, owns the agent processes. Sessions keep working through a dropped connection, a sleeping laptop or a quit, and messages you send while a host is away wait for it. The helper ends an agent that prints nothing for 24 hours while Switchboard is away; each host can set its own limit. On Linux, Test warns when logind would end the helper at logout. A host set to plain ssh has no helper, so a dropped connection ends the turn.</p>
-  <p>Send a repo to a host from the command palette, with your uncommitted and untracked files. Fetch its branch to this Mac brings a session's branch back without git credentials on the host. When your local branch is checked out or has commits of its own, the host's branch arrives as <code>&lt;host&gt;/&lt;branch&gt;</code>. Removing a session or a host warns about commits that exist only there.</p>
+  <p>Send a repo to a host from Commands, with your uncommitted and untracked files. Fetch its branch to this Mac brings a session's branch back without git credentials on the host. When your local branch is checked out or has commits of its own, the host's branch arrives as <code>&lt;host&gt;/&lt;branch&gt;</code>. Removing a session or a host warns about commits that exist only there.</p>
   <p>Each host has its own session cap, load report and accounts. The dispatcher starts sessions on a remote host only when you name it or the host allows it. In a container, Codex runs without its own sandbox and the container is the sandbox.</p>
 </section>
 
@@ -163,7 +163,7 @@
       <pre><code>&amp; "$env:LOCALAPPDATA\Programs\Switchboard\Switchboard.exe" -demo</code></pre>
       <p>From a source checkout: <code>go run . -demo</code>.</p></li>
     <li>Start one session. Click New session, pick a folder in a git repository, and say what it should do.</li>
-    <li>Approve a prompt. When the session asks to run a command or edit a file, it moves to the top of the board. Read the request and choose Allow or Deny.</li>
+    <li>Approve a prompt. When the session asks to run a command or edit a file, it moves to the top of the wall. Read the request and choose Allow or Deny.</li>
     <li>Open Changes. Open the session and click Changes to see what it changed since it started, with any notes it left on the lines.</li>
   </ol>
 </section>

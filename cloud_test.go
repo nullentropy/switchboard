@@ -269,7 +269,7 @@ func TestACodexTaskNoLongerListedStopsCountingAsAtWork(t *testing.T) {
 
 func TestACloudHandOffWithAnUnknownAccountIsRefused(t *testing.T) {
 	_, m, known := guardHub(t)
-	_, err := m.call("start_session", map[string]any{"host": cloudHost, "agent": "codex", "account": "wrok", "folder": known, "prompt": "Ask Deep Thought"})
+	_, err := m.call("start_session", map[string]any{"title": "Marvin", "host": cloudHost, "agent": "codex", "account": "wrok", "folder": known, "prompt": "Ask Deep Thought"})
 	if err == nil || !strings.Contains(err.Error(), "no account named") {
 		t.Fatalf("a cloud hand off under an account that does not exist: %v", err)
 	}

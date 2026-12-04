@@ -13,7 +13,7 @@ import (
 var uiSlotRoles = map[string]string{
 	"header":  "the title bar row",
 	"board":   "the wall under the header",
-	"tile":    "one session's card on the board; s is the session",
+	"tile":    "one session's card on the wall; s is the session",
 	"railRow": "one session's row in the side rail; s is the session",
 	"empty":   "what shows with no sessions",
 }
@@ -23,14 +23,14 @@ var uiComponentRoles = map[string]string{
 	"sb.sprite":   "the busy animation",
 	"sb.activity": "the activity strip",
 	"sb.stateDot": "the session's state icon",
-	"sb.inbox":    "the Needs-you cards; a board without one gets the Go inbox at the top",
+	"sb.inbox":    "the Needs-you cards; a wall without one gets the Go inbox at the top",
 	"sb.limits":   "the usage limits bar",
 }
 
 var uiPropKindDocs = map[uiscript.PropKind]string{
 	uiscript.PropNum:      "number",
 	uiscript.PropBool:     "true or false",
-	uiscript.PropColour:   "colour: a theme token such as $accent, or #rrggbb",
+	uiscript.PropColour:   "color: a theme token such as $accent, or #rrggbb",
 	uiscript.PropText:     "text, may hold {{path}}",
 	uiscript.PropAlign:    "start, center, end or stretch",
 	uiscript.PropAnchor:   "fill, center, top, bottom, left or right",

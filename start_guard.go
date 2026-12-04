@@ -121,6 +121,6 @@ func (a *Agent) askUser(ctx context.Context, tool, summary string, input map[str
 		}
 		a.mu.Unlock()
 		a.changed()
-		return false, fmt.Errorf("the start was cancelled before the user answered")
+		return false, fmt.Errorf("the start was canceled before the user answered")
 	}
 }

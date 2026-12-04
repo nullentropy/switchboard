@@ -9,7 +9,7 @@ import (
 )
 
 var spriteToolDefs = []map[string]any{
-	{"name": "get_sprite", "description": "Switchboard's busy animations, shown beside the activity line while a session works. Without a name: the grid size, the palette characters and the colour token each paints, the frame rules, and every sprite with whether it is built in and on. With a name: that sprite's frames as text.",
+	{"name": "get_sprite", "description": "Switchboard's busy animations, shown beside the activity line while a session works. Without a name: the grid size, the palette characters and the color token each paints, the frame rules, and every sprite with whether it is built in and on. With a name: that sprite's frames as text.",
 		"inputSchema": obj(map[string]any{"name": strProp("A sprite's name, to get its frames.")})},
 	{"name": "save_sprite", "description": fmt.Sprintf("Save a custom busy animation and turn it on. Each frame is up to %d rows of up to %d characters drawn from the palette; a space is transparent. %d frames at most, shown every 125ms.", spriteH, spriteW, maxSpriteFrames),
 		"inputSchema": obj(map[string]any{

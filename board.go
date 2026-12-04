@@ -1078,7 +1078,7 @@ func (v *View) showRemove(a *Agent, m Meta, f removeFacts) {
 			text += " Its worktree and branch " + m.WorkBranch + " go too, since all their work is merged or pushed."
 		default:
 			if left == "" {
-				left = "changes switchboard could not check"
+				left = "changes Switchboard could not check"
 			}
 			text = "Its worktree has " + left + ". Keep worktree leaves it at " + shortPathOn(m.Host, f.top) +
 				" on branch " + m.WorkBranch + ". Delete worktree throws that work away."

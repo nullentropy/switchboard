@@ -462,7 +462,7 @@ func (b *Buttons) check() error {
 			return fmt.Errorf("buttons: button %d label must be 1 to %d characters", i+1, maxLabel)
 		}
 		if seen[l] {
-			return fmt.Errorf("buttons: two buttons are labelled %q", l)
+			return fmt.Errorf("buttons: two buttons are labeled %q", l)
 		}
 		seen[l] = true
 		if err := checkTone(fmt.Sprintf("button %d", i+1), x.Tone); err != nil {

@@ -76,18 +76,18 @@ shoot() {
 		--screenshot="$work/card-$1.png" "file://$PWD/scripts/intro.html#$1" 2>/dev/null
 }
 
-record board 30000 "key:cmd+y@7500;key:cmd+y@19000"
+record wall 30000 "key:cmd+y@7500;key:cmd+y@19000"
 record swarm 14500 "400,872@1000;$(typing "Speed up CI: cache the Go modules, split the tests into four shards, and drop the duplicate lint step." 1600);key:Enter@5600;237,99@11200"
 record changes 16000 "250,321@700;1034,73@2000;349,184@3600;1402,146@7500;944,589@9000"
 record interface 14500 "menu:2@1000;key:cmd+2@1400;1010,610@1800;943,666@2500;1113,773@3300;menu:2@6000;892,399@7500;1113,773@8300;menu:2@10000;1053,399@11500;1113,773@12300"
 
-clip board 16500 29500 18000
+clip wall 16500 29500 18000
 clip swarm 500 14500 12500
 clip changes 600 15600 6000
 clip interface 600 14500 5000
 
 for c in terminals title end; do shoot $c 2; done
-for c in problem1 problem2 board approve swarm why critique reshape; do shoot $c 1; done
+for c in problem1 problem2 wall approve swarm why critique reshape; do shoot $c 1; done
 
 # The intro is cut from the recordings above. Each segment is a zoompan over the 2x frames, so zooms stay sharp,
 # eased between two framings from second A to B, with captions faded in over it.
@@ -124,8 +124,8 @@ seg() {
 
 seg terminals 0 3600 "0 3.6 1.0 1.14 720 450 720 330" "problem1@300 problem2@1500"
 seg title 0 2400 "0 2.4 1.0 1.05 720 450 720 450" ""
-seg board 1500 3500 "0 3.5 1.2 1.0 720 560 720 450" "board@400"
-seg board 5000 4500 "0 1 1.0 1.0 720 450 720 450" "approve@300"
+seg wall 1500 3500 "0 3.5 1.2 1.0 720 560 720 450" "wall@400"
+seg wall 5000 4500 "0 1 1.0 1.0 720 450 720 450" "approve@300"
 seg swarm 1400 8400 "4.4 7.4 1.75 1.0 420 820 720 450" "swarm@400"
 seg changes 3900 3400 "0 2.0 1.0 1.7 720 450 996 215" "why@900"
 seg changes 8000 6600 "2.6 5.6 1.23 1.23 855 450 855 534" "critique@400"

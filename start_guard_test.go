@@ -51,7 +51,7 @@ func TestStartSessionRefusesBypassAndUnknownModes(t *testing.T) {
 		"yolo":              "default, acceptEdits, auto or plan",
 		"dontAsk":           "default, acceptEdits, auto or plan",
 	} {
-		_, err := m.call("start_session", map[string]any{"folder": known, "prompt": "Don't panic", "permission_mode": mode})
+		_, err := m.call("start_session", map[string]any{"title": "Marvin", "folder": known, "prompt": "Don't panic", "permission_mode": mode})
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("permission_mode %s: %v, want a refusal containing %q", mode, err, want)
 		}
@@ -66,7 +66,7 @@ func TestStartSessionInAKnownFolderAtTheDefaultModeStartsWithoutAsking(t *testin
 	sub := filepath.Join(known, "magrathea")
 	os.Mkdir(sub, 0o755)
 	for _, mode := range []string{"", "default", "plan"} {
-		if _, err := m.call("start_session", map[string]any{"folder": sub, "prompt": "Build a planet", "permission_mode": mode}); err != nil {
+		if _, err := m.call("start_session", map[string]any{"title": "Marvin", "folder": sub, "prompt": "Build a planet", "permission_mode": mode}); err != nil {
 			t.Fatalf("mode %q: %v", mode, err)
 		}
 	}
@@ -104,10 +104,10 @@ func TestStartSessionAboveTheUsersDefaultWaitsForTheUser(t *testing.T) {
 func TestStartSessionAutoIsAboveAcceptEdits(t *testing.T) {
 	h, m, known := guardHub(t)
 	h.settings.Mode = "acceptEdits"
-	if _, err := m.call("start_session", map[string]any{"folder": known, "prompt": "Make tea", "permission_mode": "acceptEdits"}); err != nil {
+	if _, err := m.call("start_session", map[string]any{"title": "Marvin", "folder": known, "prompt": "Make tea", "permission_mode": "acceptEdits"}); err != nil {
 		t.Fatal(err)
 	}
-	done := startAsync(m, context.Background(), map[string]any{"folder": known, "prompt": "Make tea", "permission_mode": "auto"})
+	done := startAsync(m, context.Background(), map[string]any{"title": "Marvin", "folder": known, "prompt": "Make tea", "permission_mode": "auto"})
 	h.Dispatcher.Answer(dispatcherAsks(t, h).ReqID, false, false, nil)
 	if err := <-done; err == nil || !strings.Contains(err.Error(), "declined") {
 		t.Fatalf("a declined start returned %v", err)
@@ -120,7 +120,7 @@ func TestStartSessionAutoIsAboveAcceptEdits(t *testing.T) {
 func TestStartSessionOutsideKnownReposWaitsForTheUser(t *testing.T) {
 	h, m, _ := guardHub(t)
 	vogon := t.TempDir()
-	done := startAsync(m, context.Background(), map[string]any{"folder": vogon, "prompt": "Read the poetry"})
+	done := startAsync(m, context.Background(), map[string]any{"title": "Marvin", "folder": vogon, "prompt": "Read the poetry"})
 	p := dispatcherAsks(t, h)
 	if !strings.Contains(p.Summary, vogon) || !strings.Contains(p.Summary, "outside") {
 		t.Fatalf("the prompt says %q, want the folder and that it is outside known repos", p.Summary)
@@ -142,7 +142,7 @@ func TestAFolderUnderASessionOnTheWallIsKnown(t *testing.T) {
 	}
 	sub := filepath.Join(repo, "heart-of-gold")
 	os.Mkdir(sub, 0o755)
-	if _, err := m.call("start_session", map[string]any{"folder": sub, "prompt": "Steal the ship"}); err != nil {
+	if _, err := m.call("start_session", map[string]any{"title": "Marvin", "folder": sub, "prompt": "Steal the ship"}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -168,7 +168,7 @@ func TestAUserDefaultOfBypassStillAsks(t *testing.T) {
 func TestACancelledStartTakesItsPromptBack(t *testing.T) {
 	h, m, _ := guardHub(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	done := startAsync(m, ctx, map[string]any{"folder": t.TempDir(), "prompt": "Wait for Godot"})
+	done := startAsync(m, ctx, map[string]any{"title": "Marvin", "folder": t.TempDir(), "prompt": "Wait for Godot"})
 	dispatcherAsks(t, h)
 	cancel()
 	select {
@@ -188,9 +188,9 @@ func TestACancelledStartTakesItsPromptBack(t *testing.T) {
 func TestStartSessionWithoutAnAbsoluteFolderIsRefusedBeforeAskingTheUser(t *testing.T) {
 	h, m, known := guardHub(t)
 	for name, args := range map[string]map[string]any{
-		"cwd instead of folder": {"cwd": known, "prompt": "Find the Heart of Gold", "permission_mode": "auto"},
-		"relative folder":       {"folder": ".", "prompt": "Find the Heart of Gold", "permission_mode": "auto"},
-		"cloud without folder":  {"host": cloudHost, "cwd": known, "prompt": "Find the Heart of Gold"},
+		"cwd instead of folder": {"title": "Marvin", "cwd": known, "prompt": "Find the Heart of Gold", "permission_mode": "auto"},
+		"relative folder":       {"title": "Marvin", "folder": ".", "prompt": "Find the Heart of Gold", "permission_mode": "auto"},
+		"cloud without folder":  {"title": "Marvin", "host": cloudHost, "cwd": known, "prompt": "Find the Heart of Gold"},
 	} {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		_, err := m.callCtx(ctx, "start_session", args)

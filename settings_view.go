@@ -311,7 +311,7 @@ func syncSelected(sel *caution.Node, i int) {
 
 func (p *settingsPane) general() {
 	p.section("Sound", "")
-	p.toggle("Play a sound when a session needs you", "A soft tone when a session asks a question or waits for approval.",
+	p.toggle("Play a sound when a session needs you", "Plays a soft tone when a session asks a question or waits for approval.",
 		func(s Settings) bool { return s.Sounds }, func(s *Settings, b bool) { s.Sounds = b })
 	p.section("Updates", "")
 	p.toggle("Update automatically", "Downloads new versions in the background. Switchboard offers a restart when one is ready.",
@@ -341,7 +341,7 @@ func (p *settingsPane) appearance() {
 	})
 	p.syncs = append(p.syncs, func(set Settings) { syncSelected(theme, indexOf(names, set.Theme)) })
 	p.body.Add(caution.Panel().H(14))
-	p.row("Theme", "Colours for every window.", theme)
+	p.row("Theme", "Sets the colors of every window.", theme)
 	p.body.Add(caution.Panel().H(4))
 	p.themeGrid(names)
 
@@ -419,7 +419,7 @@ func themePreview(t map[string]string) *caution.Node {
 
 func (p *settingsPane) animations() {
 	v := p.s.v
-	p.section("While a session works", "One of these plays beside a working session, picked at random from the ones turned on. At least one stays on.")
+	p.section("While a session works", "One of these plays beside a working session, picked at random from the ones turned on. At least one needs to be enabled.")
 	names := spriteNames(p.set)
 	cols := make([]caution.GridCol, p.s.cols)
 	for i := range cols {
@@ -429,6 +429,15 @@ func (p *settingsPane) animations() {
 	var cells []*caution.Node
 	for _, name := range names {
 		sp, _ := spriteNamed(p.set, name)
+		if v.s != nil {
+			urls := []string{spriteFrame(p.set, name, sp.still)}
+			if !still {
+				for i := range sp.frames {
+					urls = append(urls, spriteFrame(v.set, name, i))
+				}
+			}
+			v.s.Preload(urls...)
+		}
 		img := caution.Image(spriteFrame(p.set, name, sp.still)).W(spriteW * 3).H(spriteH * 3).
 			Anchor(caution.A{CenterX: px(0), Top: px(16)})
 		if !still && sp.frames > 1 {
@@ -498,7 +507,7 @@ func (p *settingsPane) agents() {
 	p.section("Dispatcher", "")
 	p.row("Model", "The Claude model the dispatcher runs on.", dmodel)
 
-	p.section("New sessions", "What New session starts with. Starting a session saves the choices you made there.")
+	p.section("New sessions", "New session starts with these. Starting a session saves the choices you made there.")
 	labels := make([]string, len(providers))
 	for i, pr := range providers {
 		labels[i] = providerName(pr)

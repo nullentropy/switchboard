@@ -460,7 +460,7 @@ func (h *Hub) goalLeftovers(name string) []string {
 		}
 		left, err := worktreeLeftovers(m)
 		if err != nil {
-			left = "changes switchboard could not check"
+			left = "changes Switchboard could not check"
 		}
 		if left != "" {
 			out = append(out, fmt.Sprintf("%s's worktree at %s on branch %s has %s", m.Title, shortPathOn(m.Host, worktreeTop(m)), m.WorkBranch, left))

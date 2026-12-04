@@ -125,7 +125,7 @@ func (h *Hub) probeHost(on string) []probeRow {
 	for _, a := range h.Agents() {
 		if m := a.Snapshot().Meta; m.Host == on {
 			if u := h.unfetched(m); u != "" {
-				rows = append(rows, probeRow{What: "Work only on " + on, Found: m.Title + ": " + u, Fix: "Fetch its branch to " + here + ", in the command palette"})
+				rows = append(rows, probeRow{What: "Work only on " + on, Found: m.Title + ": " + u, Fix: "Fetch its branch to " + here + ", in Commands"})
 			}
 		}
 	}

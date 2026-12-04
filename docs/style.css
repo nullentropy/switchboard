@@ -101,7 +101,7 @@ h3 {
 section { padding: 2.5rem 0; border-top: 1px solid var(--edgeSoft); }
 section.intro { border-top: 0; padding-top: 3rem; }
 
-/* A small state dot before a heading, as the app marks sessions on the board. */
+/* A small state dot before a heading, as the app marks sessions on the wall. */
 .st h2::before {
   content: "";
   display: inline-block;

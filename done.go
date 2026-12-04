@@ -104,7 +104,7 @@ func (v *View) openDoneGoals() {
 		v.doneScreen = caution.Panel().Bg("$bg").Anchor(fill()).Kids(caution.DockPanel().Anchor(fill()).Kids(
 			caution.Panel().Dock("top").H(56).Kids(
 				caution.HStack().Gap(12).Align("center").Anchor(caution.A{Left: px(wallPad), CenterY: px(0)}).Kids(
-					caution.Button("Back").Tip("Back to the board (Esc)").OnClick(v.closeDoneGoals),
+					caution.Button("Back").Tip("Back to the wall (Esc)").OnClick(v.closeDoneGoals),
 					icon(icCheck, 16, "$inkDim"),
 					caution.Label("Done goals").FontSize(15).Weight(650),
 				),
@@ -138,7 +138,7 @@ func (v *View) drawDoneGoals() {
 		v.doneList.Add(caution.VStack().Gap(6).Align("center").Pad(60).Kids(
 			icon(icCheck, 32, "$inkFaint"),
 			caution.Label("No done goals").FontSize(17).Weight(650),
-			caution.Label("Right-click a goal on the board and choose Goal done to put it here.").FontSize(13).Color("$inkDim"),
+			caution.Label("Right-click a goal on the wall and choose Goal done to put it here.").FontSize(13).Color("$inkDim"),
 		))
 		return
 	}
@@ -162,7 +162,7 @@ func (v *View) drawDoneGoals() {
 			preview, color = "No reply yet", "$inkFaint"
 		}
 		v.doneList.Add(caution.Panel().H(60).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Clips().Kids(
-			caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(name+"  ·  Show this goal's sessions on the board").
+			caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(name+"  ·  Show this goal's sessions on the wall").
 				OnPick(func(_, _ float64, _ *caution.Node) { v.showDoneGoal(name) }),
 			caution.HStack().Gap(12).Align("center").Anchor(caution.A{Left: px(16), Right: px(12), CenterY: px(0)}).Kids(
 				icon(icCheck, 15, "$inkFaint"),
@@ -173,7 +173,7 @@ func (v *View) drawDoneGoals() {
 				caution.Label(when).FontSize(12).Color("$inkDim").Tip(tip),
 				caution.Label(sessions).FontSize(12).Color("$inkFaint"),
 				caution.Label(costLabel(g.cost)).FontSize(12).Mono().Color("$inkFaint").Tip(costTip(g.cost)),
-				caution.Button("Reopen").Tip("Put "+name+" back on the board").OnClick(func() { go v.hub.SetGoalDone(name, false, true) }),
+				caution.Button("Reopen").Tip("Put "+name+" back on the wall").OnClick(func() { go v.hub.SetGoalDone(name, false, true) }),
 				caution.Button("Remove").OnClick(func() { v.confirmRemoveGoal(name) }),
 			),
 		))

@@ -48,7 +48,7 @@ settheme() {
 }
 settheme
 # The demo's timeline is seeded and runs from server start. From about 5.9s to 7.8s
-# all five sessions are working and none changes, so a board shot aimed at 6.8s
+# all five sessions are working and none changes, so a wall shot aimed at 6.8s
 # catches no relayout or fade.
 shot wall -settle $((6800 - ($(ms) - t0)))
 # Clicked about 11s in, while flaky-ci waits beside sso-callback, so fix-login-redirect is the first working tile.

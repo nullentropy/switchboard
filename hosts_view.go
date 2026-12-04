@@ -331,7 +331,7 @@ func (v *View) removeHost(name string) {
 	}
 	text := "Switchboard forgets " + name + " and closes its connection."
 	if busy > 0 {
-		text = fmt.Sprintf("%d sessions on the board run on %s. They stay on the board as offline until you add a host with the same name again.", busy, name)
+		text = fmt.Sprintf("%d sessions on the wall run on %s. They stay on the wall as offline until you add a host with the same name again.", busy, name)
 	}
 	label := caution.Label(text).FontSize(13).Color("$inkDim").Wrap()
 	go func() {
@@ -493,8 +493,8 @@ func (v *View) editHost(c HostConfig, adding bool) {
 	docker := []*caution.Node{lbl("Docker"), caution.HStack().Gap(8).Kids(ctxBox, user.W((hostFormW-110-12-8)/2))}
 	rest := []*caution.Node{
 		lbl("Session cap"), capSel,
-		lbl("Idle close"), caution.HStack().Gap(8).Align("center").Kids(idle.W(60), caution.Label("minutes with no working session before the connection closes; 0 keeps it open").FontSize(12).Color("$inkFaint").Wrap().Fill(1)),
-		lbl("Quiet agents"), caution.HStack().Gap(8).Align("center").Kids(quiet.W(60), caution.Label("hours without output, while Switchboard is not connected, before the agent is ended").FontSize(12).Color("$inkFaint").Wrap().Fill(1)),
+		lbl("Idle timeout"), caution.HStack().Gap(8).Align("center").Kids(idle.W(60), caution.Label("minutes with no working session before the connection closes; 0 keeps it open").FontSize(12).Color("$inkFaint").Wrap().Fill(1)),
+		lbl("Agent timeout"), caution.HStack().Gap(8).Align("center").Kids(quiet.W(60), caution.Label("hours an agent can go without output while Switchboard is away before the helper ends it").FontSize(12).Color("$inkFaint").Wrap().Fill(1)),
 		lbl("Wake"), wake,
 		topRow("Repos", withHint(repos, "The same repo on "+here+" and on this host. A session can then start here from the folder on "+here+".")),
 		topRow("Accounts", withHint(accounts, "An account picks which login each agent uses on this host. Leave a folder empty to use that agent's default.")),
@@ -600,7 +600,7 @@ func (h *Hub) checkHostConfig(c HostConfig, old string, adding bool) error {
 			}
 		}
 		if n > 0 {
-			return errString(fmt.Sprintf("%d sessions on the board run on %s, so it keeps its name. Remove them first to rename it.", n, old))
+			return errString(fmt.Sprintf("%d sessions on the wall run on %s, so it keeps its name. Remove them first to rename it.", n, old))
 		}
 	}
 	if prev, ok := h.Settings().host(old); ok && !adding && !sameConnection(c, prev) {

@@ -133,7 +133,7 @@ func (a *Agent) CancelWait() {
 	a.mu.Unlock()
 	if waiting {
 		a.changed()
-		a.hub.report(a, "stopped waiting for its usage limit; the user cancelled the wait")
+		a.hub.report(a, "stopped waiting for its usage limit; the user canceled the wait")
 	}
 }
 

@@ -28,7 +28,7 @@ func (f *focusView) discuss(file string, lines []diffLine) {
 	where := path.Base(file) + aboutSpan(ab)
 	v.showDialog(caution.Dialog("Discuss this change").CardSize(540, 300).Kids(
 		caution.Label("Starts a read-only "+providerName(a.Snapshot().Meta.Provider)+" session about "+where+
-			", with the change, its notes and the request behind it. It shows on the board beside this session.").
+			", with the change, its notes and the request behind it. It shows on the wall beside this session.").
 			FontSize(13).Color("$inkDim").Wrap().Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)}),
 		pick.W(160).Anchor(caution.A{Left: px(20), Top: px(78)}),
 		text.Anchor(caution.A{Left: px(20), Right: px(20), Top: px(118), Bottom: px(70)}),

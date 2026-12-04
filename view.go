@@ -1006,7 +1006,7 @@ func (v *View) openNew() {
 		errL.Anchor(caution.A{Left: px(20), Bottom: px(26)}),
 		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(20)}).Kids(
 			caution.Button("Cancel").OnClick(v.closeDialog),
-			caution.Button("Start").Primary().Tip("Enter from any field. Shift+Enter adds a line to the prompt").OnClick(start),
+			caution.Button("Start").Primary().Tip("Press Enter in any field to start. Shift+Enter adds a line to the prompt").OnClick(start),
 		),
 	)
 	v.showDialog(d)

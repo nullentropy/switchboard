@@ -81,7 +81,7 @@ func TestAGoalAtItsDollarCapRefusesTheDispatcherButNotYou(t *testing.T) {
 	trillian := wallSession(t, h, Meta{Title: "Trillian", Cwd: known, Goal: "Find the Question", Cost: costOf(5.25), Parent: "dispatcher"})
 	wallSession(t, h, Meta{Provider: "codex", Title: "Eddie", Cwd: known, Goal: "Find the Question", Launched: true})
 
-	if _, err := m.call("start_session", map[string]any{"folder": known, "prompt": "Ask Deep Thought", "goal": "Find the Question"}); err == nil || !strings.Contains(err.Error(), "$5.00") {
+	if _, err := m.call("start_session", map[string]any{"title": "Marvin", "folder": known, "prompt": "Ask Deep Thought", "goal": "Find the Question"}); err == nil || !strings.Contains(err.Error(), "$5.00") {
 		t.Fatalf("start_session in a capped goal: %v", err)
 	}
 	if len(h.Agents()) != 2 {
@@ -157,10 +157,10 @@ func TestTheDispatcherIsHeldByARepoPolicyCapAndRefusedAModeItForbids(t *testing.
 	writePolicy(t, repo, `{"allowedModes": ["default", "plan"], "maxSessions": 1}`)
 	busyOn(t, h, "Ford", repo)
 
-	if _, err := m.call("start_session", map[string]any{"folder": repo, "prompt": "Make tea", "permission_mode": "acceptEdits"}); err == nil || !strings.Contains(err.Error(), "acceptEdits") {
+	if _, err := m.call("start_session", map[string]any{"title": "Marvin", "folder": repo, "prompt": "Make tea", "permission_mode": "acceptEdits"}); err == nil || !strings.Contains(err.Error(), "acceptEdits") {
 		t.Fatalf("a mode the policy forbids: %v", err)
 	}
-	out, err := m.call("start_session", map[string]any{"folder": repo, "prompt": "Make tea"})
+	out, err := m.call("start_session", map[string]any{"title": "Marvin", "folder": repo, "prompt": "Make tea"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestAGoalAtItsDollarCapRefusesTheDispatchersCloudHandOff(t *testing.T) {
 	h, m, known := guardHub(t)
 	h.settings.GoalCapUSD = 5
 	wallSession(t, h, Meta{Title: "Trillian", Cwd: known, Goal: "Find the Question", Cost: costOf(5.25), Parent: "dispatcher"})
-	_, err := m.call("start_session", map[string]any{"host": cloudHost, "folder": known, "prompt": "Ask Deep Thought", "goal": "Find the Question"})
+	_, err := m.call("start_session", map[string]any{"title": "Marvin", "host": cloudHost, "folder": known, "prompt": "Ask Deep Thought", "goal": "Find the Question"})
 	if err == nil || !strings.Contains(err.Error(), "$5.00") {
 		t.Fatalf("a cloud hand off in a capped goal: %v", err)
 	}

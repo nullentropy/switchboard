@@ -493,11 +493,11 @@ func (f *focusView) update(s Snapshot) {
 	case s.State == Interrupted && s.Meta.Last == "background":
 		act = "Its background work stopped when Switchboard quit. Sending a message picks it up again."
 	case s.State == Interrupted:
-		act = "Interrupted when Switchboard quit mid-turn. Sending a message picks it up again."
+		act = "Switchboard quit in the middle of its turn. Sending a message picks it up again."
 	case s.State == Waiting:
 		act = stateWords["wait"] + ", resumes " + resumeLabel(s.Meta.ResumeAt, clock()) + ". Sending a message resumes it now."
 	case act == "" && s.State == Stopped:
-		act = "Ended. Sending a message picks the conversation up again."
+		act = "The session ended. Sending a message picks the conversation up again."
 	case s.State == NeedsYou:
 		act = "Waiting for you"
 	}

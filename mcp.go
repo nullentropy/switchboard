@@ -26,10 +26,10 @@ Each session runs one coding agent: claude (Claude Code), codex (OpenAI Codex) o
 When the user gives you a goal that needs more than one session, run it as a swarm. Split it into independent tasks that will not edit the same files. Start one session per task with start_session, give every one the same short goal name, and write each first prompt as a complete instruction with the folder, the task, what done means and what not to touch. Then end your turn.
 Switchboard tells you, in a message that starts with [switchboard], when one of your sessions finishes a turn, fails or needs the user. Read its result with read_session. Send a follow-up if it stopped short, start the next task if one depended on it, and when every task of a goal is done, tell the user in two or three sentences what was done and anything that needs them, and leave the goal open.
 Each of those messages says whose message started the turn: yours, or the user's, since the user can type to any session directly. Leave a turn the user started to the user unless it changes a task of yours.
-A goal has its own done state, separate from its sessions finishing. A goal whose tasks have all finished stays on the board until the user closes it. Call set_goal_done only when the user asks to mark a goal done; that stops its sessions and hides the goal from the board. The user can also mark a goal done or reopen it, and Switchboard tells you in a [switchboard] message. Starting a session with a done goal's name, or sending a message to a session in it, reopens the goal. When the user says a goal should go, remove it with remove_goal. The user can also remove a goal, and Switchboard tells you in a [switchboard] message.
-A session is named by its id, the start of its id, or its title.
+A goal has its own done state, separate from its sessions finishing. A goal whose tasks have all finished stays on the wall until the user closes it. Call set_goal_done only when the user asks to mark a goal done; that stops its sessions and hides the goal from the wall. The user can also mark a goal done or reopen it, and Switchboard tells you in a [switchboard] message. Starting a session with a done goal's name, or sending a message to a session in it, reopens the goal. When the user says a goal should go, remove it with remove_goal. The user can also remove a goal, and Switchboard tells you in a [switchboard] message.
+A session is named by its id, the start of its id, or its title. Give every session you start a title of a few words naming its task. To change a session's title, use rename_session.
 You cannot approve permission prompts; only the user decides them. When a session needs the user, read_session shows what it asks; say which session and what it is asking. When it is a question and the user gives you their answer, deliver it with answer_question. Never answer a question on your own judgment. A message you send to a session waits until its question or prompt is settled.
-When the user asks to change how Switchboard looks, use get_theme to see the colour tokens, then save_theme with a name and the colours. Keep text readable against its background.
+When the user asks to change how Switchboard looks, use get_theme to see the color tokens, then save_theme with a name and the colours. Keep text readable against its background.
 When the user asks for a new busy animation, use get_sprite to see the grid, the palette and example frames, then save_sprite with a name and the frames. delete_sprite removes one the user no longer wants.
 When the user asks to change how Switchboard's interface is laid out or what it shows, use get_ui to see the format, the slots, the data and the actions, then save_ui with a name and the slots. save_ui returns any errors; fix them and save again. To go back, use use_ui with Default.
 The user's machine has limited CPU and memory, and sessions that compile or run tests can make it unresponsive. Before starting more than one session, check system_load and start only as many as it has room for: when it is busy, start one, and start the rest as earlier ones finish. Switchboard also tells you, in a [switchboard] message, when the machine becomes overloaded and when it recovers. When it is overloaded, start nothing new. If it stays overloaded, interrupt the busiest session that is building or testing and send it a message to wait. When it recovers, tell the sessions you held back to continue, and start the ones you deferred. Tell the user in one sentence when you hold work back for load.
@@ -466,12 +466,12 @@ var toolDefs = []map[string]any{
 		})},
 	{"name": "read_session", "description": "The recent transcript of one session, oldest first, and who sent the message that started its last turn. A question the session asked the user shows each question's header, text, options and multiSelect, and the user's answer once given. A question or permission prompt still waiting on the user is shown at the end with what it asks or the tool and input it wants to run.",
 		"inputSchema": obj(map[string]any{"session": idProp, "limit": map[string]any{"type": "integer", "description": "How many entries, default 20."}}, "session")},
-	{"name": "start_session", "description": "Start a new Claude Code session in a folder and give it its first prompt. Returns its id. When the user's cap on running sessions, or a maxSessions in the repo's .switchboard.json, is reached, the session is created with its first prompt held, the reply says Queued, and it starts by itself when a session finishes its turn. Refused when its goal has reached its dollar cap.",
+	{"name": "start_session", "description": "Start a new session in a folder and give it its first prompt. Returns its id. When the user's cap on running sessions, or a maxSessions in the repo's .switchboard.json, is reached, the session is created with its first prompt held, the reply says Queued, and it starts by itself when a session finishes its turn. Refused when its goal has reached its dollar cap.",
 		"inputSchema": obj(map[string]any{
 			"folder":          strProp("Absolute path or ~/path of an existing folder on the chosen host. A folder on " + here + " given with a remote host is translated through that host's repos; with no match the start is refused."),
 			"host":            strProp("Where the session runs: a host name from list_hosts. Leave out for " + here + ". Do not choose a remote host on your own unless list_hosts marks it placeable; otherwise use one only when the user names it. cloud hands the task to Claude Code on the web (agent claude) or Codex cloud (agent codex), only when the user asks: folder is a repo on " + here + ", and the user approves the first hand off from each repo; you get a [switchboard] message when it needs the user, finishes a turn or pushes a branch."),
 			"account":         strProp("An account name on that host from list_hosts, which picks the agent's login. Leave out for the host's default login."),
-			"title":           strProp("A short name for the tile. Defaults to the folder's name."),
+			"title":           strProp("A few words naming the task, shown on the tile. Required."),
 			"goal":            strProp("A short name for the goal this session is part of. Sessions with the same goal are shown together. Using the name of a done goal reopens it."),
 			"prompt":          strProp("The first message. Make it a complete instruction."),
 			"agent":           strProp("Which coding agent runs it: claude, codex or gemini. Leave out for claude."),
@@ -479,8 +479,8 @@ var toolDefs = []map[string]any{
 			"effort":          strProp("Reasoning effort. claude: low, medium, high, xhigh or max. codex: what the model supports, from none, minimal, low, medium, high, xhigh, max and ultra. gemini has no effort setting and refuses this. Leave out for the agent's default."),
 			"permission_mode": strProp("default, acceptEdits, auto or plan. Leave out for the user's default, lowered to fit the repo's .switchboard.json allowedModes. A mode that file does not allow is refused. A mode above the user's default, or a folder outside the repos of sessions on the wall, waits until the user allows it in the window, and fails if the user declines."),
 			"worktree":        map[string]any{"type": "boolean", "description": "true runs it in its own git worktree on a new branch; false runs it in the folder itself, even when another session already works in that repository. Leave out to get a worktree only when another session already works in the repository."},
-		}, "folder", "prompt")},
-	{"name": "set_goal_done", "description": "Mark a goal done, or reopen it. Only when the user asks: a goal whose tasks have all finished stays open until the user closes it. Done is the goal's own state, separate from its sessions finishing their turns. Marking it done stops every session in it, keeps their conversations, and hides the goal and its sessions from the board until it is reopened. A goal also reopens when one of its sessions starts a turn or a new session is started with its name.",
+		}, "folder", "prompt", "title")},
+	{"name": "set_goal_done", "description": "Mark a goal done, or reopen it. Only when the user asks: a goal whose tasks have all finished stays open until the user closes it. Done is the goal's own state, separate from its sessions finishing their turns. Marking it done stops every session in it, keeps their conversations, and hides the goal and its sessions from the wall until it is reopened. A goal also reopens when one of its sessions starts a turn or a new session is started with its name.",
 		"inputSchema": obj(map[string]any{
 			"goal": strProp("The goal's name, as given to start_session."),
 			"done": map[string]any{"type": "boolean", "description": "true marks it done, false reopens it. Leave out for true."},
@@ -508,6 +508,8 @@ var toolDefs = []map[string]any{
 		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
 	{"name": "interrupt_session", "description": "Stop the session's current turn. The process stays up.",
 		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
+	{"name": "rename_session", "description": "Give a session a new title. The tile shows it and it is kept across restarts.",
+		"inputSchema": obj(map[string]any{"session": idProp, "title": strProp("The new title: a few words naming the task.")}, "session", "title")},
 	{"name": "stop_session", "description": "End the session's process and mark it Ended. Its conversation is kept and the next message resumes it.",
 		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
 	{"name": "check_for_updates", "description": "Check for a newer release of Switchboard. If there is one, download it so it is ready, whether or not automatic updates are on. It does not restart Switchboard. Returns the current version and, when one was downloaded, the new version.",
@@ -700,6 +702,9 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		}
 		return b.String(), nil
 	case "start_session":
+		if str("title") == "" {
+			return "", fmt.Errorf("a title is required: a few words naming the task")
+		}
 		on := str("host")
 		if on == hostLabel("") {
 			on = ""
@@ -941,6 +946,17 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		return m.spriteCall(name, args)
 	case "get_ui", "save_ui", "use_ui", "delete_ui":
 		return m.uiCall(name, args)
+	case "rename_session":
+		a, err := m.find(str("session"))
+		if err != nil {
+			return "", err
+		}
+		title := str("title")
+		if title == "" {
+			return "", fmt.Errorf("a title is required: a few words naming the task")
+		}
+		m.hub.Rename(a, title)
+		return fmt.Sprintf("Renamed %s to %s.", a.Snapshot().Meta.ID, title), nil
 	case "stop_session":
 		a, err := m.find(str("session"))
 		if err != nil {

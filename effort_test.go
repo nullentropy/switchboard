@@ -95,6 +95,9 @@ func TestStartSessionTakesOnlyTheEffortsEachAgentSupports(t *testing.T) {
 	h.settings.LastCwd = t.TempDir()
 	start := func(args map[string]any) error {
 		args["folder"], args["prompt"] = h.settings.LastCwd, "Don't panic"
+		if args["title"] == nil {
+			args["title"] = "Marvin"
+		}
 		_, err := m.call("start_session", args)
 		return err
 	}
