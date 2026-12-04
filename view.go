@@ -88,6 +88,7 @@ type View struct {
 	dialog                     *caution.Node
 	settings                   *settingsView
 	askSend                    func()
+	barKey                     string
 	cols                       int
 	set                        Settings
 	dPend                      string
@@ -643,6 +644,7 @@ func (v *View) settingsChanged() {
 		themeChanged := set.Theme != v.set.Theme || !maps.Equal(themeTokens(set, set.Theme), themeTokens(v.set, set.Theme))
 		v.set = set
 		v.drawUpdate()
+		v.syncMenuBar()
 		if themeChanged {
 			v.s.SetTheme(themeTokens(set, set.Theme))
 			for _, t := range v.tiles {
@@ -680,6 +682,7 @@ func (v *View) settingsChanged() {
 func (v *View) refreshSummary() {
 	count := v.showTotals()
 	v.s.SetTitle(windowTitle(count["need"]))
+	v.syncMenuBar()
 	v.syncProjects()
 	v.fitHeader()
 }

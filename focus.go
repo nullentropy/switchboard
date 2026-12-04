@@ -55,6 +55,7 @@ type focusView struct {
 	state      State
 	pendKey    string
 	asked      string
+	askDlg     *caution.Node
 	turnFrom   time.Time
 	cost       string
 	asks       []userRow
@@ -1029,6 +1030,9 @@ func (f *focusView) showDetail(sh *shown, e Entry) {
 func (f *focusView) buildCard(s Snapshot) {
 	f.card.Clear()
 	f.cmdCut = false
+	if f.askDlg != nil && f.v.dialog == f.askDlg && (len(s.Pending) == 0 || s.Pending[0].ReqID != f.asked) {
+		f.v.closeDialog()
+	}
 	if s.State == Waiting {
 		f.waitCard(s)
 		return
@@ -1136,6 +1140,7 @@ func (f *focusView) ask(p *Pending) {
 			),
 		)
 		v.showDialog(d)
+		f.askDlg = d
 		return
 	}
 
@@ -1193,6 +1198,7 @@ func (f *focusView) ask(p *Pending) {
 		),
 	)
 	v.showDialog(d)
+	f.askDlg = d
 	v.askSend = form.submit
 }
 

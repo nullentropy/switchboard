@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -313,6 +314,11 @@ func (p *settingsPane) general() {
 	p.section("Sound", "")
 	p.toggle("Play a sound when a session needs you", "Plays a soft tone when a session asks a question or waits for approval.",
 		func(s Settings) bool { return s.Sounds }, func(s *Settings, b bool) { s.Sounds = b })
+	if runtime.GOOS == "darwin" {
+		p.section("Menu bar", "")
+		p.toggle("Show sessions that need you in the menu bar", "Lists each waiting session with its question or request. Allow, deny or pick an answer from the menu.",
+			func(s Settings) bool { return s.MenuBar }, func(s *Settings, b bool) { s.MenuBar = b })
+	}
 	p.section("Updates", "")
 	p.toggle("Update automatically", "Downloads new versions in the background. Switchboard offers a restart when one is ready.",
 		func(s Settings) bool { return !s.UpdatesOff }, func(s *Settings, b bool) { s.UpdatesOff = !b })
