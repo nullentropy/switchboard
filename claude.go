@@ -59,6 +59,9 @@ func (claudeDriver) launch(a *Agent) (*proc, error) {
 	} else {
 		extra = a.hub.sessionMCPArgs(a)
 	}
+	if m.Host == "" && a.hub.Settings().Chrome {
+		extra = append(extra, "--chrome")
+	}
 	args := claudeArgs(m, extra)
 	p, err := startProc(a, a.hub.binFor(m.Host, "claude"), args, func(p *proc, line []byte) {
 		var msg map[string]any

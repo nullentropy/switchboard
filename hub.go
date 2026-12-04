@@ -38,6 +38,7 @@ type Settings struct {
 	UpdatesOff        bool                         `json:"updatesOff,omitempty"`
 	MenuBar           bool                         `json:"menuBar,omitempty"`
 	IdleOff           bool                         `json:"idleOff,omitempty"`
+	Chrome            bool                         `json:"chrome,omitempty"`
 	Sprites           map[string]SpriteDef         `json:"sprites,omitempty"`
 	SpritesOff        []string                     `json:"spritesOff,omitempty"`
 	Interfaces        map[string]json.RawMessage   `json:"interfaces,omitempty"`
