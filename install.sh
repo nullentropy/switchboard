@@ -110,7 +110,7 @@ install_linux() {
 
 check_tools() {
 	if ! command -v claude >/dev/null 2>&1; then
-		echo "Switchboard needs Claude Code. Install it with: npm i -g @anthropic-ai/claude-code" >&2
+		echo "Switchboard needs Claude Code. Install it with: curl -fsSL https://claude.ai/install.sh | bash" >&2
 	fi
 	if ! command -v git >/dev/null 2>&1; then
 		case $os in

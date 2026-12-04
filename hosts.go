@@ -171,6 +171,11 @@ func (h *Hub) binFor(on, name string) string {
 	if on == "" {
 		return h.bin(name)
 	}
+	if name == "claude" {
+		if p, _ := whichOn(on, nil, name); strings.HasSuffix(p, "/.local/bin/claude") {
+			return p
+		}
+	}
 	return name
 }
 
@@ -464,14 +469,18 @@ func (h *Hub) hostRows() []map[string]any {
 		}
 	}
 	limits, now := h.Limits(), time.Now()
-	accountRows := func(on string, list []Account) []map[string]any {
+	accountRows := func(on string, list []Account, agents []string) []map[string]any {
 		var out []map[string]any
 		for _, name := range append([]string{""}, accountNamesOf(list)...) {
 			usage := map[string]any{}
 			for _, p := range providers {
 				key := accountKey(Meta{Provider: p, Host: on, Account: name})
 				l, ok := limits[key]
-				usage[p] = limitRow(l, ok, h.usageWhy(key), now)
+				why := h.usageWhy(key)
+				if !ok && why == "" && agents != nil && !slices.Contains(agents, p) {
+					why = providerName(p) + " is not installed on " + hostLabel(on)
+				}
+				usage[p] = limitRow(l, ok, why, now)
 			}
 			login := loginRow(h.loginOf(accountKey(Meta{Provider: "claude", Host: on, Account: name})))
 			out = append(out, map[string]any{"name": cmp.Or(name, "default"), "usage": usage, "claude_login": login})
@@ -479,7 +488,7 @@ func (h *Hub) hostRows() []map[string]any {
 		return out
 	}
 	agentsOn := func(on string) []string {
-		var out []string
+		out := []string{}
 		for _, p := range providers {
 			if on == "" {
 				if checkBin(h, p) == nil {
@@ -500,20 +509,25 @@ func (h *Hub) hostRows() []map[string]any {
 		}
 		return s.String()
 	}
+	agentsHere := agentsOn("")
 	rows := []map[string]any{{
 		"name": hostLabel(""), "kind": here, "state": "connected", "running": running[""], "cap": set.hostCap(""),
-		"load": loadOf(""), "agents": agentsOn(""), "accounts": accountRows("", set.Accounts), "placeable": true,
+		"load": loadOf(""), "agents": agentsHere, "accounts": accountRows("", set.Accounts, agentsHere), "placeable": true,
 	}}
 	for _, c := range set.Hosts {
 		st := hostState(c.Name)
+		var agents []string
+		if st == host.Connected {
+			agents = agentsOn(c.Name)
+		}
 		row := map[string]any{"name": c.Name, "kind": cmp.Or(c.Kind, "ssh"), "state": st.String(),
-			"running": running[c.Name], "cap": set.hostCap(c.Name), "accounts": accountRows(c.Name, c.Accounts), "placeable": c.Placeable}
+			"running": running[c.Name], "cap": set.hostCap(c.Name), "accounts": accountRows(c.Name, c.Accounts, agents), "placeable": c.Placeable}
 		if len(c.Repos) > 0 {
 			row["repos"] = c.Repos
 		}
 		if st == host.Connected {
 			row["load"] = loadOf(c.Name)
-			row["agents"] = agentsOn(c.Name)
+			row["agents"] = agents
 		} else if e, ok := hosts.get(c.Name).(interface{ LastError() string }); ok && e.LastError() != "" {
 			row["why"] = e.LastError()
 		}

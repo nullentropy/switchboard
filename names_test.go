@@ -19,18 +19,3 @@ func TestPickingAFileReplacesOnlyTheMentionAtTheCaret(t *testing.T) {
 		t.Fatal("an email address is not a mention")
 	}
 }
-
-func TestMarvinsHighlightGoesRoundTheSuggestionsBothWays(t *testing.T) {
-	for _, c := range []struct{ i, d, n, want int }{
-		{0, 1, 3, 1},
-		{2, 1, 3, 0},
-		{0, -1, 3, 2},
-		{1, -1, 3, 0},
-		{0, 1, 1, 0},
-		{0, -1, 0, 0},
-	} {
-		if got := stepIndex(c.i, c.d, c.n); got != c.want {
-			t.Errorf("stepIndex(%d, %d, %d) = %d; want %d", c.i, c.d, c.n, got, c.want)
-		}
-	}
-}

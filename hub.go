@@ -118,7 +118,7 @@ type Hub struct {
 
 func newHub(bins map[string]string, path string) *Hub {
 	h := &Hub{bins: bins, path: path, views: map[*View]struct{}{}, doneGoals: map[string]time.Time{}, procs: map[*os.Process]struct{}{},
-		settings: Settings{Theme: "Gruvbox", Sounds: true, Mode: "default"}, hostQueue: map[string][]func(){}}
+		settings: Settings{Theme: "Graphite", Sounds: true, Mode: "default"}, hostQueue: map[string][]func(){}}
 	h.local = &host.Local{Starter: h.start, Reaped: h.reaped}
 	if path != "" {
 		_ = os.Chmod(filepath.Dir(path), 0o700)
@@ -184,7 +184,7 @@ func newHub(bins map[string]string, path string) *Hub {
 		}
 	}
 	if h.settings.Theme == "" {
-		h.settings.Theme = "Gruvbox"
+		h.settings.Theme = "Graphite"
 	}
 	if h.Dispatcher == nil {
 		home, _ := os.UserHomeDir()
@@ -244,7 +244,7 @@ func (h *Hub) SetDispatcherModel(model string) {
 
 func (h *Hub) dispatcherModelChoices() ([]string, int) {
 	model := h.Dispatcher.Snapshot().Meta.Model
-	names := append([]string{"Default"}, h.models("claude")...)
+	names := append([]string{"Default"}, h.models(providerOf(h.Dispatcher.Snapshot().Meta))...)
 	if model != "" && indexOf(names, model) == 0 && names[0] != model {
 		names = append(names, model)
 	}

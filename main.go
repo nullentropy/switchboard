@@ -51,8 +51,11 @@ func main() {
 	hub.bootUI(*defaultUI || platform.ShiftHeld())
 	go hub.loadCodexModels()
 	go hub.loadClaudeModels()
-	if err := checkBin(hub, "claude"); err != nil && !*demo {
-		log.Print(err)
+	if !*demo {
+		if err := hub.pickDispatcher(); err != nil {
+			log.Print(err)
+		}
+		go hub.watchAgents()
 	}
 	if *demo {
 		hub.runDemo(*demoN)

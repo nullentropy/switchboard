@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -1102,13 +1103,14 @@ func (v *View) showRemove(a *Agent, m Meta, f removeFacts) {
 	v.showDialog(d)
 }
 
-func (v *View) buildEmpty() *caution.Node {
-	agents := caution.VStack().Gap(6).Align("stretch").W(480)
+func (v *View) fillEmptyAgents() {
+	agents := v.emptyAgents
+	agents.Clear()
 	for _, p := range providers {
 		ok := checkBin(v.hub, p) == nil
 		status, color, glyph := "Installed", "$stReady", icCheck
 		if !ok {
-			status, color, glyph = "npm i -g "+map[string]string{"claude": "@anthropic-ai/claude-code", "codex": "@openai/codex", "gemini": "@google/gemini-cli"}[p], "$inkFaint", icCircle
+			status, color, glyph = installCommand(p, runtime.GOOS), "$inkFaint", icCircle
 		}
 		agents.Add(caution.Panel().H(36).Bg("$panel").Radius(8).Border("$edgeSoft", 1).Kids(
 			caution.HStack().Gap(10).Align("center").Anchor(caution.A{Left: px(12), Right: px(12), CenterY: px(0)}).Kids(
@@ -1118,6 +1120,12 @@ func (v *View) buildEmpty() *caution.Node {
 				caution.Label(status).FontSize(12).Color(color),
 			)))
 	}
+}
+
+func (v *View) buildEmpty() *caution.Node {
+	v.emptyAgents = caution.VStack().Gap(6).Align("stretch").W(480)
+	agents := v.emptyAgents
+	v.fillEmptyAgents()
 	examples := caution.VStack().Gap(6).Align("stretch").W(480)
 	for _, ex := range []string{
 		"Start a Claude session in ~/code/app to fix the failing tests",

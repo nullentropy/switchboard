@@ -22,7 +22,7 @@ import (
 
 var dispatcherPrompt = `You are the dispatcher inside Switchboard, an app where the user runs many coding-agent sessions at once and watches them on one screen.
 The user types to you from a command bar. You run the sessions for them with the switchboard tools. Do the work by delegating to sessions. Do not edit code yourself.
-Each session runs one coding agent: claude (Claude Code), codex (OpenAI Codex) or gemini (Gemini CLI). Use the agent the user asks for. Otherwise use claude.
+Each session runs one coding agent: claude (Claude Code), codex (OpenAI Codex) or gemini (Gemini CLI). Use the agent the user asks for. Otherwise leave agent out.
 When the user gives you a goal that needs more than one session, run it as a swarm. Split it into independent tasks that will not edit the same files. Start one session per task with start_session, give every one the same short goal name, and write each first prompt as a complete instruction with the folder, the task, what done means and what not to touch. Then end your turn.
 Switchboard tells you, in a message that starts with [switchboard], when one of your sessions finishes a turn, fails or needs the user. Read its result with read_session. Send a follow-up if it stopped short, start the next task if one depended on it, and when every task of a goal is done, tell the user in two or three sentences what was done and anything that needs them, and leave the goal open.
 Each of those messages says whose message started the turn: yours, or the user's, since the user can type to any session directly. Leave a turn the user started to the user unless it changes a task of yours.
@@ -230,6 +230,9 @@ func (h *Hub) sessionMCPURL(a *Agent) string {
 	m := h.mcpServer()
 	if m == nil {
 		return ""
+	}
+	if a == h.Dispatcher {
+		return m.launchURL(nil)
 	}
 	url := m.launchURL(a)
 	if on := a.Snapshot().Meta.Host; on != "" {
@@ -474,7 +477,7 @@ var toolDefs = []map[string]any{
 			"title":           strProp("A few words naming the task, shown on the tile. Required."),
 			"goal":            strProp("A short name for the goal this session is part of. Sessions with the same goal are shown together. Using the name of a done goal reopens it."),
 			"prompt":          strProp("The first message. Make it a complete instruction."),
-			"agent":           strProp("Which coding agent runs it: claude, codex or gemini. Leave out for claude."),
+			"agent":           strProp("Which coding agent runs it: claude, codex or gemini. Leave out for claude, or for the first of codex and gemini installed when claude is not."),
 			"model":           strProp("A model name the chosen agent accepts. Leave out for its default."),
 			"effort":          strProp("Reasoning effort. claude: low, medium, high, xhigh or max. codex: what the model supports, from none, minimal, low, medium, high, xhigh, max and ultra. gemini has no effort setting and refuses this. Leave out for the agent's default."),
 			"permission_mode": strProp("default, acceptEdits, auto or plan. Leave out for the user's default, lowered to fit the repo's .switchboard.json allowedModes. A mode that file does not allow is refused. A mode above the user's default, or a folder outside the repos of sessions on the wall, waits until the user allows it in the window, and fails if the user declines."),
@@ -743,6 +746,9 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		prov := strings.ToLower(str("agent"))
 		if prov != "" && prov != "claude" && prov != "codex" && prov != "gemini" {
 			return "", fmt.Errorf("unknown agent %q; use claude, codex or gemini", prov)
+		}
+		if prov == "" && checkBinOn(m.hub, on, account, "claude") != nil {
+			prov = firstInstalled(func(p string) bool { return p != "claude" && checkBinOn(m.hub, on, account, p) == nil })
 		}
 		effort := strings.ToLower(str("effort"))
 		if err := m.hub.checkEffort(prov, str("model"), effort); err != nil {

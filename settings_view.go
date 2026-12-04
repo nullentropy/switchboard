@@ -511,7 +511,7 @@ func (p *settingsPane) agents() {
 		v.hub.SetDispatcherModel(model)
 	})
 	p.section("Dispatcher", "")
-	p.row("Model", "The Claude model the dispatcher runs on.", dmodel)
+	p.row("Model", "The "+providerName(providerOf(v.hub.Dispatcher.Snapshot().Meta))+" model the dispatcher runs on.", dmodel)
 
 	p.section("New sessions", "New session starts with these. Starting a session saves the choices you made there.")
 	labels := make([]string, len(providers))

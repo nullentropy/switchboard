@@ -816,6 +816,12 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 		}
 	}
 	if !running {
+		if a == a.hub.Dispatcher {
+			if err := a.hub.pickDispatcher(); err != nil {
+				a.fail(err)
+				return
+			}
+		}
 		p, err := a.drv.launch(a)
 		if err != nil {
 			a.fail(err)

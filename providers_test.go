@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -358,7 +360,31 @@ func TestASessionWithoutClaudeFailsWithTheInstallCommand(t *testing.T) {
 	}
 	a.Send("Hitch a ride")
 	waitFor(t, a, "the launch to fail", func(s Snapshot) bool { return s.State == Failed })
-	if s := a.Snapshot(); !strings.Contains(s.Err, "npm i -g @anthropic-ai/claude-code") {
+	if s := a.Snapshot(); !strings.Contains(s.Err, installCommand("claude", runtime.GOOS)) {
 		t.Fatalf("the failure says %q, want the install command", s.Err)
+	}
+}
+
+func TestClaudeIsFoundInTheLocalBinWhenPathForgetsIt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the native installer writes claude.exe on Windows")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", t.TempDir())
+	bin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(bin, "claude")
+	if err := os.WriteFile(want, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h := newHub(nil, "")
+	if got := h.bin("claude"); got != want {
+		t.Fatalf("claude resolves to %q, want %q", got, want)
+	}
+	if got := h.bin("codex"); got != "codex" {
+		t.Fatalf("codex resolves to %q, want the bare name", got)
 	}
 }

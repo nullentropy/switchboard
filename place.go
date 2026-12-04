@@ -112,7 +112,11 @@ func whichOn(on string, env []string, name string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	out, err := host.Output(ctx, hosts.get(on), host.Cmd{Argv: []string{"sh", "-c", `command -v "$1"`, "sh", name}, Env: env})
+	script := `command -v "$1"`
+	if name == "claude" {
+		script = `command -v claude || { [ -x "$HOME/.local/bin/claude" ] && echo "$HOME/.local/bin/claude"; }`
+	}
+	out, err := host.Output(ctx, hosts.get(on), host.Cmd{Argv: []string{"sh", "-c", script, "sh", name}, Env: env})
 	path := strings.TrimSpace(string(out))
 	var exit *host.ExitError
 	if errors.As(err, &exit) {
@@ -142,7 +146,10 @@ func checkBinOn(h *Hub, on, account, provider string) error {
 		return fmt.Errorf("could not check %s on %s: %v", providerName(provider), on, err)
 	}
 	if p == "" {
-		return fmt.Errorf("%s is not installed on %s: %s is not on its login PATH. Install it there with `%s`, then try again", providerName(provider), on, provider, installCommand[provider])
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		info, _ := hosts.get(on).Info(ctx)
+		return fmt.Errorf("%s is not installed on %s: %s is not on its login PATH. Install it there with `%s`, then try again", providerName(provider), on, provider, installCommand(provider, info.OS))
 	}
 	return nil
 }

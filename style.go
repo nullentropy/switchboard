@@ -85,7 +85,7 @@ func themeTokens(set Settings, name string) map[string]string {
 		if t["stBg"] != "" && t["diffAdd"] != "" {
 			return t
 		}
-		out := map[string]string{"stBg": themes["Gruvbox"]["stBg"],
+		out := map[string]string{"stBg": themes["Graphite"]["stBg"],
 			"diffAdd": t["stReady"], "diffDel": t["stFail"],
 			"diffAddBg": mixHex(t["codeBg"], t["stReady"], 0.16), "diffDelBg": mixHex(t["codeBg"], t["stFail"], 0.16)}
 		for k, v := range t {
@@ -93,7 +93,7 @@ func themeTokens(set Settings, name string) map[string]string {
 		}
 		return out
 	}
-	return themes["Gruvbox"]
+	return themes["Graphite"]
 }
 
 func mixHex(a, b string, f float64) string {

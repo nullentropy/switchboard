@@ -43,7 +43,7 @@
 		$shortcut.Save()
 		Write-Host "Installed Switchboard to $target"
 		if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
-			Write-Warning 'Switchboard needs Claude Code. Install it with: npm i -g @anthropic-ai/claude-code'
+			Write-Warning 'Switchboard needs Claude Code. Install it with: irm https://claude.ai/install.ps1 | iex'
 		}
 		if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 			Write-Warning 'Switchboard needs git for worktrees and checkpoints. Install it with: winget install --id Git.Git -e'

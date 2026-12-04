@@ -11,6 +11,7 @@ import (
 type geminiDriver struct {
 	msg     strings.Builder
 	loading bool
+	intro   string
 }
 
 type geminiAsk struct {
@@ -119,6 +120,9 @@ func (d *geminiDriver) launch(a *Agent) (*proc, error) {
 			return fail(errors.New("Gemini returned no session"))
 		}
 		session = res.SessionID
+		if a == a.hub.Dispatcher {
+			d.intro = dispatcherPrompt
+		}
 	}
 	a.mu.Lock()
 	a.Meta.Thread = session
@@ -142,6 +146,9 @@ func (d *geminiDriver) send(a *Agent, text string, imgs []Image) error {
 	a.mu.Lock()
 	session, p := a.Meta.Thread, a.p
 	a.mu.Unlock()
+	if d.intro != "" {
+		text, d.intro = d.intro+"\n\n"+text, ""
+	}
 	prompt := geminiPrompt(text, imgs)
 	go func() {
 		raw, err := p.call("session/prompt", map[string]any{"sessionId": session,
@@ -309,6 +316,7 @@ func (d *geminiDriver) update(a *Agent, up map[string]any) bool {
 		if d.loading {
 			d.flush(a)
 			if e, ok := geminiReplayUser(up["content"]); ok {
+				e.Text = strings.TrimPrefix(e.Text, dispatcherPrompt+"\n\n")
 				a.addEntry(e)
 			}
 		}

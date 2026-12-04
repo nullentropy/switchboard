@@ -80,7 +80,7 @@ func (h *Hub) probeHost(on string) []probeRow {
 			path, _ := whichOn(on, env, p)
 			if path == "" {
 				if acct.Name == "" {
-					rows = append(rows, probeRow{What: providerName(p), Found: "not installed", Fix: installCommand[p], Install: installCommand[p]})
+					rows = append(rows, probeRow{What: providerName(p), Found: "not installed", Fix: installCommand(p, info.OS), Install: installCommand(p, info.OS)})
 				}
 				continue
 			}

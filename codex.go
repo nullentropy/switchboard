@@ -112,6 +112,9 @@ func (d *codexDriver) launch(a *Agent) (*proc, error) {
 		}
 	}()
 	params := codexStartParams(m, mcpURL)
+	if cfg, ok := params["config"].(map[string]any); ok && a == a.hub.Dispatcher {
+		cfg["developer_instructions"] = dispatcherPrompt
+	}
 	method := "thread/start"
 	if m.Thread != "" {
 		method = "thread/resume"

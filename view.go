@@ -101,6 +101,7 @@ type View struct {
 	uiBar, uiPark, rule        *caution.Node
 	headBrand, headRight       *caution.Node
 	emptyGo                    *caution.Node
+	emptyAgents                *caution.Node
 	uiHeadOn                   bool
 	uiHead                     *caution.Node
 	fullscreen                 bool
@@ -479,6 +480,8 @@ func (v *View) updateDispatcher(s Snapshot) {
 	}
 	if s.State == Working || s.State == Starting {
 		line, color = "Dispatcher: "+strings.TrimPrefix(s.Activity, "mcp__switchboard__"), "$inkDim"
+	} else if len(v.hub.agentsHere()) == 0 {
+		line, color = noAgentText(), "$stNeed"
 	}
 	if len(s.Pending) > 0 {
 		p := s.Pending[0]
@@ -819,10 +822,6 @@ func (v *View) openNew() {
 	for _, f := range []*caution.Node{folder, prompt} {
 		f.OnInput(func(string) {})
 	}
-	labels := make([]string, len(providers))
-	for i, p := range providers {
-		labels[i] = providerName(p)
-	}
 	effortBox := caution.Panel().H(32)
 	pickEffort := func() {
 		effortBox.Clear()
@@ -866,13 +865,64 @@ func (v *View) openNew() {
 		pickEffort()
 	}
 	pickModel()
-	provSel := caution.Select(labels, indexOf(providers, provider)).OnSelect(func(i int) {
-		if providers[i] != provider {
-			model = ""
+	provBox := caution.Panel().H(32)
+	agentLine := func(text string) {
+		provBox.Clear()
+		provBox.Add(caution.Label(text).FontSize(13).Color("$inkFaint").Anchor(caution.A{Left: px(0), CenterY: px(0)}))
+	}
+	fillAgents := func(agents []string) {
+		if len(agents) == 0 {
+			where := on
+			if on == cloudHost {
+				where = ""
+			}
+			agentLine("No coding agent is installed on " + hostLabel(where))
+			return
 		}
-		provider = providers[i]
-		pickModel()
-	})
+		if !slices.Contains(agents, provider) {
+			provider, model = agents[0], ""
+			pickModel()
+		}
+		labels := make([]string, len(agents))
+		for i, p := range agents {
+			labels[i] = providerName(p)
+		}
+		provBox.Clear()
+		provBox.Add(caution.Select(labels, indexOf(agents, provider)).OnSelect(func(i int) {
+			if agents[i] != provider {
+				model = ""
+			}
+			provider = agents[i]
+			pickModel()
+		}).Anchor(fill()))
+	}
+	loadAgents := func() {
+		if on == "" || on == cloudHost {
+			fillAgents(v.hub.agentsHere())
+			return
+		}
+		want, env := on, set.accountEnv(on, account)
+		agentLine("Checking " + want + "…")
+		go func() {
+			var agents []string
+			for _, p := range providers {
+				path, err := whichOn(want, env, p)
+				if err != nil {
+					agents = providers
+					break
+				}
+				if path != "" {
+					agents = append(agents, p)
+				}
+			}
+			v.s.Update(func() {
+				if on == want {
+					fillAgents(agents)
+				}
+			})
+		}()
+	}
+	loadAgents()
 	modeSel := caution.Select(modeLabels, indexOf(modes, mode)).OnSelect(func(i int) { mode = modes[i] })
 
 	goalF := caution.TextField("").Placeholder("Optional: groups sessions working toward one thing")
@@ -951,6 +1001,7 @@ func (v *View) openNew() {
 		on = hostNames[i]
 		fillAccounts()
 		pickModel()
+		loadAgents()
 		if on == "" {
 			fillFolders(recent)
 		} else {
@@ -996,7 +1047,7 @@ func (v *View) openNew() {
 		lbl("Host"), hostSel,
 		lbl("Folder"), folderBox,
 		lbl("Account"), accountBox,
-		lbl("Agent"), provSel,
+		lbl("Agent"), provBox,
 		lbl("Model"), modelBox,
 		lbl("Effort"), effortBox,
 		lbl("Permissions"), modeSel,
