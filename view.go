@@ -686,7 +686,7 @@ func (v *View) settingsChanged() {
 
 func (v *View) refreshSummary() {
 	count := v.showTotals()
-	v.cleanable = count["done"]+count["fail"] > 0
+	v.cleanable = count["done"]+count["fail"]+count["int"]+count["idle"] > 0
 	v.s.SetTitle(windowTitle(count["need"]))
 	v.syncMenuBar()
 	v.syncProjects()

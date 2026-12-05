@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	caution "github.com/nullentropy/caution"
@@ -135,6 +136,12 @@ func thumbs(imgs []Image) *caution.Node {
 }
 
 func (v *View) dropFiles(files []caution.File, x, y float64) {
+	if v.settings != nil {
+		if i := slices.IndexFunc(files, func(f caution.File) bool { return strings.HasSuffix(strings.ToLower(f.Name), ".json") }); i >= 0 {
+			v.settings.importFile(files[i].Data)
+			return
+		}
+	}
 	if v.focus != nil {
 		t := v.focus.tray
 		switch {

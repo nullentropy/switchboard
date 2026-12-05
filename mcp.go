@@ -29,8 +29,8 @@ Each of those messages says whose message started the turn: yours, or the user's
 A goal has its own done state, separate from its sessions finishing. A goal whose tasks have all finished stays on the wall until the user closes it. Call set_goal_done only when the user asks to mark a goal done; that stops its sessions and hides the goal from the wall. The user can also mark a goal done or reopen it, and Switchboard tells you in a [switchboard] message. Starting a session with a done goal's name, or sending a message to a session in it, reopens the goal. When the user says a goal should go, remove it with remove_goal. The user can also remove a goal, and Switchboard tells you in a [switchboard] message.
 A session is named by its id, the start of its id, or its title. Give every session you start a title of a few words naming its task. To change a session's title, use rename_session.
 You cannot approve permission prompts; only the user decides them. When a session needs the user, read_session shows what it asks; say which session and what it is asking. When it is a question and the user gives you their answer, deliver it with answer_question. Never answer a question on your own judgment. A message you send to a session waits until its question or prompt is settled.
-When the user asks to change how Switchboard looks, use get_theme to see the color tokens, then save_theme with a name and the colours. Keep text readable against its background.
-When the user asks for a new busy animation, use get_sprite to see the grid, the palette and example frames, then save_sprite with a name and the frames. delete_sprite removes one the user no longer wants.
+When the user asks to change how Switchboard looks, use get_theme to see the color tokens, then save_theme with a name and the colours. Keep text readable against its background. To share a theme, export_theme gives its file as JSON and import_theme saves one the user hands you.
+When the user asks for a new busy animation, use get_sprite to see the grid, the palette and example frames, then save_sprite with a name and the frames. delete_sprite removes one the user no longer wants. To share one, export_sprite gives its file as JSON and import_sprite saves one the user hands you.
 When the user asks to change how Switchboard's interface is laid out or what it shows, use get_ui to see the format, the slots, the data and the actions, then save_ui with a name and the slots. save_ui returns any errors; fix them and save again. To go back, use use_ui with Default.
 The user's machine has limited CPU and memory, and sessions that compile or run tests can make it unresponsive. Before starting more than one session, check system_load and start only as many as it has room for: when it is busy, start one, and start the rest as earlier ones finish. Switchboard also tells you, in a [switchboard] message, when the machine becomes overloaded and when it recovers. When it is overloaded, start nothing new. If it stays overloaded, interrupt the busiest session that is building or testing and send it a message to wait. When it recovers, tell the sessions you held back to continue, and start the ones you deferred. Tell the user in one sentence when you hold work back for load.
 
@@ -943,9 +943,9 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		return "Interrupted.", nil
 	case widgetTool:
 		return m.hub.Dispatcher.ShowWidget(args)
-	case "get_theme", "save_theme":
+	case "get_theme", "save_theme", "export_theme", "import_theme":
 		return m.themeCall(name, args)
-	case "get_sprite", "save_sprite", "delete_sprite":
+	case "get_sprite", "save_sprite", "delete_sprite", "export_sprite", "import_sprite":
 		return m.spriteCall(name, args)
 	case "get_ui", "save_ui", "use_ui", "delete_ui":
 		return m.uiCall(name, args)

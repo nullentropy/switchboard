@@ -2,7 +2,9 @@ package main
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
+	"os"
 	"runtime"
 	"slices"
 	"strconv"
@@ -14,6 +16,8 @@ import (
 	"switchboard/platform"
 	"switchboard/uiscript"
 )
+
+var windowed bool
 
 const (
 	setMinW, setMaxW = 520.0, 880.0
@@ -90,6 +94,10 @@ type settingsView struct {
 	shape      string
 	animGen    int
 	animFrames []func(int)
+	note       string
+	noteErr    bool
+	noteTab    string
+	spriteOut  string
 }
 
 type settingsPane struct {
@@ -351,6 +359,7 @@ func (p *settingsPane) appearance() {
 	p.row("Theme", "Sets the colors of every window.", theme)
 	p.body.Add(caution.Panel().H(4))
 	p.themeGrid(names)
+	p.shareTheme()
 
 	uiNames := append([]string{uiscript.DefaultName}, uiNamesIn(p.set)...)
 	uiIndex := func(set Settings) int { return max(0, indexOf(uiNames, set.Interface)) }
@@ -366,6 +375,142 @@ func (p *settingsPane) appearance() {
 	p.row("Interface", interfaceHelp(), pickUI)
 	p.row("", "Go back to the built-in layout.",
 		caution.Button("Reset to Default").OnClick(func() { v.useUI("") }))
+}
+
+func (p *settingsPane) shareTheme() {
+	s := p.s
+	export := caution.Button("Export").OnClick(func() {
+		set := s.v.hub.Settings()
+		b, err := exportTheme(set, set.Theme)
+		s.saveExport(set.Theme, b, err)
+	})
+	p.share("theme", "Save the current theme as a file you can send to someone.", export)
+}
+
+func (p *settingsPane) shareSprite(names []string) {
+	s := p.s
+	if !slices.Contains(names, s.spriteOut) {
+		s.spriteOut = names[0]
+	}
+	pick := caution.Select(names, indexOf(names, s.spriteOut)).OnSelect(func(i int) { s.spriteOut = names[i] }).W(p.ctrlW() - 80)
+	export := caution.Button("Export").OnClick(func() {
+		b, err := exportSprite(s.v.hub.Settings(), s.spriteOut)
+		s.saveExport(s.spriteOut, b, err)
+	})
+	p.share("animation", "Save an animation as a file you can send to someone.",
+		caution.HStack().Gap(8).Kids(pick, export))
+}
+
+func (p *settingsPane) share(noun, desc string, export *caution.Node) {
+	s := p.s
+	p.body.Add(caution.Panel().H(10))
+	p.row("Export "+noun, desc, export)
+	if windowed {
+		p.row("Import "+noun, "Pick a file, or drop it on this window.", caution.Button("Import").OnClick(func() { s.chooseImport("Import " + noun) }))
+	} else {
+		p.row("Import "+noun, "Drop the file on this window.", caution.Panel())
+	}
+	if s.note != "" && s.noteTab == settingsTabs[s.tab].name {
+		p.body.Add(caution.Label(s.note).FontSize(12).Color(map[bool]string{true: "$stFail", false: "$inkDim"}[s.noteErr]).Wrap())
+	}
+}
+
+func (s *settingsView) chooseImport(title string) {
+	v := s.v
+	s.chooseFile(title, "", false, func(path string) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			v.settings.noteShare("", err)
+			return
+		}
+		v.settings.importFile(data)
+	})
+}
+
+func (s *settingsView) saveExport(title string, data []byte, err error) {
+	name := shareFileName(title)
+	if err != nil || !windowed {
+		if err == nil && s.v.s != nil {
+			s.v.s.SaveFile(name, data)
+		}
+		s.noteShare(fmt.Sprintf("Downloaded %s.", name), err)
+		return
+	}
+	v := s.v
+	s.chooseFile("Export "+title, name, true, func(path string) {
+		v.settings.noteShare("Saved "+path+".", os.WriteFile(path, data, 0o644))
+	})
+}
+
+func (s *settingsView) chooseFile(title, name string, save bool, done func(path string)) {
+	v := s.v
+	if !platform.HasFileDialog {
+		v.pickFile(title, name, save, func(path string) {
+			v.openSettings()
+			done(path)
+		})
+		return
+	}
+	go func() {
+		pick := func() (string, error) { return platform.ChooseFile(title) }
+		if save {
+			pick = func() (string, error) { return platform.ChooseSaveFile(title, name) }
+		}
+		path, err := pick()
+		v.s.Update(func() {
+			switch {
+			case v.settings != s:
+			case err != nil:
+				s.noteShare("", err)
+			case path != "":
+				done(path)
+			}
+		})
+	}()
+}
+
+func (s *settingsView) importFile(data []byte) {
+	var keys map[string]json.RawMessage
+	_ = json.Unmarshal(data, &keys)
+	_, frames := keys["frames"]
+	_, colors := keys["colors"]
+	if !frames && !colors {
+		s.noteShare("", fmt.Errorf("not a theme or animation file: it has no \"colors\" or \"frames\""))
+		return
+	}
+	if frames {
+		title, def, err := parseSpriteFile(data)
+		if err != nil {
+			s.noteShareOn("Animations", "", err)
+			return
+		}
+		saveSprite(s.v.hub, title, def)
+		s.noteShareOn("Animations", fmt.Sprintf("Imported %s and turned it on.", title), nil)
+		return
+	}
+	title, tokens, err := parseThemeFile(s.v.hub.Settings(), data)
+	if err != nil {
+		s.noteShareOn("Appearance", "", err)
+		return
+	}
+	saveTheme(s.v.hub, title, tokens)
+	s.noteShareOn("Appearance", fmt.Sprintf("Imported %s.", title), nil)
+}
+
+func (s *settingsView) noteShare(msg string, err error) {
+	s.noteShareOn(settingsTabs[s.tab].name, msg, err)
+}
+
+func (s *settingsView) noteShareOn(tab, msg string, err error) {
+	s.note, s.noteErr, s.noteTab = msg, err != nil, tab
+	if err != nil {
+		s.note = err.Error()
+	}
+	if settingsTabs[s.tab].name == tab {
+		s.show()
+	} else {
+		s.pick(settingsTabIndex(tab))
+	}
 }
 
 func interfaceHelp() string {
@@ -467,6 +612,7 @@ func (p *settingsPane) animations() {
 	}
 	p.body.Add(caution.VStack().Pad(4).Gap(0).Align("stretch").Kids(
 		caution.Grid(cols).ColGap(cardGap).RowGap(cardGap).Kids(cells...)))
+	p.shareSprite(names)
 }
 
 func (s *settingsView) animate() {

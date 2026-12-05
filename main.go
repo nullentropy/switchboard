@@ -92,6 +92,7 @@ func main() {
 
 	if *addr == "" || native.InBundle() {
 		caution.ServeClient()
+		windowed = true
 		mount := mountView(hub, runtime.GOOS == "darwin")
 		saved := hub.Settings()
 		win := &windowSaver{hub: hub}

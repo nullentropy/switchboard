@@ -188,3 +188,52 @@ func TestWorkingSessionsPickOnlySpritesThatAreOnAndOneAlwaysStaysOn(t *testing.T
 		t.Fatalf("kept %s after it was turned off", p.name)
 	}
 }
+
+func TestASpriteFileCarriesAnAnimationToAnotherSwitchboard(t *testing.T) {
+	src := &mcpServer{hub: newHub(map[string]string{}, filepath.Join(settledDir(t), "state.json"))}
+	frames := []any{[]any{"  ##", " a  "}, []any{"  ++", " w  "}}
+	if _, err := src.call("save_sprite", map[string]any{"name": "Marvin", "still": float64(1), "frames": frames}); err != nil {
+		t.Fatal(err)
+	}
+	file, err := src.call("export_sprite", map[string]any{"name": "Marvin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(settledDir(t), "state.json")
+	dst := &mcpServer{hub: newHub(map[string]string{}, path)}
+	dst.hub.UpdateSettings(func(s *Settings) { s.SpritesOff = []string{"Marvin"} })
+	if _, err := dst.call("import_sprite", map[string]any{"sprite": file}); err != nil {
+		t.Fatal(err)
+	}
+	set := newHub(map[string]string{}, path).Settings()
+	want, _ := spriteNamed(src.hub.Settings(), "Marvin")
+	got, ok := spriteNamed(set, "Marvin")
+	if !ok || got.frames != want.frames || got.still != want.still || !slices.Contains(spritesOn(set), "Marvin") {
+		t.Fatalf("imported: found %v, %d frames, still %d, on %v", ok, got.frames, got.still, spritesOn(set))
+	}
+	for i := range want.frames {
+		if !slices.Equal(spriteText(got, i), spriteText(want, i)) {
+			t.Fatalf("frame %d reads %q after import, %q before", i, spriteText(got, i), spriteText(want, i))
+		}
+	}
+
+	if _, err := dst.call("import_sprite", map[string]any{"sprite": `{"name": "Marvin", "speed": 2, "frames": [["rrr"]]}`}); err != nil {
+		t.Fatal(err)
+	}
+	if sp, _ := spriteNamed(dst.hub.Settings(), "Marvin"); sp.frames != 1 || spriteText(sp, 0)[0] != "rrr" {
+		t.Fatalf("replacing a custom sprite left %d frames", sp.frames)
+	}
+}
+
+func TestABadSpriteFileIsRefused(t *testing.T) {
+	for file, want := range map[string]string{
+		`{"name": "Marvin", "frame": [["#"]]}`:                `not an animation file: it has no "frames"`,
+		`{"name": "Marvin", "still": "0", "frames": [["#"]]}`: "still frame 0 is not one of the frames",
+		`{"name": "Marvin", "frames": [["#"]]`:                "not an animation file",
+	} {
+		if _, _, err := parseSpriteFile([]byte(file)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", file, err, want)
+		}
+	}
+}
