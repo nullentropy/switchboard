@@ -432,6 +432,8 @@ func (f *focusView) showQueued(qs []Queued, st State) {
 		switch q.From {
 		case "dispatcher":
 			who = "Dispatcher"
+		case "switchboard":
+			who, text = "Switchboard", strings.TrimSpace(strings.TrimPrefix(text, "[switchboard]"))
 		case "widget":
 			text = widget.EventLabel(q.Text)
 		}
@@ -763,14 +765,25 @@ func (f *focusView) addEntry(es []Entry, i int) shown {
 	body := caution.VStack().Gap(4).Fill(1).Align("stretch")
 	switch e.Kind {
 	case EntryUser:
-		gutter.SetText("You").SetColor("$accent")
+		text := e.Text
+		switch e.From {
+		case "switchboard":
+			gutter.SetText("Switchboard").SetColor("$inkFaint").Weight(400)
+			text = strings.TrimSpace(strings.TrimPrefix(text, "[switchboard]"))
+		case "dispatcher":
+			gutter.SetText("Dispatcher").SetColor("$accent")
+		default:
+			gutter.SetText("You").SetColor("$accent")
+		}
 		if len(e.Images) > 0 {
 			body.Add(thumbs(e.Images))
 		}
-		if e.Text != "" {
-			body.Add(caution.RichText(caution.Span{Text: e.Text}).FontSize(14).Selectable())
+		if text != "" && e.From == "switchboard" {
+			body.Add(caution.RichText(caution.Span{Text: text}).FontSize(12).Color("$inkDim").Selectable())
+		} else if text != "" {
+			body.Add(caution.RichText(caution.Span{Text: text}).FontSize(14).Selectable())
 		}
-		row := f.copyMenus(caution.HStack().Gap(12).Kids(gutter, body), e.Text, []caution.Span{{Text: e.Text}})
+		row := f.copyMenus(caution.HStack().Gap(12).Kids(gutter, body), text, []caution.Span{{Text: text}})
 		f.list.Add(row)
 		f.asks = append(f.asks, userRow{row: row, text: e.Text, n: userIndex(es, i)})
 		return shown{rev: e.Rev, gutter: gutter, body: body}

@@ -769,6 +769,6 @@ func (h *Hub) flushReports() {
 	h.reports = nil
 	h.mu.Unlock()
 	if len(rs) > 0 {
-		go d.Send("[switchboard]\n" + strings.Join(rs, "\n"))
+		go d.SendFrom("[switchboard]\n"+strings.Join(rs, "\n"), "switchboard")
 	}
 }

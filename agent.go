@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/rand"
 	"fmt"
 	"log"
@@ -107,6 +108,7 @@ type Entry struct {
 	Images    []Image
 	Diff      []fileDiff
 	Questions []Question
+	From      string
 }
 
 type Option struct {
@@ -174,6 +176,7 @@ type Meta struct {
 	Tools       map[string]string `json:"tools,omitempty"`
 	Brief       string            `json:"brief,omitempty"`
 	Held        bool              `json:"held,omitempty"`
+	Origins     map[string]string `json:"origins,omitempty"`
 }
 
 type driver interface {
@@ -483,6 +486,9 @@ func (a *Agent) addEntry(e Entry) int {
 	if !a.replaying {
 		a.lastAt = time.Now()
 	}
+	if e.Kind == EntryUser && e.From == "" {
+		e.From = messageOrigin(a.Meta, e.Text)
+	}
 	a.Entries = append(a.Entries, e)
 	return len(a.Entries) - 1
 }
@@ -586,6 +592,59 @@ func turnSource(msgs []Queued) string {
 		return "switchboard"
 	}
 	return ""
+}
+
+func userFrom(from string) string {
+	if from == "dispatcher" || from == "switchboard" {
+		return from
+	}
+	return "user"
+}
+
+func messageOrigin(m Meta, text string) string {
+	if o := m.Origins[text]; o != "" {
+		return o
+	}
+	if strings.HasPrefix(text, "[switchboard]") {
+		return "switchboard"
+	}
+	if m.Parent == "dispatcher" && m.Brief != "" && text == m.Brief {
+		return "dispatcher"
+	}
+	return ""
+}
+
+func (a *Agent) noteOrigins(said []Queued, send string) {
+	if len(said) == 0 {
+		return
+	}
+	bare := a.Meta
+	bare.Origins = nil
+	add := map[string]string{}
+	keep := func(text, from string) {
+		if derived := cmp.Or(messageOrigin(bare, text), "user"); derived != from {
+			add[text] = from
+		}
+	}
+	from := userFrom(said[0].From)
+	for _, q := range said {
+		if userFrom(q.From) != from {
+			from = "user"
+		}
+		keep(q.Text, userFrom(q.From))
+	}
+	if len(said) > 1 || send != said[0].Text {
+		keep(send, from)
+	}
+	if len(add) == 0 {
+		return
+	}
+	origins := maps.Clone(a.Meta.Origins)
+	if origins == nil {
+		origins = map[string]string{}
+	}
+	maps.Copy(origins, add)
+	a.Meta.Origins = origins
 }
 
 func (a *Agent) ClearQueued(id int) {
@@ -808,9 +867,10 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 	if a.note != "" {
 		send, a.note = a.note+"\n\n"+joined, ""
 	}
+	a.noteOrigins(said, send)
 	if steer {
 		for _, q := range said {
-			a.addEntry(Entry{Kind: EntryUser, Text: q.Text, Images: q.Images})
+			a.addEntry(Entry{Kind: EntryUser, Text: q.Text, Images: q.Images, From: userFrom(q.From)})
 		}
 		a.unread = append(a.unread, msgs)
 		a.mu.Unlock()
@@ -845,7 +905,7 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 	declined := a.Pending
 	a.Pending = nil
 	for _, q := range said {
-		a.addEntry(Entry{Kind: EntryUser, Text: q.Text, Images: q.Images})
+		a.addEntry(Entry{Kind: EntryUser, Text: q.Text, Images: q.Images, From: userFrom(q.From)})
 	}
 	a.Activity = "Starting"
 	a.TurnFrom = time.Now()

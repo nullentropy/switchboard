@@ -342,7 +342,8 @@ func (h *Hub) runDemo(n int) {
 		if p.goal != "" {
 			a.Meta.Goal = p.goal
 		}
-		a.Entries = []Entry{{Kind: EntryUser, Text: j.prompt}}
+		a.Meta.Parent = "dispatcher"
+		a.Entries = []Entry{{Kind: EntryUser, Text: j.prompt, From: "dispatcher"}}
 		if p.title == "deploy-staging" {
 			a.State = Failed
 			a.Err = "Codex is not logged in. Run `codex login` in a terminal, then send again."
@@ -413,6 +414,7 @@ func (h *Hub) runDemo(n int) {
 		{Kind: EntryTool, Tool: "mcp__switchboard__start_session", Text: "sso-callback", Detail: "started"},
 		{Kind: EntryTool, Tool: "mcp__switchboard__start_session", Text: "sso-docs", Detail: "started"},
 		{Kind: EntryAssistant, Text: "Started fix-login-redirect, sso-callback and sso-docs on Ship SSO. sso-callback has a question for you about orgs without SAML."},
+		{Kind: EntryUser, Text: "[switchboard] fix-login-redirect (claude, 4d87b603) finished its turn after your message.", From: "switchboard"},
 	}
 	h.settings.Interfaces = map[string]json.RawMessage{"Focus": json.RawMessage(demoInterface)}
 }
