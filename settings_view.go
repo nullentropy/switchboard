@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"runtime"
 	"slices"
@@ -98,6 +99,7 @@ type settingsView struct {
 	noteErr    bool
 	noteTab    string
 	spriteOut  string
+	preview    string
 }
 
 type settingsPane struct {
@@ -142,6 +144,7 @@ func (v *View) openSettings() {
 
 func (s *settingsView) close() {
 	s.animGen++
+	s.endPreview()
 	s.v.settings = nil
 }
 
@@ -224,6 +227,7 @@ func (s *settingsView) pick(i int) {
 		return
 	}
 	s.tab = i
+	s.endPreview()
 	name := settingsTabs[i].name
 	go s.v.hub.UpdateSettings(func(set *Settings) { set.SettingsTab = name })
 	s.side.Clear()
@@ -360,6 +364,7 @@ func (p *settingsPane) appearance() {
 	p.body.Add(caution.Panel().H(4))
 	p.themeGrid(names)
 	p.shareTheme()
+	p.galleryThemes()
 
 	uiNames := append([]string{uiscript.DefaultName}, uiNamesIn(p.set)...)
 	uiIndex := func(set Settings) int { return max(0, indexOf(uiNames, set.Interface)) }
@@ -613,6 +618,7 @@ func (p *settingsPane) animations() {
 	p.body.Add(caution.VStack().Pad(4).Gap(0).Align("stretch").Kids(
 		caution.Grid(cols).ColGap(cardGap).RowGap(cardGap).Kids(cells...)))
 	p.shareSprite(names)
+	p.gallerySprites()
 }
 
 func (s *settingsView) animate() {
@@ -761,4 +767,137 @@ func (p *settingsPane) agents() {
 	})
 	p.syncs = append(p.syncs, func(set Settings) { syncSelected(goalCap, indexOf(goalNames, goalName(set))) })
 	p.row("Goal spend cap", "When a goal's known cost reaches this, the dispatcher cannot start or message its sessions. Your own messages still go through.", goalCap)
+}
+
+func (s *settingsView) endPreview() {
+	if s.preview != "" {
+		s.preview = ""
+		s.v.applyTheme(s.v.set)
+	}
+}
+
+func (s *settingsView) togglePreview(t galleryTheme) {
+	if s.preview == t.ID {
+		s.endPreview()
+		return
+	}
+	s.preview = t.ID
+	set := s.v.set
+	key := "gallery:" + t.ID
+	set.Themes = maps.Clone(set.Themes)
+	if set.Themes == nil {
+		set.Themes = map[string]map[string]string{}
+	}
+	set.Themes[key] = t.Tokens
+	set.Theme = key
+	s.v.applyTheme(set)
+}
+
+func (s *settingsView) galleryLoaded() {
+	s.v.s.Update(func() {
+		if s.v.settings == s {
+			s.show()
+		}
+	})
+}
+
+func (p *settingsPane) gallery(note string) *gallery {
+	s := p.s
+	p.section("Gallery", note)
+	g, loading, err := galleryNow()
+	switch {
+	case err != nil && !loading:
+		p.row("", err.Error(), caution.Button("Try again").OnClick(func() { loadGallery(true, s.galleryLoaded) }))
+		return nil
+	case g == nil:
+		loadGallery(false, s.galleryLoaded)
+		p.body.Add(caution.Label("Loading the gallery.").FontSize(12).Color("$inkFaint"))
+		return nil
+	case len(g.Themes)+len(g.Sprites) == 0:
+		p.body.Add(caution.Label("The gallery is empty.").FontSize(12).Color("$inkFaint"))
+	}
+	return g
+}
+
+func (p *settingsPane) galleryCards(cells []*caution.Node) {
+	cols := make([]caution.GridCol, p.s.cols)
+	for i := range cols {
+		cols[i] = caution.GridCol{Weight: 1, Align: "stretch"}
+	}
+	p.body.Add(caution.VStack().Pad(4).Gap(0).Align("stretch").Kids(
+		caution.Grid(cols).ColGap(cardGap).RowGap(cardGap).Kids(cells...)))
+}
+
+func galleryGet(installed bool, get func()) *caution.Node {
+	if installed {
+		return caution.Label("Installed").FontSize(12).Color("$inkFaint")
+	}
+	return caution.Button("Get").OnClick(get)
+}
+
+func (p *settingsPane) galleryThemes() {
+	s, v := p.s, p.s.v
+	g := p.gallery("Themes other people made. Click one to try it on this window, then press Get to keep it.")
+	if g == nil || len(g.Themes) == 0 {
+		return
+	}
+	var cells []*caution.Node
+	for _, t := range g.Themes {
+		on := s.preview == t.ID
+		frame := caution.Panel().H(themeCardH).Radius(8).Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).
+			Border(map[bool]string{true: "$accent", false: "$edge"}[on], map[bool]float64{true: 2, false: 1}[on])
+		cells = append(cells, caution.Panel().H(themeCardH+30).Kids(
+			themePreview(t.Tokens).Anchor(caution.A{Left: px(3), Right: px(3), Top: px(3)}),
+			frame,
+			caution.Glass().HoverFill("$hover").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0), Bottom: px(30)}).Tip(t.Name).
+				OnPick(func(_, _ float64, _ *caution.Node) { s.togglePreview(t); s.show() }),
+			caution.Label(t.Name+"  by "+t.Author).FontSize(12).Color("$inkDim").Anchor(caution.A{Left: px(2), Bottom: px(6)}),
+			galleryGet(themeInstalled(p.set, t), func() {
+				s.preview = ""
+				saveTheme(v.hub, t.Name, t.Tokens)
+				s.noteShareOn("Appearance", "Installed "+t.Name+".", nil)
+			}).Anchor(caution.A{Right: px(0), Bottom: px(2)}),
+		))
+	}
+	p.galleryCards(cells)
+}
+
+func (p *settingsPane) gallerySprites() {
+	s, v := p.s, p.s.v
+	g := p.gallery("Animations other people made. Press Get to add one to the ones above.")
+	if g == nil || len(g.Sprites) == 0 {
+		return
+	}
+	still := reduceMotion()
+	var cells []*caution.Node
+	for _, sp := range g.Sprites {
+		set := p.set
+		set.Sprites = maps.Clone(set.Sprites)
+		if set.Sprites == nil {
+			set.Sprites = map[string]SpriteDef{}
+		}
+		set.Sprites[sp.Name] = sp.Def
+		n := len(sp.Def.Frames)
+		img := caution.Image(spriteFrame(set, sp.Name, sp.Def.Still)).W(spriteW * 3).H(spriteH * 3).
+			Anchor(caution.A{CenterX: px(0), Top: px(16)})
+		if !still && n > 1 {
+			if v.s != nil {
+				var urls []string
+				for i := range n {
+					urls = append(urls, spriteFrame(set, sp.Name, i))
+				}
+				v.s.Preload(urls...)
+			}
+			s.animFrames = append(s.animFrames, func(tick int) { img.SetSrc(spriteFrame(set, sp.Name, tick%n)) })
+		}
+		cells = append(cells, caution.Panel().H(spriteCardH).Radius(8).Bg("$panelInset").Border("$edgeSoft", 1).Clips().Kids(
+			img,
+			caution.Label(sp.Name+"  by "+sp.Author).FontSize(12).Color("$inkDim").Anchor(caution.A{Left: px(12), Bottom: px(12)}),
+			galleryGet(spriteInstalled(p.set, sp), func() {
+				saveSprite(v.hub, sp.Name, sp.Def)
+				s.noteShareOn("Animations", "Installed "+sp.Name+" and turned it on.", nil)
+			}).Anchor(caution.A{Right: px(10), Bottom: px(8)}),
+		))
+	}
+	p.galleryCards(cells)
 }

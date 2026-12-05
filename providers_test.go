@@ -21,6 +21,7 @@ func TestMain(m *testing.M) {
 	case "gemini":
 		fakeGemini()
 	default:
+		galleryURL = "http://127.0.0.1:1/index.json"
 		os.Exit(m.Run())
 	}
 	os.Exit(0)

@@ -649,28 +649,7 @@ func (v *View) settingsChanged() {
 		v.drawUpdate()
 		v.syncMenuBar()
 		if themeChanged {
-			v.s.SetTheme(themeTokens(set, set.Theme))
-			for _, t := range v.tiles {
-				t.restyle()
-				t.statusFX.retint(set)
-				t.icon.retint(set)
-				t.miniIcon.retint(set)
-			}
-			for _, r := range v.rows {
-				r.lineFX.retint(set)
-				r.icon.retint(set)
-			}
-			if f := v.focus; f != nil {
-				f.restyle()
-				f.activityFX.retint(set)
-				f.icon.retint(set)
-				for _, sh := range f.shown {
-					if sh.mark != nil {
-						sh.mark.retint(set)
-					}
-				}
-			}
-			v.retintIdle()
+			v.applyTheme(set)
 		}
 		if v.settings != nil {
 			v.settings.refresh(set)
@@ -682,6 +661,31 @@ func (v *View) settingsChanged() {
 		}
 		v.syncIdle()
 	})
+}
+
+func (v *View) applyTheme(set Settings) {
+	v.s.SetTheme(themeTokens(set, set.Theme))
+	for _, t := range v.tiles {
+		t.restyle()
+		t.statusFX.retint(set)
+		t.icon.retint(set)
+		t.miniIcon.retint(set)
+	}
+	for _, r := range v.rows {
+		r.lineFX.retint(set)
+		r.icon.retint(set)
+	}
+	if f := v.focus; f != nil {
+		f.restyle()
+		f.activityFX.retint(set)
+		f.icon.retint(set)
+		for _, sh := range f.shown {
+			if sh.mark != nil {
+				sh.mark.retint(set)
+			}
+		}
+	}
+	v.retintIdle()
 }
 
 func (v *View) refreshSummary() {
