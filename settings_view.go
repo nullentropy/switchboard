@@ -604,16 +604,24 @@ func (p *settingsPane) animations() {
 			})
 		}
 		var cb *caution.Node
-		cb = caution.Checkbox(name, slices.Contains(spritesOn(p.set), name)).OnToggle(func(b bool) {
+		toggle := func(b bool) {
 			kept := true
 			v.hub.UpdateSettings(func(s *Settings) { kept = setSpriteOn(s, name, b) })
 			if !kept {
 				cb.SetChecked(true)
 			}
-		})
+		}
+		cb = caution.Checkbox("", slices.Contains(spritesOn(p.set), name)).OnToggle(toggle)
 		p.syncs = append(p.syncs, func(set Settings) { syncChecked(cb, slices.Contains(spritesOn(set), name)) })
 		cells = append(cells, caution.Panel().H(spriteCardH).Radius(8).Bg("$panelInset").Border("$edgeSoft", 1).Clips().Kids(
-			img, cb.Anchor(caution.A{Left: px(12), Bottom: px(10)})))
+			img, cb.Anchor(caution.A{Left: px(12), Bottom: px(10)}),
+			caution.Label(name).FontSize(13).Color("$ink").Anchor(caution.A{Left: px(34), Right: px(12), Bottom: px(10)}),
+			caution.Glass().H(24).Anchor(caution.A{Left: px(34), Right: px(12), Bottom: px(6)}).Tip(name).
+				OnPick(func(_, _ float64, _ *caution.Node) {
+					on, _ := cb.Prop("checked").(bool)
+					cb.SetChecked(!on)
+					toggle(!on)
+				})))
 	}
 	p.body.Add(caution.VStack().Pad(4).Gap(0).Align("stretch").Kids(
 		caution.Grid(cols).ColGap(cardGap).RowGap(cardGap).Kids(cells...)))
@@ -828,11 +836,18 @@ func (p *settingsPane) galleryCards(cells []*caution.Node) {
 		caution.Grid(cols).ColGap(cardGap).RowGap(cardGap).Kids(cells...)))
 }
 
-func galleryGet(installed bool, get func()) *caution.Node {
+const galleryTextH = 36.0
+
+func galleryByline(name, author string, inset, bottom float64, installed bool, get func()) *caution.Node {
+	action, room := caution.Button("Get").OnClick(get), 54.0
 	if installed {
-		return caution.Label("Installed").FontSize(12).Color("$inkFaint")
+		action, room = caution.Label("Installed").FontSize(12).Color("$inkFaint"), 66.0
 	}
-	return caution.Button("Get").OnClick(get)
+	return caution.Panel().H(galleryTextH).Anchor(caution.A{Left: px(inset), Right: px(inset), Bottom: px(bottom)}).Kids(
+		caution.Label(name).FontSize(12).Color("$ink").Anchor(caution.A{Left: px(0), Right: px(room), Top: px(2)}),
+		caution.Label("by "+author).FontSize(11).Color("$inkFaint").Anchor(caution.A{Left: px(0), Right: px(room), Top: px(19)}),
+		action.Anchor(caution.A{Right: px(0), CenterY: px(0)}),
+	)
 }
 
 func (p *settingsPane) galleryThemes() {
@@ -846,17 +861,16 @@ func (p *settingsPane) galleryThemes() {
 		on := s.preview == t.ID
 		frame := caution.Panel().H(themeCardH).Radius(8).Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).
 			Border(map[bool]string{true: "$accent", false: "$edge"}[on], map[bool]float64{true: 2, false: 1}[on])
-		cells = append(cells, caution.Panel().H(themeCardH+30).Kids(
+		cells = append(cells, caution.Panel().H(themeCardH+galleryTextH+8).Kids(
 			themePreview(t.Tokens).Anchor(caution.A{Left: px(3), Right: px(3), Top: px(3)}),
 			frame,
-			caution.Glass().HoverFill("$hover").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0), Bottom: px(30)}).Tip(t.Name).
+			caution.Glass().HoverFill("$hover").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0), Bottom: px(galleryTextH + 8)}).Tip(t.Name).
 				OnPick(func(_, _ float64, _ *caution.Node) { s.togglePreview(t); s.show() }),
-			caution.Label(t.Name+"  by "+t.Author).FontSize(12).Color("$inkDim").Anchor(caution.A{Left: px(2), Bottom: px(6)}),
-			galleryGet(themeInstalled(p.set, t), func() {
+			galleryByline(t.Name, t.Author, 2, 0, themeInstalled(p.set, t), func() {
 				s.preview = ""
 				saveTheme(v.hub, t.Name, t.Tokens)
 				s.noteShareOn("Appearance", "Installed "+t.Name+".", nil)
-			}).Anchor(caution.A{Right: px(0), Bottom: px(2)}),
+			}),
 		))
 	}
 	p.galleryCards(cells)
@@ -890,13 +904,12 @@ func (p *settingsPane) gallerySprites() {
 			}
 			s.animFrames = append(s.animFrames, func(tick int) { img.SetSrc(spriteFrame(set, sp.Name, tick%n)) })
 		}
-		cells = append(cells, caution.Panel().H(spriteCardH).Radius(8).Bg("$panelInset").Border("$edgeSoft", 1).Clips().Kids(
+		cells = append(cells, caution.Panel().H(spriteCardH+galleryTextH-24).Radius(8).Bg("$panelInset").Border("$edgeSoft", 1).Clips().Kids(
 			img,
-			caution.Label(sp.Name+"  by "+sp.Author).FontSize(12).Color("$inkDim").Anchor(caution.A{Left: px(12), Bottom: px(12)}),
-			galleryGet(spriteInstalled(p.set, sp), func() {
+			galleryByline(sp.Name, sp.Author, 12, 10, spriteInstalled(p.set, sp), func() {
 				saveSprite(v.hub, sp.Name, sp.Def)
 				s.noteShareOn("Animations", "Installed "+sp.Name+" and turned it on.", nil)
-			}).Anchor(caution.A{Right: px(10), Bottom: px(8)}),
+			}),
 		))
 	}
 	p.galleryCards(cells)
