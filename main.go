@@ -165,6 +165,7 @@ func defaultStatePath() string {
 
 func startUpdates(hub *Hub, flushWindow *func()) {
 	u := update.New(version, filepath.Join(filepath.Dir(defaultStatePath()), "update"))
+	u.Progress = hub.updateProgress
 	if _, ok := update.ParseTag(u.Version); !ok {
 		return
 	}

@@ -337,3 +337,28 @@ func TestABuildWithoutAReleaseKeyStagesNothing(t *testing.T) {
 		t.Fatal("a build with no release key staged a release")
 	}
 }
+
+func TestDownloadProgress(t *testing.T) {
+	var got [][2]int64
+	report := func(n, total int64) { got = append(got, [2]int64{n, total}) }
+	r := newProgressReader(bytes.NewReader(make([]byte, 1000)), 1000, report)
+	buf := make([]byte, 7)
+	for {
+		if _, err := r.Read(buf); err != nil {
+			break
+		}
+	}
+	if len(got) != 101 || got[0] != [2]int64{0, 1000} || got[100] != [2]int64{1000, 1000} {
+		t.Fatalf("got %d reports, first %v, last %v", len(got), got[0], got[len(got)-1])
+	}
+	got = nil
+	r = newProgressReader(bytes.NewReader(make([]byte, 1000)), -1, report)
+	for {
+		if _, err := r.Read(buf); err != nil {
+			break
+		}
+	}
+	if len(got) != 1 || got[0] != [2]int64{0, -1} {
+		t.Fatalf("unknown size: got %v", got)
+	}
+}

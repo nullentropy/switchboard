@@ -29,6 +29,7 @@ type Updater struct {
 	API, DL               string
 	Client                *http.Client
 	Key                   ed25519.PublicKey
+	Progress              func(tag string, got, total int64)
 }
 
 func New(version, dir string) Updater {
@@ -97,7 +98,7 @@ func (u Updater) get(ctx context.Context, url string) (*http.Response, error) {
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("GET %s: %s", url, resp.Status)
+		return nil, fmt.Errorf("the release server answered %s for %s", resp.Status, url)
 	}
 	return resp, nil
 }
@@ -117,7 +118,7 @@ func (u Updater) LatestTag(ctx context.Context) (string, error) {
 	return r.Tag, nil
 }
 
-func (u Updater) download(ctx context.Context, tag, name string) error {
+func (u Updater) download(ctx context.Context, tag, name string, report bool) error {
 	resp, err := u.get(ctx, u.DL+"/"+Repo+"/releases/download/"+tag+"/"+name)
 	if err != nil {
 		return err
@@ -127,7 +128,11 @@ func (u Updater) download(ctx context.Context, tag, name string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(f, resp.Body); err != nil {
+	var body io.Reader = resp.Body
+	if report && u.Progress != nil {
+		body = newProgressReader(resp.Body, resp.ContentLength, func(got, total int64) { u.Progress(tag, got, total) })
+	}
+	if _, err := io.Copy(f, body); err != nil {
 		f.Close()
 		return err
 	}
@@ -164,7 +169,7 @@ func (u Updater) CheckAndStage(ctx context.Context) (string, error) {
 		return "", err
 	}
 	for _, name := range []string{asset, "SHA256SUMS", "SHA256SUMS.sig"} {
-		if err := u.download(ctx, tag, name); err != nil {
+		if err := u.download(ctx, tag, name, name == asset); err != nil {
 			os.RemoveAll(u.Dir)
 			if name == "SHA256SUMS.sig" {
 				return "", fmt.Errorf("release %s has no signature (SHA256SUMS.sig), so it was not installed: %w", tag, err)
@@ -178,6 +183,33 @@ func (u Updater) CheckAndStage(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return tag, u.writeStaged(staged{Tag: tag, Payload: payload})
+}
+
+type progressReader struct {
+	r          io.Reader
+	got, total int64
+	pct        int64
+	report     func(got, total int64)
+}
+
+func newProgressReader(r io.Reader, total int64, report func(got, total int64)) *progressReader {
+	if total <= 0 {
+		total = -1
+	}
+	report(0, total)
+	return &progressReader{r: r, total: total, report: report}
+}
+
+func (p *progressReader) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	p.got += int64(n)
+	if p.total > 0 && n > 0 {
+		if pct := min(100, p.got*100/p.total); pct != p.pct {
+			p.pct = pct
+			p.report(p.got, p.total)
+		}
+	}
+	return n, err
 }
 
 func (u Updater) unpack(ctx context.Context, asset string) (string, error) {

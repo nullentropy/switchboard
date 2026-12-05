@@ -105,6 +105,10 @@ func (h *Hub) FetchUpdate(ctx context.Context) (current, tag string, err error) 
 	return current, tag, nil
 }
 
+func (h *Hub) updateProgress(tag string, got, total int64) {
+	h.each(func(v *View) { v.updateProgress(tag, got, total) })
+}
+
 func (h *Hub) setUpdateReady(tag string) {
 	h.mu.Lock()
 	changed := h.updateTag != tag

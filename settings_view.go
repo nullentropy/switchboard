@@ -137,6 +137,9 @@ func (v *View) openSettings() {
 		return
 	}
 	s := &settingsView{v: v, tab: settingsTabIndex(v.hub.Settings().SettingsTab)}
+	if !v.upd.busy {
+		v.upd.inline = false
+	}
 	s.w, s.h = settingsSize(v.bodySize())
 	s.dialog = caution.Dialog("Settings").CardSize(s.w, s.h)
 	s.layout()
@@ -286,6 +289,10 @@ func (p *settingsPane) section(title, note string) {
 }
 
 func (p *settingsPane) row(title, desc string, control *caution.Node) {
+	p.rowWith(rowText(title, desc), control)
+}
+
+func rowText(title, desc string) *caution.Node {
 	text := caution.VStack().Gap(3).Align("stretch")
 	if title != "" {
 		text.Add(caution.Label(title).FontSize(13).Color("$ink").Wrap())
@@ -293,6 +300,10 @@ func (p *settingsPane) row(title, desc string, control *caution.Node) {
 	if desc != "" {
 		text.Add(caution.Label(desc).FontSize(12).Color("$inkFaint").Wrap())
 	}
+	return text
+}
+
+func (p *settingsPane) rowWith(text, control *caution.Node) {
 	col := caution.GridCol{Align: "end"}
 	if control.Type() == "select" {
 		col.Px = p.ctrlW()
@@ -341,8 +352,11 @@ func (p *settingsPane) general() {
 	p.section("Updates", "")
 	p.toggle("Update automatically", "Downloads new versions in the background. Switchboard offers a restart when one is ready.",
 		func(s Settings) bool { return !s.UpdatesOff }, func(s *Settings, b bool) { s.UpdatesOff = !b })
-	p.row("Version", "Switchboard "+strings.TrimPrefix(version, "v"),
-		caution.Button("Check now").OnClick(p.s.v.checkForUpdates))
+	u := &p.s.v.upd
+	u.box = caution.VStack().Gap(6).Align("stretch")
+	u.ctl = caution.HStack().Gap(8).Align("center")
+	p.s.v.drawUpdateInline()
+	p.rowWith(rowText("Version", "Switchboard "+strings.TrimPrefix(version, "v")).Add(u.box), u.ctl)
 }
 
 func appearanceShape(set Settings) string {

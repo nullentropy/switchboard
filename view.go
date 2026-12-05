@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -84,6 +86,7 @@ type View struct {
 	projBox, projSel           *caution.Node
 	limitsBox                  *caution.Node
 	updateBox                  *caution.Node
+	upd                        updateRun
 	rows                       map[*Agent]*railRow
 	dialog                     *caution.Node
 	settings                   *settingsView
@@ -1170,55 +1173,187 @@ func (v *View) drawUpdate() {
 	}
 }
 
-func (v *View) checkForUpdates() {
-	v.updateDialog("Checking for updates…", "")
-	wait := v.dialog
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
-		tag, ready, err := v.hub.CheckForUpdates(ctx)
-		cancel()
-		v.s.Update(func() {
-			if v.dialog != wait {
-				return
-			}
-			have := "You have version " + strings.TrimPrefix(version, "v") + "."
-			next := strings.TrimPrefix(tag, "v")
-			switch {
-			case err != nil:
-				v.updateDialog("Could not check for updates", sentence(err))
-			case tag == "":
-				v.updateDialog("Switchboard is up to date", have)
-			case ready:
-				v.updateDialog("Switchboard "+next+" is ready", have+" Restart Switchboard to update.",
-					caution.Button("Later").OnClick(v.closeDialog),
-					caution.Button("Restart").Primary().OnClick(func() { v.confirmRestart(tag) }))
-			default:
-				v.updateDialog("Switchboard "+next+" is available", have+" Automatic updates are off.",
-					caution.Button("Later").OnClick(v.closeDialog),
-					caution.Button("Update").Primary().OnClick(v.downloadUpdate))
-			}
-		})
-	}()
+type updateRun struct {
+	busy, inline, download bool
+	title                  string
+	pct                    float64
+	tag                    string
+	ready                  bool
+	err                    error
+	dlg, bar, pctLabel     *caution.Node
+	box, ctl               *caution.Node
 }
 
-func (v *View) downloadUpdate() {
-	v.updateDialog("Downloading the update…", "")
-	wait := v.dialog
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
-		tag, err := v.hub.DownloadUpdate(ctx)
-		cancel()
-		v.s.Update(func() {
-			if v.dialog != wait {
-				return
+func (v *View) checkForUpdates()       { v.runUpdate(false, false) }
+func (v *View) checkForUpdatesInline() { v.runUpdate(true, false) }
+func (v *View) downloadUpdate()        { v.runUpdate(false, true) }
+func (v *View) downloadUpdateInline()  { v.runUpdate(true, true) }
+
+func (v *View) runUpdate(inline, download bool) {
+	u := &v.upd
+	u.inline = inline
+	if !u.busy {
+		u.busy, u.download, u.pct, u.tag, u.ready, u.err = true, download, -1, "", false, nil
+		u.title = "Checking for updates…"
+		if download {
+			u.title = "Downloading the update…"
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+			defer cancel()
+			var tag string
+			var ready bool
+			var err error
+			if download {
+				tag, err = v.hub.DownloadUpdate(ctx)
+				ready = err == nil
+			} else {
+				tag, ready, err = v.hub.CheckForUpdates(ctx)
 			}
-			if err != nil {
-				v.updateDialog("Could not download the update", sentence(err))
-				return
-			}
-			v.confirmRestart(tag)
-		})
-	}()
+			v.s.Update(func() { v.finishUpdate(tag, ready, err) })
+		}()
+	}
+	if inline {
+		v.drawUpdateInline()
+	} else {
+		v.showUpdateDialog()
+	}
+}
+
+func (v *View) updateProgress(tag string, got, total int64) {
+	v.s.Update(func() {
+		u := &v.upd
+		if !u.busy {
+			return
+		}
+		title := "Downloading " + strings.TrimPrefix(tag, "v") + "…"
+		u.pct = -1
+		if total > 0 {
+			u.pct = float64(got) / float64(total)
+		}
+		switch {
+		case u.inline:
+			u.title = title
+			v.drawUpdateInline()
+		case v.dialog == nil || v.dialog != u.dlg:
+			u.title = title
+		case u.title != title || (u.pct >= 0) != (u.bar != nil):
+			u.title = title
+			v.showUpdateDialog()
+		case u.bar != nil:
+			u.bar.SetProp("value", u.pct)
+			u.pctLabel.SetText(percent(u.pct))
+		}
+	})
+}
+
+func percent(f float64) string { return fmt.Sprintf("%d%%", int(f*100)) }
+
+func (v *View) showUpdateDialog() {
+	u := &v.upd
+	u.bar, u.pctLabel = nil, nil
+	d := caution.Dialog(u.title).CardSize(460, 130)
+	if u.pct >= 0 {
+		u.bar = caution.Progress(u.pct)
+		u.pctLabel = caution.Label(percent(u.pct)).FontSize(13).Color("$inkDim")
+		d.CardSize(460, 150).Add(caution.VStack().Gap(6).Align("stretch").
+			Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)}).Kids(u.bar, u.pctLabel))
+	}
+	d.Add(caution.Button("Hide").Anchor(caution.A{Right: px(20), Bottom: px(20)}).OnClick(v.closeDialog))
+	v.showDialog(d)
+	u.dlg = d
+}
+
+func (v *View) finishUpdate(tag string, ready bool, err error) {
+	u := &v.upd
+	u.busy, u.tag, u.ready, u.err = false, tag, ready, err
+	if u.inline {
+		v.drawUpdateInline()
+		return
+	}
+	if v.dialog == nil || v.dialog != u.dlg {
+		return
+	}
+	have := "You have version " + strings.TrimPrefix(version, "v") + "."
+	next := strings.TrimPrefix(tag, "v")
+	switch {
+	case err != nil && u.download:
+		v.updateDialog("Could not download the update", plainUpdateErr(err))
+	case err != nil:
+		v.updateDialog("Could not check for updates", plainUpdateErr(err))
+	case tag == "":
+		v.updateDialog("Switchboard is up to date.", have)
+	case ready:
+		v.updateDialog("Switchboard "+next+" is ready", have+" Restart Switchboard to update.",
+			caution.Button("Later").OnClick(v.closeDialog),
+			caution.Button("Restart").Primary().OnClick(func() { v.confirmRestart(tag) }))
+	default:
+		v.updateDialog("Switchboard "+next+" is available", have+" Automatic updates are off.",
+			caution.Button("Later").OnClick(v.closeDialog),
+			caution.Button("Update").Primary().OnClick(v.downloadUpdate))
+	}
+}
+
+func (v *View) updateInlineText() string {
+	u := &v.upd
+	next := strings.TrimPrefix(u.tag, "v")
+	switch {
+	case u.busy && u.pct >= 0:
+		return u.title + " " + percent(u.pct)
+	case u.busy:
+		return u.title
+	case u.err != nil && u.download:
+		return "Could not download the update. " + plainUpdateErr(u.err)
+	case u.err != nil:
+		return "Could not check for updates. " + plainUpdateErr(u.err)
+	case !u.inline:
+		return ""
+	case u.tag == "":
+		return "Switchboard is up to date."
+	case u.ready:
+		return "Switchboard " + next + " is ready. Restart Switchboard to update."
+	}
+	return "Switchboard " + next + " is available. Automatic updates are off."
+}
+
+func (v *View) drawUpdateInline() {
+	u := &v.upd
+	if u.box == nil || u.ctl == nil {
+		return
+	}
+	u.box.Clear()
+	u.ctl.Clear()
+	if !u.inline {
+		u.ctl.Add(caution.Button("Check now").OnClick(v.checkForUpdatesInline))
+		return
+	}
+	if s := v.updateInlineText(); s != "" {
+		u.box.Add(caution.Label(s).FontSize(12).Color("$inkDim").Wrap())
+	}
+	if u.busy && u.pct >= 0 {
+		u.box.Add(caution.Progress(u.pct).W(160))
+	}
+	switch {
+	case u.busy || u.err != nil || u.tag == "":
+	case u.ready:
+		tag := u.tag
+		u.ctl.Add(caution.Button("Restart").Primary().OnClick(func() { v.confirmRestart(tag) }))
+	default:
+		u.ctl.Add(caution.Button("Update").Primary().OnClick(v.downloadUpdateInline))
+	}
+	u.ctl.Add(caution.Button("Check now").OnClick(v.checkForUpdatesInline))
+}
+
+func plainUpdateErr(err error) string {
+	var dns *net.DNSError
+	var op *net.OpError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "It took too long. Try again later."
+	case errors.As(err, &dns), errors.As(err, &op):
+		return "Switchboard could not reach the release server. Check your internet connection."
+	}
+	return sentence(err)
 }
 
 func sentence(err error) string {
