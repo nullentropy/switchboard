@@ -2,6 +2,7 @@ package main
 
 import (
 	"maps"
+	"slices"
 	"switchboard/repo"
 )
 
@@ -66,12 +67,12 @@ func (h *Hub) work(a *Agent) sessionWork {
 			others = append(others, m)
 		}
 	}
-	return workOf(s, others)
+	return workOf(s, others, slices.Collect(maps.Keys(a.lineClaims().Files))...)
 }
 
-func workOf(s Snapshot, others []Meta) sessionWork {
+func workOf(s Snapshot, others []Meta, edited ...string) sessionWork {
 	in := repo.WorkIn{Cwd: s.Meta.Cwd, Repo: s.Meta.Repo, Worktree: s.Meta.Worktree, WorkBranch: s.Meta.WorkBranch,
-		Checkpoints: s.Meta.Checkpoints, Touched: s.Meta.Touched}
+		Checkpoints: s.Meta.Checkpoints, Touched: s.Meta.Touched, Edited: edited}
 	for _, e := range s.Entries {
 		for _, f := range e.Diff {
 			in.Edited = append(in.Edited, f.path)

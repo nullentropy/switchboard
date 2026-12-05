@@ -397,6 +397,10 @@ func (v *View) layoutGoals() {
 		if note := v.hub.goalCapNote(name); note != "" {
 			tip += "  ·  " + note
 		}
+		fin := v.recapFor(name) != nil
+		if fin {
+			tip = name + "  ·  Every session has finished  ·  Click for the recap"
+		}
 		tip += "  ·  Right-click for Goal done or Remove"
 		title := clip(name, 28)
 		count := fmt.Sprint(len(g.states))
@@ -411,14 +415,18 @@ func (v *View) layoutGoals() {
 		if need > 0 {
 			w += 7 + iconW(icHand, 12)
 		}
-		add("open|"+name, w, func(c *goalChip) *caution.Node {
+		key, lead, pick := "open|"+name, icon(icTarget, 13, "$accent"), func(*caution.Node) { v.filterGoal(name) }
+		if fin {
+			key, lead, pick = "fin|"+name, icon(icCheck, 13, "$stReady"), func(chip *caution.Node) { v.openRecap(name, chip) }
+		}
+		add(key, w, func(c *goalChip) *caution.Node {
 			c.count = caution.Label("").FontSize(12).Color("$inkDim")
 			c.cost = caution.Label("").FontSize(12).Mono().Color("$inkFaint")
 			c.hand = icon(icHand, 12, "$stNeed")
-			c.lead = []*caution.Node{icon(icTarget, 13, "$accent"), caution.Label(title).FontSize(13).Weight(620), c.count}
+			c.lead = []*caution.Node{lead, caution.Label(title).FontSize(13).Weight(620), c.count}
 			c.row = caution.HStack().Gap(7).Align("center").Anchor(caution.A{Left: px(12), CenterY: px(0)}).Kids(c.lead...)
 			return caution.Panel().H(30).Bg("$panel").Radius(15).Clips().Kids(
-				c.glass.OnPick(func(_, _ float64, _ *caution.Node) { v.filterGoal(name) }),
+				c.glass.OnPick(func(_, _ float64, _ *caution.Node) { pick(c.node) }),
 				c.row,
 			).Context(
 				caution.ContextItem{Title: "Goal done", OnPick: func() { v.markGoalDone(name) }},
@@ -770,6 +778,8 @@ func (v *View) bindKeys() {
 			v.closeFocus()
 		case v.doneOpen():
 			v.closeDoneGoals()
+		case v.recapPop != nil:
+			v.closeRecap()
 		case v.goal != "":
 			v.filterGoal(v.goal)
 		case v.project != "":

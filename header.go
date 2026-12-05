@@ -23,7 +23,6 @@ const (
 	interSpaceEm = 0.33
 	newShortText = "New"
 	cleanText    = "Clean up"
-	cleanAsk     = "Clean up the wall: stop and remove finished sessions and close goals whose work is done. Ask me about any goal when it isn't clear if it's done."
 )
 
 type headerLayout struct {

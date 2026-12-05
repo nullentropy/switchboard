@@ -109,6 +109,16 @@ type View struct {
 	headTitle, newBtn          *caution.Node
 	cleanBtn                   *caution.Node
 	cleanable                  bool
+	clean                      cleanPlan
+	cleanKey                   string
+	cleanAt                    time.Time
+	cleaning                   bool
+	recapping                  bool
+	recapKey                   string
+	recapList                  []goalRecap
+	recapPop                   *caution.Node
+	recapGoal                  string
+	recapChip                  *caution.Node
 	newLong, updateLabel       string
 	limitGroups                []*caution.Node
 	limitDrawn                 map[string]*limitGroup
@@ -228,7 +238,11 @@ func (v *View) build() *caution.Node {
 	v.headBrand = caution.HStack().Gap(brandGap).Align("center").Kids(icon(icLayers, brandIconW, "$accent"), v.headTitle)
 	v.newLong = "New session  " + platform.ModLabel + "N"
 	v.newBtn = caution.Button(v.newLong).Primary().Tip("Or double-click empty space").OnClick(v.openNew)
-	v.cleanBtn = caution.Button(cleanText).Tip("Ask the dispatcher to remove finished sessions and close goals whose work is done").OnClick(func() { go v.hub.Dispatcher.Send(cleanAsk) })
+	v.cleanBtn = caution.Button(cleanText).OnClick(func() {
+		if v.clean.any() {
+			go v.hub.Dispatcher.Send(v.clean.ask())
+		}
+	})
 	v.headRight = caution.HStack().Gap(rightGap).Align("center").Anchor(caution.A{Right: px(headerPadR), CenterY: px(0)})
 	s.OnFullscreen(v.setFullscreen)
 	v.uiPark = caution.Panel()
@@ -690,7 +704,8 @@ func (v *View) applyTheme(set Settings) {
 
 func (v *View) refreshSummary() {
 	count := v.showTotals()
-	v.cleanable = count["done"]+count["fail"]+count["int"]+count["idle"] > 0
+	v.checkCleanup(false)
+	v.checkRecaps()
 	v.s.SetTitle(windowTitle(count["need"]))
 	v.syncMenuBar()
 	v.syncProjects()
@@ -758,6 +773,7 @@ func (v *View) showTotals() map[string]int {
 }
 
 func (v *View) tick() {
+	v.checkCleanup(true)
 	for _, t := range v.tiles {
 		t.tickClock()
 	}
