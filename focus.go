@@ -46,6 +46,7 @@ type focusView struct {
 	tray                                                                                    *tray
 	flags                                                                                   *flagRow
 	chg                                                                                     *changesPane
+	term                                                                                    *termPane
 
 	shown      []shown
 	from       int
@@ -119,6 +120,7 @@ func (v *View) showFocus(a *Agent) bool {
 	f := &focusView{v: v, a: a, state: -1}
 	f.build()
 	v.focus = f
+	v.syncMenus()
 	if v.shell == nil {
 		v.buildShell()
 	}
@@ -143,6 +145,7 @@ func (v *View) closeFocus() {
 	v.focus.node.Remove()
 	v.shell.Remove()
 	v.focus = nil
+	v.syncMenus()
 	v.setCompact(false)
 	v.syncIdle()
 }
@@ -210,17 +213,19 @@ func (f *focusView) build() {
 	f.effortBox = caution.Panel().H(28)
 	f.showAgent(snap)
 	f.chg = newChangesPane(f)
+	f.term = newTermPane(f)
 	f.flags = newFlagRow()
 	top := caution.Panel().Dock("top").H(56).Bg("$titlebar").Kids(
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(14), CenterY: px(0)}).Kids(
 			iconButton(icBack, "All sessions (Esc)", f.v.closeFocus)),
-		caution.VStack().Gap(3).Anchor(caution.A{Left: px(58), Right: px(600), CenterY: px(0)}).Context(f.v.sessionMenu(a)...).Kids(
+		caution.VStack().Gap(3).Anchor(caution.A{Left: px(58), Right: px(600 + f.term.w), CenterY: px(0)}).Context(f.v.sessionMenu(a)...).Kids(
 			caution.HStack().Gap(9).Align("center").Kids(f.icon.box, f.title, f.agentChip, f.stateL, f.flags.box),
 			f.sub,
 		),
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Right: px(14), CenterY: px(0)}).Kids(
 			append(f.talkHeader(snap),
 				f.chg.chip,
+				f.term.chip,
 				f.effortBox,
 				f.modeSel.W(modeW(snap)))...).Kids(
 			iconButton(icPause, "Interrupt the turn ("+platform.ModLabel+".)", a.Interrupt),

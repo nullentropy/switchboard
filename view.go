@@ -106,6 +106,11 @@ type View struct {
 	uiHead                     *caution.Node
 	fullscreen                 bool
 	slim                       bool
+	terms                      map[*Agent]*sessionTerm
+	termSize                   float64
+	termLook                   string
+	termMenu                   bool
+	winTitle                   string
 	headTitle, newBtn          *caution.Node
 	cleanBtn                   *caution.Node
 	cleanable                  bool
@@ -188,6 +193,9 @@ func (v *View) stat(key, label string) *caution.Node {
 }
 
 func (v *View) menus() []caution.Menu {
+	if m := v.termMenus(); m != nil {
+		return m
+	}
 	return []caution.Menu{
 		{Title: "Switchboard", App: true, Items: []caution.MenuItem{
 			{Title: "Check for Updates…", OnPick: v.checkForUpdates},
@@ -212,7 +220,8 @@ func (v *View) menus() []caution.Menu {
 
 func (v *View) build() *caution.Node {
 	s := v.s
-	s.SetTitle("Switchboard")
+	v.winTitle = "Switchboard"
+	s.SetTitle(v.winTitle)
 	s.SetTheme(themeTokens(v.set, v.set.Theme))
 	s.SetMetrics(caution.MetricsCompact)
 	s.PreloadSounds(soundNeed)
@@ -587,6 +596,7 @@ func (v *View) agentAdded(a *Agent) {
 
 func (v *View) agentRemoved(a *Agent) {
 	v.s.Update(func() {
+		v.dropTerm(a)
 		if v.removeTile(a) {
 			v.syncEmpty()
 			v.refreshSummary()
@@ -717,7 +727,8 @@ func (v *View) refreshSummary() {
 	count := v.showTotals()
 	v.checkCleanup(false)
 	v.checkRecaps()
-	v.s.SetTitle(windowTitle(count["need"]))
+	v.winTitle = windowTitle(count["need"])
+	v.s.SetTitle(v.winTitle)
 	v.syncMenuBar()
 	v.syncProjects()
 	v.fitHeader()

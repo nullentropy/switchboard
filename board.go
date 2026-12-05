@@ -684,9 +684,16 @@ func (v *View) nextWaiting() {
 
 func (v *View) bindKeys() {
 	s := v.s
+	on := func(combo string, fn func()) {
+		s.OnKey(combo, func() {
+			if !v.termOpen() {
+				fn()
+			}
+		})
+	}
 	for i := 1; i <= 9; i++ {
 		n := i
-		s.OnKey(fmt.Sprintf("%s+%d", platform.ModKey, n), func() {
+		on(fmt.Sprintf("%s+%d", platform.ModKey, n), func() {
 			if v.settings != nil {
 				v.settings.pick(n - 1)
 				return
@@ -697,23 +704,24 @@ func (v *View) bindKeys() {
 			}
 		})
 	}
-	s.OnKey(platform.ModKey+"+0", v.closeFocus)
-	s.OnKey(platform.ModKey+"+n", v.openNew)
-	s.OnKey(platform.ModKey+"+k", v.openPalette)
-	s.OnKey(platform.ModKey+"+l", v.focusInput)
-	s.OnKey(platform.ModKey+"+j", v.nextWaiting)
-	s.OnKey(platform.ModKey+"+.", func() {
+	on(platform.ModKey+"+0", v.closeFocus)
+	on(platform.ModKey+"+n", v.openNew)
+	on(platform.ModKey+"+t", v.openTerm)
+	on(platform.ModKey+"+k", v.openPalette)
+	on(platform.ModKey+"+l", v.focusInput)
+	on(platform.ModKey+"+j", v.nextWaiting)
+	on(platform.ModKey+"+.", func() {
 		if a := v.target(); a != nil {
 			a.Interrupt()
 		}
 	})
-	s.OnKey(platform.ModKey+"+e", func() {
+	on(platform.ModKey+"+e", func() {
 		if a := v.target(); a != nil && len(a.Snapshot().Queued) > 0 {
 			v.openFocus(a)
 			v.focus.editNewest()
 		}
 	})
-	s.OnKey(platform.ModKey+"+shift+e", func() {
+	on(platform.ModKey+"+shift+e", func() {
 		switch {
 		case v.focus != nil:
 			v.focus.sendNow()
@@ -721,19 +729,19 @@ func (v *View) bindKeys() {
 			go v.target().SendNow("")
 		}
 	})
-	s.OnKey(platform.ModKey+"+backspace", func() {
+	on(platform.ModKey+"+backspace", func() {
 		if a := v.target(); a != nil {
 			v.confirmRemove(a)
 		}
 	})
 	for _, k := range []string{"j", "down"} {
-		s.OnKey(k, func() { v.step(1) })
+		on(k, func() { v.step(1) })
 	}
 	for _, k := range []string{"k", "up"} {
-		s.OnKey(k, func() { v.step(-1) })
+		on(k, func() { v.step(-1) })
 	}
 	for _, k := range []string{"enter", "o"} {
-		s.OnKey(k, func() {
+		on(k, func() {
 			switch {
 			case v.askSend != nil:
 				v.askSend()
@@ -744,32 +752,34 @@ func (v *View) bindKeys() {
 			}
 		})
 	}
-	s.OnKey("a", func() { v.answer(true, false) })
-	s.OnKey("shift+a", func() { v.answer(true, true) })
-	s.OnKey("d", func() { v.answer(false, false) })
-	s.OnKey(platform.ModKey+"+y", func() { v.answer(true, false) })
-	s.OnKey(platform.ModKey+"+shift+y", func() { v.answer(true, true) })
-	s.OnKey(platform.ModKey+"+shift+d", func() { v.answer(false, false) })
-	s.OnKey(".", func() {
+	on("a", func() { v.answer(true, false) })
+	on("shift+a", func() { v.answer(true, true) })
+	on("d", func() { v.answer(false, false) })
+	on(platform.ModKey+"+y", func() { v.answer(true, false) })
+	on(platform.ModKey+"+shift+y", func() { v.answer(true, true) })
+	on(platform.ModKey+"+shift+d", func() { v.answer(false, false) })
+	on(".", func() {
 		if a := v.target(); a != nil {
 			a.Interrupt()
 		}
 	})
-	s.OnKey("r", func() {
+	on("r", func() {
 		if a := v.target(); a != nil {
 			v.openRename(a)
 		}
 	})
-	s.OnKey("c", v.toggleChanges)
-	s.OnKey("n", func() { v.nextNote(1) })
-	s.OnKey("shift+n", func() { v.nextNote(-1) })
-	s.OnKey(platform.ModKey+"+shift+c", v.toggleChanges)
-	s.OnKey("/", v.openPalette)
-	s.OnKey("shift+/", v.openShortcuts)
-	s.OnKey("?", v.openShortcuts)
-	s.OnKey("shift+?", v.openShortcuts)
+	on("c", v.toggleChanges)
+	on("n", func() { v.nextNote(1) })
+	on("shift+n", func() { v.nextNote(-1) })
+	on(platform.ModKey+"+shift+c", v.toggleChanges)
+	on("/", v.openPalette)
+	on("shift+/", v.openShortcuts)
+	on("?", v.openShortcuts)
+	on("shift+?", v.openShortcuts)
 	s.OnKey("escape", func() {
 		switch {
+		case v.termOpen():
+			v.focus.term.close()
 		case v.focus != nil && v.focus.editing != 0:
 			v.focus.cancelEdit()
 		case v.focus != nil && v.focus.chg.isOpen():

@@ -116,6 +116,7 @@ func (p *changesPane) open() {
 	if p.node == nil {
 		p.build()
 	}
+	f.term.close()
 	f.node.Add(p.node)
 	p.c, p.have = f.v.hub.changesOf(f.a)
 	p.render()
