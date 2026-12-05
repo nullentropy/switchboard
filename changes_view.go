@@ -129,12 +129,13 @@ func (p *changesPane) build() {
 	top := caution.Panel().Dock("top").H(changesTopH).Bg("$titlebar").Kids(
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(14), CenterY: px(0)}).Kids(
 			iconButton(icBack, "Back to the conversation (Esc)", p.close)),
-		caution.VStack().Gap(3).Anchor(caution.A{Left: px(58), Right: px(120), CenterY: px(0)}).Kids(
+		caution.VStack().Gap(3).Anchor(caution.A{Left: px(58), Right: px(160), CenterY: px(0)}).Kids(
 			caution.Label("Changes · "+clip(f.a.Snapshot().Meta.Title, 40)).FontSize(15).Weight(650),
 			p.sum,
 		),
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Right: px(14), CenterY: px(0)}).Kids(
 			p.notesBtn,
+			p.stageBtn(),
 			iconButton(icRetry, "Check again", func() { f.v.hub.refreshChanges(f.a) })),
 	)
 	p.list = caution.VStack().Gap(1).Pad(6).Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
@@ -160,6 +161,13 @@ func (p *changesPane) build() {
 			right,
 		),
 	)
+}
+
+func (p *changesPane) stageBtn() *caution.Node {
+	if !canStage(p.f.a.Snapshot().Meta) {
+		return caution.Panel().W(0).H(0)
+	}
+	return iconButton(icPlus, "Stage this session's changes. Other sessions' changes in the same files stay unstaged.", func() { p.f.v.stageSession(p.f.a) })
 }
 
 func (p *changesPane) diffSize() (float64, float64) {

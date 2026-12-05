@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	caution "github.com/nullentropy/caution"
+
+	"switchboard/repo"
 )
 
 func onSide(l diffLine, side string) (int, bool) {
@@ -94,7 +96,7 @@ func matchNote(lines []diffLine, n placedNote) (noteSpot, bool) {
 	lo, hi := want[0], want[len(want)-1]
 	core := make([]string, 0, hi-lo+1)
 	for _, s := range n.Lines[lo : hi+1] {
-		core = append(core, squash(clipBytes(s, changeLimits.lineBytes)))
+		core = append(core, squash(repo.ClipBytes(s, changeLimits.lineBytes)))
 	}
 	var run []int
 	try := func() (noteSpot, bool) {

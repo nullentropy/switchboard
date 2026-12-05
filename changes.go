@@ -47,7 +47,7 @@ type diffLimits struct {
 	fileLines, totalLines, lineBytes int
 }
 
-var changeLimits = diffLimits{fileLines: 10000, totalLines: 100000, lineBytes: 2000}
+var changeLimits = diffLimits{fileLines: 10000, totalLines: 100000, lineBytes: repo.LineBytes}
 
 func firstCheckpoint(checkpoints []string) string { return repo.FirstCheckpoint(checkpoints) }
 
@@ -104,17 +104,6 @@ func readCapped(br *bufio.Reader, max int) (string, bool, error) {
 	}
 }
 
-func clipBytes(s string, n int) string {
-	if len(s) < n {
-		return s
-	}
-	cut := n
-	for cut > 0 && cut < len(s) && s[cut]&0xc0 == 0x80 {
-		cut--
-	}
-	return s[:cut] + "…"
-}
-
 func parsePatch(r io.Reader, lim diffLimits) []fileDiff {
 	br := bufio.NewReaderSize(r, 64<<10)
 	var files []fileDiff
@@ -150,7 +139,7 @@ func parsePatch(r io.Reader, lim diffLimits) []fileDiff {
 		if strings.HasPrefix(line, "@@") {
 			inHunk = true
 			oldNo, newNo = hunkStart(line)
-			keep(diffLine{kind: '@', text: clipBytes(line, lim.lineBytes)})
+			keep(diffLine{kind: '@', text: repo.ClipBytes(line, lim.lineBytes)})
 			continue
 		}
 		if !inHunk {
@@ -179,7 +168,7 @@ func parsePatch(r io.Reader, lim diffLimits) []fileDiff {
 		if line == "" {
 			line = " "
 		}
-		text := clipBytes(line[1:], lim.lineBytes)
+		text := repo.ClipBytes(line[1:], lim.lineBytes)
 		switch line[0] {
 		case '+':
 			f.added++

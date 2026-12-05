@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"strings"
+
+	"switchboard/repo"
 )
 
 const (
@@ -31,7 +33,7 @@ func lineDiff(old, new string, numbered bool) []diffLine {
 	var out []diffLine
 	o, n := 1, 1
 	emit := func(kind byte, text string) {
-		l := diffLine{kind: kind, text: clipBytes(text, changeLimits.lineBytes)}
+		l := diffLine{kind: kind, text: repo.ClipBytes(text, changeLimits.lineBytes)}
 		if numbered {
 			switch kind {
 			case '-':
@@ -140,7 +142,7 @@ func trimContext(lines []diffLine) []diffLine {
 func allLines(kind byte, text string, numbered bool) []diffLine {
 	var out []diffLine
 	for i, s := range splitLines(text) {
-		l := diffLine{kind: kind, text: clipBytes(s, changeLimits.lineBytes)}
+		l := diffLine{kind: kind, text: repo.ClipBytes(s, changeLimits.lineBytes)}
 		if numbered && kind == '+' {
 			l.new = i + 1
 		} else if numbered {
@@ -216,7 +218,7 @@ func claudePatchDiff(res map[string]any) []fileDiff {
 			if s == "" {
 				continue
 			}
-			text := clipBytes(s[1:], changeLimits.lineBytes)
+			text := repo.ClipBytes(s[1:], changeLimits.lineBytes)
 			switch s[0] {
 			case '+':
 				lines = append(lines, diffLine{kind: '+', new: n, text: text})

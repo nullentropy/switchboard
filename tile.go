@@ -20,7 +20,7 @@ type tile struct {
 	node, title, agent, badge, status, trail, where, meta, action, pulse *caution.Node
 	card, row, fix, mini, miniTitle, miniAgent, miniLine                 *caution.Node
 	miniHost                                                             *caution.Node
-	trailRow, miniBadge, diff, glass, cardBadge                          *caution.Node
+	trailRow, miniBadge, diff, files, glass, cardBadge                   *caution.Node
 	statusFX                                                             glint
 	flags                                                                *flagRow
 	targets                                                              []*caution.Node
@@ -77,16 +77,21 @@ func iconButton(glyph, tip string, fn func()) *caution.Node {
 const tileRadius = 12.0
 
 func (v *View) sessionMenu(a *Agent) []caution.ContextItem {
-	return []caution.ContextItem{
+	items := []caution.ContextItem{
 		{Title: "Open", OnPick: func() { v.select_(a); v.openFocus(a) }},
 		{Title: "Rename…", OnPick: func() { v.openRename(a) }},
 		{Title: "Copy PR summary", OnPick: func() { go v.copySummary(a) }},
+	}
+	if canStage(a.Snapshot().Meta) {
+		items = append(items, caution.ContextItem{Title: "Stage this session's changes", OnPick: func() { v.stageSession(a) }})
+	}
+	return append(items, []caution.ContextItem{
 		{Sep: true},
 		{Title: "Interrupt", OnPick: a.Interrupt},
 		{Title: "End session…", OnPick: func() { v.confirmEnd(a) }},
 		{Sep: true},
 		{Title: "Remove…", OnPick: func() { v.confirmRemove(a) }},
-	}
+	}...)
 }
 
 func newTile(v *View, a *Agent) *tile {
@@ -103,6 +108,7 @@ func newTile(v *View, a *Agent) *tile {
 	t.where = caution.Label("").FontSize(11).Color("$inkFaint").Clips().Fill(1)
 	t.meta = caution.Label("").FontSize(11).Mono().Color("$inkFaint")
 	t.diff = changeTag()
+	t.files = caution.Label("").FontSize(11).Color("$inkFaint")
 	t.action = caution.HStack().Gap(6).Align("center")
 	t.fix = caution.HStack().Gap(8).Align("center").H(0)
 	t.trailRow = caution.HStack().Align("center").H(18).Clips().Kids(t.trail)
@@ -112,7 +118,7 @@ func newTile(v *View, a *Agent) *tile {
 		caution.HStack().Align("center").Kids(t.status),
 		t.fix,
 		t.trailRow,
-		caution.HStack().Gap(10).Align("center").H(28).Kids(t.where, t.diff, t.meta, t.action),
+		caution.HStack().Gap(10).Align("center").H(28).Kids(t.where, t.diff, t.files, t.meta, t.action),
 	)
 	ctx := v.sessionMenu(a)
 	t.pulse = caution.Panel()
@@ -172,6 +178,11 @@ func (t *tile) update(s Snapshot) {
 	}
 	t.where.SetText(clip(where, 40))
 	t.flags.set(t.v.hub.sessionFlags(t.a, s, true))
+	if n := len(t.a.changedFiles()); n > 0 {
+		t.files.SetText(plural(n, "file")).Tip(fmt.Sprintf("%s edited %s", s.Meta.Title, plural(n, "file")))
+	} else {
+		t.files.SetText("")
+	}
 	t.updateTrail(s)
 
 	t.miniIcon.set(t.v.set, stateIcon(s.State), tok)

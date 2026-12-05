@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"switchboard/host"
+	"switchboard/repo"
 	"switchboard/widget"
 )
 
@@ -215,6 +216,7 @@ type Agent struct {
 
 	costBase, procCost float64
 	edited             map[string]bool
+	claims             repo.Claims
 	costUnknown        bool
 	ctxUsed, ctxWindow int
 	replaying          bool
@@ -1173,9 +1175,20 @@ func (a *Agent) toolEnd(id, detail string, failed bool) bool {
 	return true
 }
 
+func (a *Agent) claim(d []fileDiff) {
+	for _, f := range d {
+		p := joinOn(a.Meta.Host, a.Meta.Cwd, f.path)
+		a.claims.Add(p, 0, "")
+		for _, l := range f.changed {
+			a.claims.Add(p, l.kind, l.text)
+		}
+	}
+}
+
 func (a *Agent) setDiff(id string, d []fileDiff) {
 	if i, ok := a.toolIdx[id]; ok && len(d) > 0 {
 		a.Entries[i].Diff = d
+		a.claim(d)
 		if !a.replaying {
 			if a.edited == nil {
 				a.edited = map[string]bool{}

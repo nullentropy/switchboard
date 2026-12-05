@@ -366,11 +366,14 @@ func (h *Hub) runDemo(n int) {
 			a.Pending = []*Pending{j.question()}
 			a.demoAsked = true
 		} else {
+			edits := j.edits(p.provider, a.Meta.Cwd)
 			if i == 0 {
-				a.Entries = append(a.Entries, demoRedirectEdits(j, a.Meta.Cwd)...)
-			} else {
-				a.Entries = append(a.Entries, j.edits(p.provider, a.Meta.Cwd)...)
+				edits = demoRedirectEdits(j, a.Meta.Cwd)
 			}
+			for _, e := range edits {
+				a.claim(e.Diff)
+			}
+			a.Entries = append(a.Entries, edits...)
 			a.Entries = append(a.Entries,
 				Entry{Kind: EntryTool, Tool: "Bash", Text: j.test, Detail: j.okOut(), Rev: 1},
 				Entry{Kind: EntryAssistant, Text: j.done},
@@ -517,6 +520,7 @@ func (a *Agent) demoTurn(rng *rand.Rand) {
 				e.Detail = j.okOut()
 			case tool == "Edit" || tool == "Write":
 				e.Diff = j.diff(filepath.Join(a.Meta.Cwd, rest))
+				a.claim(e.Diff)
 			}
 			a.Entries = append(a.Entries, e)
 		}
