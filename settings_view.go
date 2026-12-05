@@ -82,24 +82,26 @@ func settingsTabIndex(name string) int {
 }
 
 type settingsView struct {
-	v          *View
-	dialog     *caution.Node
-	tab        int
-	w, h       float64
-	slim       bool
-	cols       int
-	pane       *settingsPane
-	rows       []*caution.Node
-	paneBox    *caution.Node
-	side       *caution.Node
-	shape      string
-	animGen    int
-	animFrames []func(int)
-	note       string
-	noteErr    bool
-	noteTab    string
-	spriteOut  string
-	preview    string
+	v             *View
+	dialog        *caution.Node
+	tab           int
+	w, h          float64
+	slim          bool
+	cols          int
+	pane          *settingsPane
+	rows          []*caution.Node
+	paneBox       *caution.Node
+	side          *caution.Node
+	shape         string
+	animGen       int
+	animFrames    []func(int)
+	note          string
+	noteErr       bool
+	noteTab       string
+	spriteOut     string
+	preview       string
+	link          *installLink
+	linkPreviewed bool
 }
 
 type settingsPane struct {
@@ -140,6 +142,9 @@ func (v *View) openSettings() {
 	s.layout()
 	v.showDialog(s.dialog)
 	v.settings = s
+	if at, _ := galleryLoadedAt(); galleryStale(at, time.Now()) {
+		loadGallery(true, s.galleryLoaded)
+	}
 }
 
 func (s *settingsView) close() {
@@ -250,6 +255,7 @@ func (s *settingsView) show() {
 	p := &settingsPane{s: s, set: set,
 		body: caution.VStack().Gap(0).Align("stretch").Anchor(caution.A{Left: px(setPad), Right: px(setPad), Top: px(22)})}
 	p.body.Add(caution.Label(t.name).FontSize(18).Weight(650).H(28))
+	p.linked(t.name)
 	p.build(t.name)
 	p.body.Add(caution.Panel().H(24))
 	s.pane = p
@@ -493,13 +499,13 @@ func (s *settingsView) importFile(data []byte) {
 		s.noteShareOn("Animations", fmt.Sprintf("Imported %s and turned it on.", title), nil)
 		return
 	}
-	title, tokens, err := parseThemeFile(s.v.hub.Settings(), data)
+	t, err := parseThemeFile(s.v.hub.Settings(), data)
 	if err != nil {
 		s.noteShareOn("Appearance", "", err)
 		return
 	}
-	saveTheme(s.v.hub, title, tokens)
-	s.noteShareOn("Appearance", fmt.Sprintf("Imported %s.", title), nil)
+	saveTheme(s.v.hub, t)
+	s.noteShareOn("Appearance", fmt.Sprintf("Imported %s.", t.Name), nil)
 }
 
 func (s *settingsView) noteShare(msg string, err error) {
@@ -797,6 +803,11 @@ func (s *settingsView) togglePreview(t galleryTheme) {
 		set.Themes = map[string]map[string]string{}
 	}
 	set.Themes[key] = t.Tokens
+	set.ThemeLooks = maps.Clone(set.ThemeLooks)
+	if set.ThemeLooks == nil {
+		set.ThemeLooks = map[string]themeLook{}
+	}
+	set.ThemeLooks[key] = t.Look
 	set.Theme = key
 	s.v.applyTheme(set)
 }
@@ -814,7 +825,7 @@ func (p *settingsPane) gallery(note string) *gallery {
 	p.section("Gallery", note)
 	g, loading, err := galleryNow()
 	switch {
-	case err != nil && !loading:
+	case err != nil && !loading && g == nil:
 		p.row("", err.Error(), caution.Button("Try again").OnClick(func() { loadGallery(true, s.galleryLoaded) }))
 		return nil
 	case g == nil:
@@ -868,7 +879,7 @@ func (p *settingsPane) galleryThemes() {
 				OnPick(func(_, _ float64, _ *caution.Node) { s.togglePreview(t); s.show() }),
 			galleryByline(t.Name, t.Author, 2, 0, themeInstalled(p.set, t), func() {
 				s.preview = ""
-				saveTheme(v.hub, t.Name, t.Tokens)
+				saveTheme(v.hub, t.themeDef)
 				s.noteShareOn("Appearance", "Installed "+t.Name+".", nil)
 			}),
 		))

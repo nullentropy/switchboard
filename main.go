@@ -46,7 +46,11 @@ func main() {
 		*statePath = ""
 		bins = map[string]string{"claude": "true", "codex": "true", "gemini": "true"}
 	}
+	link := linkArg(flag.Args())
 	if *statePath != "" {
+		if link != "" && sendLink(*statePath, link) {
+			return
+		}
 		defer lockState(*statePath).Close()
 	}
 	if !*demo {
@@ -87,6 +91,11 @@ func main() {
 		go hub.watchUsage()
 	}
 	hub.flushReports()
+	if *demo {
+		hub.openLink(link)
+	} else {
+		hub.startLinks(*statePath, link)
+	}
 	time.AfterFunc(uiStartGrace, hub.uiStarted)
 	defer hosts.closeAll()
 	defer hub.StopAll()

@@ -71,6 +71,7 @@ release_macos() {
 	plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 	plutil -replace CFBundleVersion -string "$bundle_version" "$app/Contents/Info.plist"
 	plutil -replace LSMinimumSystemVersion -string "$min_macos" "$app/Contents/Info.plist"
+	plutil -replace CFBundleURLTypes -json '[{"CFBundleURLName": "Switchboard install link", "CFBundleURLSchemes": ["switchboard"]}]' "$app/Contents/Info.plist"
 	codesign --force -s - "$app"
 	codesign --verify --strict "$app"
 

@@ -377,7 +377,7 @@ vec4 effect(vec2 uv) {
   vec2 q = abs(p - 0.5 * u_res) - (0.5 * u_res - rad);
   float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
   float m = clamp(0.5 - d, 0.0, 1.0);
-  float a = 0.07 * (0.5 - 0.5 * cos(u_time * 1.5708));
+  float a = amp * (0.5 - 0.5 * cos(u_time * 1.5708));
   float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   vec3 c = mix(vec3(baseR, baseG, baseB), vec3(tintR, tintG, tintB), a) + (n - 0.5) * 0.996 / 255.0;
   return vec4(c * m, m);

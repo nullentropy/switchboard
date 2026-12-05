@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -82,8 +83,48 @@ func TestABadThemeFileIsRefused(t *testing.T) {
 		`{"name": "Marvin"}`:              `not a theme file: it has no "colors"`,
 		`{"name": "Marvin", "colors": {}`: "not a theme file",
 	} {
-		if _, _, err := parseThemeFile(set, []byte(file)); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := parseThemeFile(set, []byte(file)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v, want %q", file, err, want)
+		}
+	}
+}
+
+func TestThemeFilesCarryBackgroundAndEffectsAndOldFilesStayPlain(t *testing.T) {
+	set := Settings{Theme: "Graphite"}
+	old, err := parseThemeFile(set, []byte(`{"name": "Old", "colors": {"bg": "#000000"}}`))
+	if err != nil || !old.Look.empty() || old.Tokens["bg"] != "#000000" {
+		t.Fatalf("an old file: %+v %v", old, err)
+	}
+	file := `{"name": "Neon", "colors": {"bg": "#000000"},
+		"background": {"type": "gradient", "from": "bg", "to": "panel", "angle": 135},
+		"effects": {"need": "pulse", "scanlines": 0.4, "vignette": 1}}`
+	neon, err := parseThemeFile(set, []byte(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := themeLook{Background: &themeBackground{Type: "gradient", From: "bg", To: "panel", Angle: 135},
+		Effects: &themeEffects{Need: "pulse", Scanlines: 0.4, Vignette: 1}}
+	if !reflect.DeepEqual(neon.Look, want) {
+		t.Fatalf("look = %+v %+v", neon.Look.Background, neon.Look.Effects)
+	}
+	set.Themes = map[string]map[string]string{"Neon": neon.Tokens}
+	set.ThemeLooks = map[string]themeLook{"Neon": neon.Look}
+	out, _ := exportTheme(set, "Neon")
+	set.Themes, set.ThemeLooks = nil, nil
+	again, err := parseThemeFile(set, out)
+	if err != nil || !reflect.DeepEqual(again.Look, want) {
+		t.Fatalf("export then import: %+v %v", again.Look, err)
+	}
+	for file, want := range map[string]string{
+		`{"name": "X", "colors": {}, "background": {"type": "dots", "color": "#ff0000"}}`: "is not a color token",
+		`{"name": "X", "colors": {}, "background": {"type": "plasma"}}`:                   "is not one of",
+		`{"name": "X", "colors": {}, "background": {"type": "grid", "spacing": 2}}`:       "from 8 to 96",
+		`{"name": "X", "colors": {}, "effects": {"need": "wobble"}}`:                      "is not one of none, glow, pulse",
+		`{"name": "X", "colors": {}, "effects": {"scanlines": 2}}`:                        "from 0 to 1",
+		`{"name": "X", "colors": {}, "effects": {"frag": "void main(){}"}}`:               "unknown field frag",
+	} {
+		if _, err := parseThemeFile(set, []byte(file)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", file, err, want)
 		}
 	}
 }

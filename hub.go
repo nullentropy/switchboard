@@ -35,6 +35,7 @@ type Settings struct {
 	SidebarW          int                          `json:"sidebarW,omitempty"`
 	LastCwd           string                       `json:"lastCwd"`
 	Themes            map[string]map[string]string `json:"themes,omitempty"`
+	ThemeLooks        map[string]themeLook         `json:"themeLooks,omitempty"`
 	UpdatesOff        bool                         `json:"updatesOff,omitempty"`
 	MenuBar           bool                         `json:"menuBar,omitempty"`
 	IdleOff           bool                         `json:"idleOff,omitempty"`
@@ -115,6 +116,7 @@ type Hub struct {
 	hostRetry     *time.Timer
 	applyMu       sync.Mutex
 	cleanups      []pendingCleanup
+	link          *installLink
 	hostDown      map[string]bool
 }
 

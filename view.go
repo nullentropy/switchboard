@@ -109,6 +109,9 @@ type View struct {
 	headTitle, newBtn          *caution.Node
 	cleanBtn                   *caution.Node
 	cleanable                  bool
+	look                       themeLook
+	lookSet                    Settings
+	backdrop, overlay          *caution.Node
 	clean                      cleanPlan
 	cleanKey                   string
 	cleanAt                    time.Time
@@ -275,7 +278,10 @@ func (v *View) build() *caution.Node {
 	v.restoreBarDraft()
 	v.area = caution.DockPanel().Anchor(fill()).Kids(v.console, v.cmdTray.box, v.dMsg, v.field)
 	s.OnFileDrop(v.dropFiles)
-	v.body = caution.Panel().Bg("$bg").Kids(v.area)
+	v.backdrop = caution.Panel().Anchor(fill())
+	v.overlay = caution.Panel().Anchor(fill())
+	v.body = caution.Panel().Bg("$bg").Kids(v.backdrop, v.area)
+	v.applyLook(v.set)
 
 	for _, a := range v.hub.Agents() {
 		v.addTile(a)
@@ -308,10 +314,13 @@ func (v *View) build() *caution.Node {
 		}
 	})
 
-	v.root = caution.DockPanel().Kids(v.header, v.uiBar, v.rule, v.body)
+	v.root = caution.DockPanel().Anchor(fill()).Kids(v.header, v.uiBar, v.rule, v.body)
 	v.refreshUI()
 	v.watchIdle()
-	return v.root
+	if l := v.hub.takeLink(); l != nil {
+		v.showLink(*l)
+	}
+	return caution.Panel().Kids(v.root, v.overlay)
 }
 
 func (v *View) titleInset() float64 {
@@ -679,8 +688,10 @@ func (v *View) settingsChanged() {
 
 func (v *View) applyTheme(set Settings) {
 	v.s.SetTheme(themeTokens(set, set.Theme))
+	v.applyLook(set)
 	for _, t := range v.tiles {
 		t.restyle()
+		t.needLook()
 		t.statusFX.retint(set)
 		t.icon.retint(set)
 		t.miniIcon.retint(set)

@@ -24,6 +24,7 @@ type tile struct {
 	statusFX                                                             glint
 	flags                                                                *flagRow
 	targets                                                              []*caution.Node
+	needFX                                                               []*caution.Node
 
 	snap     Snapshot
 	state    State
@@ -297,6 +298,7 @@ func (t *tile) setTarget(on bool) {
 	for _, n := range t.targets {
 		n.Bg("$needBg").Border(ring, rw)
 	}
+	t.needLook()
 }
 
 func trailLabel(e Entry) string {
@@ -851,7 +853,7 @@ func (t *tile) restyle() {
 		r, g, b := tokenRGB(t.v.set, "stWork")
 		wr, wg, wb := tokenRGB(t.v.set, "workBg")
 		t.pulse.Add(caution.Shader(caution.FX{Frag: pulseFrag, Animate: true, Uniforms: map[string]float64{
-			"tintR": r, "tintG": g, "tintB": b, "baseR": wr, "baseG": wg, "baseB": wb, "rad": tileRadius - bw}}).Anchor(fill()))
+			"tintR": r, "tintG": g, "tintB": b, "baseR": wr, "baseG": wg, "baseB": wb, "rad": tileRadius - bw, "amp": 0.07}}).Anchor(fill()))
 	}
 }
 

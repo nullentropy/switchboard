@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -27,8 +28,7 @@ type galleryMeta struct {
 
 type galleryTheme struct {
 	galleryMeta
-	Name   string
-	Tokens map[string]string
+	themeDef
 }
 
 type gallerySprite struct {
@@ -58,12 +58,12 @@ func parseGallery(data []byte) (gallery, error) {
 	for _, raw := range idx.Themes {
 		var m galleryMeta
 		_ = json.Unmarshal(raw, &m)
-		name, tokens, err := parseThemeFile(galleryBase, raw)
+		t, err := parseThemeFile(galleryBase, raw)
 		if err != nil {
 			log.Printf("gallery theme %s: %v", m.ID, err)
 			continue
 		}
-		g.Themes = append(g.Themes, galleryTheme{m, name, tokens})
+		g.Themes = append(g.Themes, galleryTheme{m, t})
 	}
 	for _, raw := range idx.Animations {
 		var m galleryMeta
@@ -105,6 +105,17 @@ var galleryState struct {
 	g       *gallery
 	err     error
 	loading bool
+	at      time.Time
+}
+
+const galleryFresh = 5 * time.Minute
+
+func galleryStale(at, now time.Time) bool { return at.IsZero() || now.Sub(at) > galleryFresh }
+
+func galleryLoadedAt() (time.Time, bool) {
+	galleryState.Lock()
+	defer galleryState.Unlock()
+	return galleryState.at, galleryState.loading
 }
 
 func galleryNow() (g *gallery, loading bool, err error) {
@@ -126,7 +137,7 @@ func loadGallery(force bool, done func()) {
 		galleryState.Lock()
 		galleryState.loading, galleryState.err = false, err
 		if err == nil {
-			galleryState.g = &g
+			galleryState.g, galleryState.at = &g, time.Now()
 		}
 		galleryState.Unlock()
 		done()
@@ -134,7 +145,7 @@ func loadGallery(force bool, done func()) {
 }
 
 func themeInstalled(set Settings, t galleryTheme) bool {
-	return maps.Equal(set.Themes[t.Name], t.Tokens)
+	return maps.Equal(set.Themes[t.Name], t.Tokens) && reflect.DeepEqual(set.ThemeLooks[t.Name], t.Look)
 }
 
 func spriteInstalled(set Settings, sp gallerySprite) bool {
@@ -166,7 +177,9 @@ func buildGalleryIndex(dir string) error {
 			}
 			var name string
 			if kind == "themes" {
-				name, _, err = parseThemeFile(galleryBase, data)
+				var t themeDef
+				t, err = parseThemeFile(galleryBase, data)
+				name = t.Name
 				if colors, _ := entry["colors"].(map[string]any); err == nil {
 					var missing []string
 					for k := range tokenRoles {

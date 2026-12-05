@@ -8,6 +8,7 @@ go build -o "$bin/switchboard" .
 case $(uname -s) in
 Darwin)
 	go run github.com/nullentropy/caution/cmd/appbundle -bin "$bin/switchboard" -name Switchboard -icon icon.png -o dist/
+	plutil -replace CFBundleURLTypes -json '[{"CFBundleURLName": "Switchboard install link", "CFBundleURLSchemes": ["switchboard"]}]' dist/Switchboard.app/Contents/Info.plist
 	codesign --force -s - dist/Switchboard.app
 	echo dist/Switchboard.app
 	;;
