@@ -219,6 +219,7 @@ type Agent struct {
 	replayEnded        bool
 	lastAt             time.Time
 	station            string
+	demoAsked          bool
 	subs               map[string]*Sub
 	subOrder           []string
 	stopped            bool

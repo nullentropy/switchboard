@@ -1,40 +1,40 @@
 diff -ruN a/cmd/term/main.go b/cmd/term/main.go
---- a/cmd/term/main.go	2026-11-28 19:48:55
-+++ b/cmd/term/main.go	2026-11-28 19:48:18
-@@ -24,6 +24,8 @@
- 	customTitlebar := flag.Bool("customtitlebar", false, "hide the system window chrome; the app draws its own titlebar (mark it with WindowDrag)")
- 	titlebarStyle := flag.String("titlebarstyle", "", `traffic-light placement with -customtitlebar: "" (top-left inset), "compact" (centered, ~40pt strip), "tall" (centered, ~66pt strip)`)
- 	menubar := flag.Bool("menubar", false, "realize menus as the in-window bar widget (the default off macOS)")
-+	frames := flag.String("frames", "", "shot mode: also write numbered PNG frames, at the 2x render size, into this directory")
-+	rate := flag.Float64("rate", 25, "shot mode: frames per second of session time for -frames")
- 	cpuprofile := flag.String("cpuprofile", "", "write a pprof CPU profile here (profiles the whole run; pair with -shot -settle N)")
- 	flag.Parse()
- 
-@@ -47,7 +49,7 @@
+--- a/cmd/term/main.go	2026-12-04 18:48:24
++++ b/cmd/term/main.go	2026-12-04 18:48:24
+@@ -15,6 +15,8 @@
+ 	shot := flag.String("shot", "", "render offscreen to this PNG and exit (headless)")
+ 	settle := flag.Float64("settle", 1500, "shot mode: ms to run the session before capturing")
+ 	clicks := flag.String("clicks", "", `shot mode: synthetic clicks, "x,y@ms;x,y@ms"`)
++	record := flag.String("record", "", "shot mode: also write numbered PNG frames, at the 2x render size, into this directory")
++	rate := flag.Float64("rate", 25, "shot mode: frames per second of session time for -record")
+ 	frames := flag.Int("frames", 1, "shot mode: capture this many frames from one session, written as NAME-00.png, NAME-01.png and so on")
+ 	every := flag.Float64("every", 100, "shot mode with -frames: ms between captured frames")
+ 	width := flag.Int("w", 1180, "window width, logical px")
+@@ -49,7 +51,7 @@
  	o := terminal.Options{
  		Title: *title,
  		URL:   *url, W: *width, H: *height, MaxFPS: *fps,
--		Shot: *shot, SettleMs: *settle, Clicks: *clicks,
-+		Shot: *shot, SettleMs: *settle, Clicks: *clicks, Frames: *frames, FrameRate: *rate,
+-		Shot: *shot, SettleMs: *settle, Clicks: *clicks, Frames: *frames, FrameMs: *every,
++		Shot: *shot, SettleMs: *settle, Clicks: *clicks, Frames: *frames, FrameMs: *every, Record: *record, RecordRate: *rate,
  		InWindowMenu: *menubar, Fullscreen: *fullscreen,
  		AppID: *appID, CustomTitlebar: *customTitlebar, TitlebarStyle: *titlebarStyle,
  	}
 diff -ruN a/terminal/frameloop.go b/terminal/frameloop.go
---- a/terminal/frameloop.go	2026-11-28 19:48:55
-+++ b/terminal/frameloop.go	2026-11-28 19:48:18
-@@ -211,6 +211,11 @@
- 				Target: target, Time: t,
- 			}
+--- a/terminal/frameloop.go	2026-12-04 18:48:24
++++ b/terminal/frameloop.go	2026-12-04 18:48:24
+@@ -247,6 +247,11 @@
+ 			Target: target, Time: t,
  		}
-+		rec := newRecorder(o.Frames, o.FrameRate, o.W, o.H)
-+		wait := 0.02
-+		if rec != nil {
-+			wait = 0.002
-+		}
- 		start := glfw.GetTime()
- 		for glfw.GetTime()-start < o.SettleMs/1000 {
- 			f.sess.Pump()
-@@ -221,8 +226,18 @@
+ 	}
++	rec := newRecorder(o.Record, o.RecordRate, o.W, o.H)
++	wait := 0.02
++	if rec != nil {
++		wait = 0.002
++	}
+ 	start := glfw.GetTime()
+ 	frames := max(o.Frames, 1)
+ 	for i := range frames {
+@@ -260,8 +265,18 @@
  			if err := shotFailed(f.r.Render(f.build(o.W, o.H), *ui.Tok("bg"), frame(float32(glfw.GetTime()-start)))); err != nil {
  				return err
  			}
@@ -47,16 +47,16 @@ diff -ruN a/terminal/frameloop.go b/terminal/frameloop.go
 -			glfw.WaitEventsTimeout(0.02)
 +			glfw.WaitEventsTimeout(wait)
 +		}
-+		if rec != nil {
++		if rec != nil && i == frames-1 {
 +			if err := rec.close(); err != nil {
 +				return err
 +			}
  		}
  		f.sess.Pump()
- 		return shotFailed(f.r.Render(f.build(o.W, o.H), *ui.Tok("bg"), frame(float32(o.SettleMs/1000))))
+ 		if err := shotFailed(f.r.Render(f.build(o.W, o.H), *ui.Tok("bg"), frame(float32(at)))); err != nil {
 diff -ruN a/terminal/record.go b/terminal/record.go
 --- a/terminal/record.go	1969-12-31 16:00:00
-+++ b/terminal/record.go	2026-11-28 19:48:18
++++ b/terminal/record.go	2026-12-04 18:48:24
 @@ -0,0 +1,95 @@
 +package terminal
 +
@@ -154,14 +154,14 @@ diff -ruN a/terminal/record.go b/terminal/record.go
 +	return r.err
 +}
 diff -ruN a/terminal/run.go b/terminal/run.go
---- a/terminal/run.go	2026-11-28 19:48:55
-+++ b/terminal/run.go	2026-11-28 19:48:18
-@@ -59,6 +59,9 @@
- 	SettleMs float64
- 	Clicks   string
+--- a/terminal/run.go	2026-12-04 18:48:24
++++ b/terminal/run.go	2026-12-04 18:48:24
+@@ -63,6 +63,9 @@
+ 	Frames   int
+ 	FrameMs  float64
  
-+	Frames    string
-+	FrameRate float64
++	Record     string
++	RecordRate float64
 +
  	Scene func(w, h, time float32) *gfx.DisplayList
  }

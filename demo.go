@@ -51,6 +51,7 @@ type demoJob struct {
 	old, new           string
 	test, ok, fail     string
 	helper             string
+	ask                Question
 }
 
 func (j demoJob) editTool() string {
@@ -164,19 +165,27 @@ var demoJobs = map[string]demoJob{
 		fail:   "--- FAIL: TestSafeRedirect (0.00s)\n    redirect_test.go:8: SafeRedirect(\"//evil.example\") = \"//evil.example\", want \"/\"\nFAIL",
 		done:   "Fixed. Only same-host paths are allowed now, and `TestSafeRedirect` covers `//evil.example` and `https://evil.example`. The login form sends a path, docs/login.md states the rule, and I removed allowlist.go, which nothing called.",
 		helper: "Find the callers of SafeRedirect",
+		ask: Question{Header: "Redirects", Question: "Should next= also accept full URLs on our own domain, like https://app.example.com/settings, or only paths?", Options: []Option{
+			{Label: "Only paths", Description: "Anything with a scheme or host goes to /."},
+			{Label: "Our domain too", Description: "Full URLs pass if the host is app.example.com."},
+		}},
 	},
 	"sso-callback": {
 		prompt: "Add the SAML callback for SSO at /auth/saml/callback. It should only run for orgs that have SAML set up.",
 		grep:   "/auth/",
 		hits:   "internal/server/routes.go:14:	mux.HandleFunc(\"/auth/login\", auth.Login)\ninternal/server/routes.go:15:	mux.HandleFunc(\"/auth/logout\", auth.Logout)",
 		read:   "internal/server/routes.go",
-		plan:   "Routes are registered in internal/server/routes.go. I'll put the callback path and the SAML check in internal/auth/sso.go and register the route. Parsing the SAML response needs a library, so I'll add github.com/crewjam/saml.",
+		plan:   "Routes are registered in internal/server/routes.go. I'll put the callback and the SAML check in internal/auth/sso.go and register the route. The request doesn't say what an org without SAML should get, so I'll ask.",
 		file:   demoSSOPath, new: demoSSO,
 		test:   "go test ./internal/auth/... -run SAML",
 		ok:     "ok  	example.com/web-app/internal/auth	0.22s",
 		fail:   "--- FAIL: TestSAMLCallback (0.01s)\n    sso_test.go:31: status = 404, want 302\nFAIL",
 		done:   "The callback is at /auth/saml/callback and only runs for orgs with SAML set up. `TestSAMLCallback` covers both cases.",
 		helper: "Find the auth routes",
+		ask: Question{Header: "No SAML", Question: "What should /auth/saml/callback do for an org that hasn't set up SAML?", Options: []Option{
+			{Label: "Redirect to login", Description: "Send them to /auth/login with a note that SSO isn't set up for their org."},
+			{Label: "Return 404", Description: "Treat the route as if it doesn't exist for that org."},
+		}},
 	},
 	"billing-api": {
 		prompt: "Handle Stripe webhooks in billing-service. Check the signature, and mark the invoice paid on invoice.paid.",
@@ -192,6 +201,10 @@ var demoJobs = map[string]demoJob{
 		fail:   "--- FAIL: TestWebhookSignature (0.02s)\n    webhook_test.go:41: signature mismatch\nFAIL",
 		done:   "Webhooks are verified now, and invoice.paid marks the invoice paid. `TestWebhookSignature` covers a good and a forged signature.",
 		helper: "Find where invoices are marked paid",
+		ask: Question{Header: "Secret", Question: "Where should the Stripe webhook signing secret live?", Options: []Option{
+			{Label: "Secrets manager", Description: "Read it at startup, like the Stripe API key."},
+			{Label: "Env var", Description: "STRIPE_WEBHOOK_SECRET in the service's environment."},
+		}},
 	},
 	"invoice-pdf": {
 		prompt: "Let customers download an invoice as a PDF at GET /v1/invoices/{id}.pdf.",
@@ -207,6 +220,10 @@ var demoJobs = map[string]demoJob{
 		fail:   "--- FAIL: TestInvoicePDF (0.12s)\n    pdf_test.go:27: total = \"118.00\", want \"118.80\"\nFAIL",
 		done:   "GET /v1/invoices/{id}.pdf returns the invoice as a PDF, and `TestInvoicePDF` checks the totals.",
 		helper: "Find where invoices are rendered",
+		ask: Question{Header: "Layout", Question: "Should the PDF match the HTML invoice, or use a plainer print layout?", Options: []Option{
+			{Label: "Match the HTML", Description: "Render the same template, so the two never drift apart."},
+			{Label: "Print layout", Description: "A4, black and white, no navigation."},
+		}},
 	},
 	"sso-docs": {
 		prompt: "Write the SSO setup guide for admins: connect the identity provider, map the email attribute, and test a sign-in.",
@@ -222,6 +239,10 @@ var demoJobs = map[string]demoJob{
 		fail:   "docs/sso.md:9: broken link /security#saml\n1 broken link",
 		done:   "The guide is in docs/sso.md: connect the identity provider, map the email attribute, then test a sign-in. The security page links to it.",
 		helper: "Find pages that mention SSO",
+		ask: Question{Header: "Providers", Question: "Should the guide walk through Okta, Entra ID and Google Workspace one by one, or keep to generic steps?", Options: []Option{
+			{Label: "One section each", Description: "Longer, but admins can follow it click by click."},
+			{Label: "Generic steps", Description: "Shorter, and it doesn't go stale when a provider moves a menu."},
+		}},
 	},
 	"deploy-staging": {
 		prompt: "Upgrade staging to Terraform 1.9, and apply the plan if it shows no unexpected changes.",
@@ -250,6 +271,10 @@ var demoJobs = map[string]demoJob{
 		fail:   demoCILint.fail,
 		done:   "The test job reruns failed tests once, and the job summary lists any test that passed only on the rerun.",
 		helper: "Find the CI test steps",
+		ask: Question{Header: "Flakes", Question: "If a test only passes on the rerun, should the build still pass?", Options: []Option{
+			{Label: "Pass and list it", Description: "The job summary names the flaky test."},
+			{Label: "Fail the build", Description: "A flake has to be fixed before merging."},
+		}},
 	},
 	"ci-module-cache": demoCI("setup-go", demoCIPath+":21:      - uses: actions/setup-go@v5", 21,
 		"      - uses: actions/setup-go@v5\n        with:\n          go-version-file: go.mod",
@@ -336,9 +361,10 @@ func (h *Hub) runDemo(n int) {
 		}
 		if i == 1 {
 			a.State = NeedsYou
-			a.Activity = "Wants to run Bash"
+			a.Activity = "Has a question"
 			a.TurnFrom = time.Now().Add(-95 * time.Second)
-			a.Pending = []*Pending{{ReqID: newID(), Tool: "Bash", Summary: "go get github.com/crewjam/saml", Input: map[string]any{"command": "go get github.com/crewjam/saml"}, CanAlways: true}}
+			a.Pending = []*Pending{j.question()}
+			a.demoAsked = true
 		} else {
 			if i == 0 {
 				a.Entries = append(a.Entries, demoRedirectEdits(j, a.Meta.Cwd)...)
@@ -383,9 +409,13 @@ func (h *Hub) runDemo(n int) {
 		{Kind: EntryTool, Tool: "mcp__switchboard__start_session", Text: "fix-login-redirect", Detail: "started"},
 		{Kind: EntryTool, Tool: "mcp__switchboard__start_session", Text: "sso-callback", Detail: "started"},
 		{Kind: EntryTool, Tool: "mcp__switchboard__start_session", Text: "sso-docs", Detail: "started"},
-		{Kind: EntryAssistant, Text: "Started fix-login-redirect, sso-callback and sso-docs on Ship SSO. sso-callback is waiting for you to allow `go get github.com/crewjam/saml`."},
+		{Kind: EntryAssistant, Text: "Started fix-login-redirect, sso-callback and sso-docs on Ship SSO. sso-callback has a question for you about orgs without SAML."},
 	}
 	h.settings.Interfaces = map[string]json.RawMessage{"Focus": json.RawMessage(demoInterface)}
+}
+
+func (j demoJob) question() *Pending {
+	return &Pending{ReqID: newID(), Tool: "AskUserQuestion", Questions: []Question{j.ask}}
 }
 
 func (j demoJob) okOut() string {
@@ -496,10 +526,11 @@ func (a *Agent) demoTurn(rng *rand.Rand) {
 			a.subOrder = []string{id}
 		}
 		a.Cost += 0.01 + rng.Float64()*0.03
-		if st == "Code" && rng.Intn(4) == 0 {
-			a.Pending = []*Pending{{ReqID: newID(), Tool: j.editTool(), Summary: j.file}}
+		if st == "Code" && rng.Intn(4) == 0 && j.ask.Question != "" && !a.demoAsked {
+			a.demoAsked = true
+			a.Pending = []*Pending{j.question()}
 			a.State = NeedsYou
-			a.Activity = "Wants to run " + j.editTool()
+			a.Activity = "Has a question"
 			a.mu.Unlock()
 			a.changed()
 			sleep(6000, 12000)

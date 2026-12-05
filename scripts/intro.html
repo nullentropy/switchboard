@@ -25,6 +25,8 @@ html, body { background: transparent; }
 .cap i { font-style: normal; color: var(--accent); }
 .cap .hide { visibility: hidden; }
 .bottom { bottom: 56px; }
+.ring { display: none; position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px; border-radius: 50%; border: 3px solid var(--accent); background: rgb(from var(--accent) r g b / 0.25); box-sizing: border-box; }
+.ring:target { display: block; }
 .top { top: 120px; }
 .mid { top: 50%; transform: translateY(-50%); }
 .mid span { font-size: 46px; padding: 26px 40px; }
@@ -38,12 +40,12 @@ html, body { background: transparent; }
 ● Running go test ./internal/auth/...
 <span class="ok">ok</span>  web-app/internal/auth  0.31s
 ● Reading web/src/LoginForm.tsx</pre></div>
-  <div class="term"><b>codex · web-app</b><pre>▸ go get github.com/crewjam/saml
+  <div class="term"><b>codex · web-app</b><pre>▸ sed -n 1,40p routes.go
 
-<span class="wait">Allow this command?
-  1. Yes
-  2. Yes, and don't ask again
-  3. No
+<span class="wait">What should the SAML callback
+do for an org without SAML?
+  1. Redirect to login
+  2. Return 404
 &gt; _</span></pre></div>
   <div class="term"><b>gemini · billing-service</b><pre>✦ Searching for "invoice_total"
 ✦ 9 matches in 4 files
@@ -73,16 +75,17 @@ html, body { background: transparent; }
 <section class="shot card" id="end">
   <img src="../docs/icon.svg" alt="">
   <h1>Switchboard</h1>
-  <p>Stop babysitting terminals.</p>
+  <p>All your agents on the same wall</p>
 </section>
 
 <div class="cap mid" id="problem1"><span>Six coding agents. Six terminals.<br><i class="hide">One has been waiting on you for an hour.</i></span></div>
 <div class="cap mid" id="problem2"><span>Six coding agents. Six terminals.<br><i>One has been waiting on you for an hour.</i></span></div>
 <div class="cap bottom" id="wall"><span>Every session on one wall: <i>Claude Code, Codex and Gemini.</i></span></div>
-<div class="cap bottom" id="approve"><span>The one that needs you is on top. <i>Allow it from the wall.</i></span></div>
+<div class="cap bottom" id="approve"><span>The one with a question is on top. <i>Answer it from the wall.</i></span></div>
 <div class="cap top" id="swarm"><span>Say what you want. <i>The dispatcher starts the swarm.</i></span></div>
 <div class="cap bottom" id="why"><span>When a change needs a reason, <i>the reason is right beside it.</i></span></div>
 <div class="cap bottom" id="critique"><span>Not sure? <i>Ask for a critique</i> of any hunk.</span></div>
 <div class="cap bottom" id="reshape"><span>Reshape the wall <i>to fit how you work.</i></span></div>
+<div class="ring" id="click"></div>
 </body>
 </html>
