@@ -22,6 +22,8 @@ const (
 	appName      = "Switchboard"
 	interSpaceEm = 0.33
 	newShortText = "New"
+	cleanText    = "Clean up"
+	cleanAsk     = "Clean up the wall: stop and remove finished sessions and close goals whose work is done. Ask me about any goal when it isn't clear if it's done."
 )
 
 type headerLayout struct {
@@ -31,21 +33,23 @@ type headerLayout struct {
 	limitWs                []float64
 	projW, updateW, chipW  float64
 	newLongW, newShortW    float64
+	cleanW                 float64
 }
 
 type headerShow struct {
 	bigStats, stats, brand, title bool
 	limits, projects, update      bool
-	longNew, chip                 bool
+	longNew, chip, clean          bool
 }
 
 func (l headerLayout) fit() headerShow {
 	s := headerShow{bigStats: !l.slim, stats: true, brand: true, title: true,
-		limits: len(l.limitWs) > 0, projects: true, update: true, longNew: true}
+		limits: len(l.limitWs) > 0, projects: true, update: true, longNew: true, clean: l.cleanW > 0}
 	keepChip := true
 	drops := []func(){
 		func() { s.bigStats = false },
 		func() { s.limits = false },
+		func() { s.clean = false },
 		func() { s.projects = false },
 		func() { s.title = false },
 		func() { s.longNew = false },
@@ -122,6 +126,9 @@ func (l headerLayout) rightW(s headerShow) float64 {
 	if s.update && l.updateW > 0 {
 		ws = append(ws, l.updateW)
 	}
+	if s.clean {
+		ws = append(ws, l.cleanW)
+	}
 	w := float64(len(ws)-1) * rightGap
 	for _, x := range ws {
 		w += x
@@ -150,6 +157,9 @@ func (v *View) headerLayout(width float64) headerLayout {
 		l.updateW = buttonW(v.updateLabel)
 	}
 	l.chipW = v.chipW
+	if v.cleanable {
+		l.cleanW = buttonW(cleanText)
+	}
 	return l
 }
 
@@ -191,6 +201,9 @@ func (v *View) showHeader(s headerShow) {
 	}
 	if s.chip {
 		right = append(right, v.drawChip())
+	}
+	if s.clean {
+		right = append(right, v.cleanBtn)
 	}
 	setKids(v.headRight, append(right, v.newBtn))
 }

@@ -107,6 +107,8 @@ type View struct {
 	fullscreen                 bool
 	slim                       bool
 	headTitle, newBtn          *caution.Node
+	cleanBtn                   *caution.Node
+	cleanable                  bool
 	newLong, updateLabel       string
 	limitGroups                []*caution.Node
 	limitDrawn                 map[string]*limitGroup
@@ -226,6 +228,7 @@ func (v *View) build() *caution.Node {
 	v.headBrand = caution.HStack().Gap(brandGap).Align("center").Kids(icon(icLayers, brandIconW, "$accent"), v.headTitle)
 	v.newLong = "New session  " + platform.ModLabel + "N"
 	v.newBtn = caution.Button(v.newLong).Primary().Tip("Or double-click empty space").OnClick(v.openNew)
+	v.cleanBtn = caution.Button(cleanText).Tip("Ask the dispatcher to remove finished sessions and close goals whose work is done").OnClick(func() { go v.hub.Dispatcher.Send(cleanAsk) })
 	v.headRight = caution.HStack().Gap(rightGap).Align("center").Anchor(caution.A{Right: px(headerPadR), CenterY: px(0)})
 	s.OnFullscreen(v.setFullscreen)
 	v.uiPark = caution.Panel()
@@ -367,7 +370,10 @@ func (v *View) buildConsole() *caution.Node {
 		caution.Panel().H(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}),
 		caution.HStack().Gap(10).Align("center").Anchor(caution.A{Left: px(16), Right: px(16), CenterY: px(0)}).Kids(
 			icon(icSparkles, 16, "$accent"), v.cmd.Fill(1), kbd(platform.ModLabel+"L"), v.dActions,
-			caution.Button("Send").Primary().OnClick(func() { v.submitBar(valueOf(v.cmd)) })),
+			caution.Button("Send").Primary().OnClick(func() {
+				v.submitBar(valueOf(v.cmd))
+				v.cmd.Focus()
+			})),
 	)
 }
 
@@ -680,6 +686,7 @@ func (v *View) settingsChanged() {
 
 func (v *View) refreshSummary() {
 	count := v.showTotals()
+	v.cleanable = count["done"]+count["fail"] > 0
 	v.s.SetTitle(windowTitle(count["need"]))
 	v.syncMenuBar()
 	v.syncProjects()

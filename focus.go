@@ -1192,6 +1192,7 @@ func (f *focusView) ask(p *Pending) {
 		h += 40
 	}
 	send.OnClick(form.submit)
+	send.SetProp("primary", form.ready())
 	d := caution.Dialog(f.name()+" is asking").CardSize(askW, min(h, 680)).Kids(
 		caution.Scroll().Anchor(caution.A{Left: px(20), Right: px(10), Top: px(12), Bottom: px(64)}).Kids(list),
 		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(18)}).Kids(
@@ -1203,6 +1204,8 @@ func (f *focusView) ask(p *Pending) {
 	f.askDlg = d
 	v.askSend = form.submit
 }
+
+const noneSelected = "None selected"
 
 type askForm struct {
 	qs          []Question
@@ -1256,6 +1259,9 @@ func (f *askForm) answer(qi int) string {
 		if f.sel[qi][o.Label] {
 			sel = append(sel, o.Label)
 		}
+	}
+	if len(sel) == 0 && f.qs[qi].MultiSelect {
+		return noneSelected
 	}
 	return strings.Join(sel, ", ")
 }

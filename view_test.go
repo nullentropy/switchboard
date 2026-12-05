@@ -28,7 +28,7 @@ func demoHeaderLayout(width, inset float64, slim bool) headerLayout {
 
 func headerItems(s headerShow) int {
 	n := 0
-	for _, on := range []bool{s.bigStats, s.stats, s.brand, s.title, s.limits, s.projects, s.update, s.longNew, s.chip} {
+	for _, on := range []bool{s.bigStats, s.stats, s.brand, s.title, s.limits, s.projects, s.update, s.longNew, s.chip, s.clean} {
 		if on {
 			n++
 		}
@@ -37,19 +37,26 @@ func headerItems(s headerShow) int {
 }
 
 func TestHeaderNeverOverlapsAtAnyWidth(t *testing.T) {
-	for _, inset := range []float64{0, 72} {
-		for _, slim := range []bool{false, true} {
-			prev := -1
-			for w := 0.0; w <= 2000; w++ {
-				l := demoHeaderLayout(w, inset, slim)
-				s := l.fit()
-				if !l.fits(s) && (s.brand || s.stats || s.longNew || s.projects || s.limits || s.update || s.chip) {
-					t.Fatalf("inset %v slim %v width %v: %+v overlaps", inset, slim, w, s)
-				}
-				if n := headerItems(s); n < prev {
-					t.Fatalf("inset %v slim %v width %v: shows %d items, one point narrower showed %d", inset, slim, w, n, prev)
-				} else {
-					prev = n
+	for _, crowded := range []bool{false, true} {
+		for _, inset := range []float64{0, 72} {
+			for _, slim := range []bool{false, true} {
+				prev := -1
+				for w := 0.0; w <= 3000; w++ {
+					l := demoHeaderLayout(w, inset, slim)
+					if crowded {
+						l.limitWs = []float64{160, 160, 160, 160, 160}
+						l.updateW = buttonW("Update 42.0.0 ready")
+						l.cleanW = buttonW(cleanText)
+					}
+					s := l.fit()
+					if !l.fits(s) && (s.brand || s.stats || s.longNew || s.projects || s.limits || s.update || s.chip || s.clean) {
+						t.Fatalf("crowded %v inset %v slim %v width %v: %+v overlaps", crowded, inset, slim, w, s)
+					}
+					if n := headerItems(s); n < prev {
+						t.Fatalf("crowded %v inset %v slim %v width %v: shows %d items, one point narrower showed %d", crowded, inset, slim, w, n, prev)
+					} else {
+						prev = n
+					}
 				}
 			}
 		}
