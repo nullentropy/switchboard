@@ -18,9 +18,11 @@ import (
 
 type claudeDriver struct{}
 
+func (claudeDriver) steersMidTurn() {}
+
 func claudeArgs(m Meta, extra []string) []string {
 	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-		"--permission-prompt-tool", "stdio"}
+		"--replay-user-messages", "--permission-prompt-tool", "stdio"}
 	if m.Mode != "" {
 		args = append(args, "--permission-mode", m.Mode)
 	}
@@ -242,6 +244,9 @@ func claudeApply(a *Agent, p *proc, m map[string]any) bool {
 		a.live()
 		return true
 	case "user":
+		if replay, _ := m["isReplay"].(bool); replay {
+			return !a.replaying && a.consumed()
+		}
 		msg, _ := m["message"].(map[string]any)
 		blocks, _ := msg["content"].([]any)
 		changed := false
@@ -641,5 +646,17 @@ func claudeReplayLine(a *Agent, m map[string]any) {
 			return
 		}
 		claudeApply(a, nil, m)
+	case "attachment":
+		att, _ := m["attachment"].(map[string]any)
+		if att["type"] != "queued_command" || att["commandMode"] != "prompt" {
+			return
+		}
+		if t, ok := att["prompt"].(string); ok {
+			if t = a.replayWidgetReplies(t); t != "" && !strings.HasPrefix(t, "<") {
+				a.addEntry(Entry{Kind: EntryUser, Text: t})
+			}
+		} else if e, ok := claudeReplayUser(att["prompt"]); ok {
+			a.addEntry(e)
+		}
 	}
 }

@@ -89,7 +89,7 @@ func resumeLabel(at, now time.Time) string {
 
 func (a *Agent) waitLimit(errText string, at time.Time) {
 	a.addEntry(Entry{Kind: EntryError, Text: errText})
-	if len(a.queue) > 0 {
+	if len(a.queue) > 0 || len(a.unread) > 0 {
 		a.turnEnd("")
 		return
 	}

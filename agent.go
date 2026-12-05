@@ -200,9 +200,11 @@ type Agent struct {
 	TurnFrom time.Time
 	Err      string
 
-	queue   []Queued
-	queueID int
-	editing int
+	queue    []Queued
+	queueID  int
+	editing  int
+	unread   [][]Queued
+	turnMsgs []Queued
 
 	extraArgs func() []string
 
@@ -485,6 +487,7 @@ func (a *Agent) addEntry(e Entry) int {
 
 func (a *Agent) fail(err error) {
 	a.mu.Lock()
+	a.unread = nil
 	a.State = Failed
 	a.Err = err.Error()
 	a.addEntry(Entry{Kind: EntryError, Text: err.Error()})
@@ -495,6 +498,32 @@ func (a *Agent) fail(err error) {
 func (a *Agent) Send(text string) { a.SendFrom(text, "") }
 
 func (a *Agent) busy() bool { return a.State == Working || a.State == Starting }
+
+type steerer interface{ steersMidTurn() }
+
+func (a *Agent) steers() bool {
+	_, ok := a.drv.(steerer)
+	return ok
+}
+
+func (a *Agent) steerable() bool {
+	return a.steers() && a.State == Working && a.p != nil && !a.compacting && len(a.Pending) == 0 &&
+		a.editing == 0 && !a.stopAsked && !a.waitsForHost()
+}
+
+func (a *Agent) consumed() bool {
+	if len(a.unread) == 0 {
+		return false
+	}
+	a.turnMsgs = append(a.turnMsgs, a.unread[0]...)
+	a.unread = a.unread[1:]
+	by := turnSource(a.turnMsgs)
+	if by == "" || by == a.Meta.TurnBy {
+		return false
+	}
+	a.Meta.TurnBy = by
+	return true
+}
 
 func (a *Agent) enqueue(text, from string) { a.enqueueWith(text, from, nil) }
 
@@ -508,7 +537,7 @@ func (a *Agent) Queue(text, from string, denyPending bool) (bool, *Pending) {
 	a.wakeHost(a.Snapshot().Meta.Host)
 	a.mu.Lock()
 	waiting := a.blockingPrompt(denyPending)
-	held := text != "" && (a.busy() || a.editing != 0 || waiting != nil || a.waitsForHost())
+	held := text != "" && ((a.busy() && !a.steerable()) || a.editing != 0 || waiting != nil || a.waitsForHost())
 	if held {
 		a.enqueue(text, from)
 	}
@@ -671,7 +700,7 @@ func (a *Agent) wakeHost(on string) {
 
 func (a *Agent) flushQueued() {
 	a.mu.Lock()
-	ready := !a.busy() && a.editing == 0 && len(a.queue) > 0 && !a.waitsForHost() && !a.stopAsked
+	ready := (!a.busy() || a.steerable()) && a.editing == 0 && len(a.queue) > 0 && !a.waitsForHost() && !a.stopAsked
 	a.mu.Unlock()
 	if ready {
 		a.SendFrom("", "")
@@ -680,7 +709,7 @@ func (a *Agent) flushQueued() {
 
 func (a *Agent) flush() {
 	a.mu.Lock()
-	ready := (a.State == Ready || a.State == Background) && a.editing == 0 && len(a.queue) > 0
+	ready := (a.State == Ready || a.State == Background || a.steerable()) && a.editing == 0 && len(a.queue) > 0
 	a.mu.Unlock()
 	if ready {
 		a.SendFrom("", "")
@@ -720,7 +749,8 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 	a.mu.Lock()
 	a.claimed = false
 	stopping := a.p != nil && a.stopAsked
-	if a.busy() || a.editing != 0 || (from == "dispatcher" && a.blockingPrompt(true) != nil) || a.waitsForHost() || stopping {
+	steer := a.steerable()
+	if !steer && (a.busy() || a.editing != 0 || (from == "dispatcher" && a.blockingPrompt(true) != nil) || a.waitsForHost() || stopping) {
 		if has {
 			a.enqueueWith(text, from, imgs)
 			if stopping {
@@ -733,7 +763,14 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 		}
 		return
 	}
-	msgs := slices.Clone(a.queue)
+	var msgs, kept []Queued
+	for _, q := range a.queue {
+		if steer && q.From == "widget" {
+			kept = append(kept, q)
+		} else {
+			msgs = append(msgs, q)
+		}
+	}
 	if has {
 		msgs = append(msgs, Queued{Text: text, From: from, Images: imgs})
 	}
@@ -750,7 +787,7 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 		go a.hub.report(a, "did not start your message because "+why)
 		return
 	}
-	a.queue = nil
+	a.queue = kept
 	a.Meta.Held = false
 	var texts []string
 	var said []Queued
@@ -763,6 +800,24 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 		if q.From != "widget" {
 			said = append(said, q)
 		}
+	}
+	joined := strings.Join(texts, "\n\n")
+	send := joined
+	if a.note != "" {
+		send, a.note = a.note+"\n\n"+joined, ""
+	}
+	if steer {
+		for _, q := range said {
+			a.addEntry(Entry{Kind: EntryUser, Text: q.Text, Images: q.Images})
+		}
+		a.unread = append(a.unread, msgs)
+		a.mu.Unlock()
+		a.changed()
+		a.checkpoint(said)
+		if err := a.drv.send(a, send, sendImgs); err != nil {
+			a.fail(err)
+		}
+		return
 	}
 	var old *proc
 	if a.p != nil && a.procModel != a.Meta.Model && a.State != NeedsYou && !a.hasBackground() {
@@ -777,14 +832,14 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 		a.stopped, a.stopAsked = false, false
 		a.procModel = a.Meta.Model
 		a.effortSeen = ""
+		a.unread = nil
 	}
+	if a.steers() {
+		a.unread = append(a.unread, msgs)
+	}
+	a.turnMsgs = nil
 	a.State = Starting
 	a.Meta.TurnBy = turnSource(msgs)
-	joined := strings.Join(texts, "\n\n")
-	send := joined
-	if a.note != "" {
-		send, a.note = a.note+"\n\n"+joined, ""
-	}
 	declined := a.Pending
 	a.Pending = nil
 	for _, q := range said {
@@ -803,19 +858,7 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 		old.stop()
 	}
 	a.changed()
-	if a != a.hub.Dispatcher && len(said) > 0 {
-		cp := a.takeCheckpoint()
-		a.mu.Lock()
-		first := firstCheckpoint(a.Meta.Checkpoints) == ""
-		for range said {
-			a.Meta.Checkpoints = append(a.Meta.Checkpoints, cp)
-		}
-		a.mu.Unlock()
-		go a.hub.save()
-		if first && cp != "" {
-			a.hub.refreshChanges(a)
-		}
-	}
+	a.checkpoint(said)
 	if !running {
 		if a == a.hub.Dispatcher {
 			if err := a.hub.pickDispatcher(); err != nil {
@@ -854,6 +897,25 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 	a.changed()
 	if err := a.drv.send(a, send, sendImgs); err != nil {
 		a.fail(err)
+		return
+	}
+	a.flush()
+}
+
+func (a *Agent) checkpoint(said []Queued) {
+	if a == a.hub.Dispatcher || len(said) == 0 {
+		return
+	}
+	cp := a.takeCheckpoint()
+	a.mu.Lock()
+	first := firstCheckpoint(a.Meta.Checkpoints) == ""
+	for range said {
+		a.Meta.Checkpoints = append(a.Meta.Checkpoints, cp)
+	}
+	a.mu.Unlock()
+	go a.hub.save()
+	if first && cp != "" {
+		a.hub.refreshChanges(a)
 	}
 }
 
@@ -1031,9 +1093,7 @@ func (a *Agent) Answer(reqID string, allow, always bool, answers map[string]stri
 	} else {
 		a.drv.answer(a, p, allow, always, answers, "")
 	}
-	if betweenTurns {
-		a.flush()
-	}
+	a.flush()
 	return true
 }
 
@@ -1159,6 +1219,7 @@ func (a *Agent) turnEnd(errText string) {
 	a.Pending = nil
 	a.station = ""
 	a.turn = ""
+	a.turnMsgs = nil
 	a.clearSubs()
 	if a.hasBackground() {
 		a.State = Background
@@ -1171,6 +1232,15 @@ func (a *Agent) turnEnd(errText string) {
 	if len(a.edited) > 0 {
 		go a.noteEdits(slices.Collect(maps.Keys(a.edited)))
 		a.edited = nil
+	}
+	if len(a.unread) > 0 {
+		a.State, a.Activity, a.station = Working, "Thinking", "Think"
+		a.TurnFrom = time.Now()
+		a.Meta.TurnBy = turnSource(slices.Concat(a.unread...))
+		if a.editing == 0 && len(a.queue) > 0 {
+			go a.flush()
+		}
+		return
 	}
 	if a.editing == 0 && len(a.queue) > 0 {
 		go a.flush()
@@ -1204,6 +1274,7 @@ func (a *Agent) wake() {
 	a.Activity = "Thinking"
 	a.TurnFrom = time.Now()
 	a.Meta.TurnBy = "background"
+	a.turnMsgs = nil
 }
 
 func (a *Agent) settle() {
@@ -1221,6 +1292,7 @@ func (a *Agent) exited(p *proc, err error) {
 	between := a.State == Ready && len(a.Pending) == 0
 	background := a.State == Background
 	a.p = nil
+	a.unread, a.turnMsgs = nil, nil
 	a.Meta.HostProc = ""
 	a.compacting = false
 	a.effortSeen = ""
