@@ -185,14 +185,14 @@ func (s *settingsView) layout() {
 	s.slim = s.w < setSlimBelow
 	s.dialog.Clear()
 	side := s.sideW()
-	s.side = caution.VStack().Gap(2).Align("stretch").Anchor(caution.A{Left: px(8), Right: px(8), Top: px(10)})
+	s.side = caution.VStack().Gap(2).Align("stretch").NoFade().Anchor(caution.A{Left: px(8), Right: px(8), Top: px(10)})
 	s.rows = s.rows[:0]
 	for i, t := range settingsTabs {
 		row := s.sideRow(i, t)
 		s.rows = append(s.rows, row)
 		s.side.Add(row)
 	}
-	s.paneBox = caution.Panel().Anchor(caution.A{Left: px(side + 1), Right: px(0), Top: px(0), Bottom: px(setFootH)})
+	s.paneBox = caution.Panel().NoFade().Anchor(caution.A{Left: px(side + 1), Right: px(0), Top: px(0), Bottom: px(setFootH)})
 	s.dialog.Kids(
 		caution.Panel().W(side).Bg("$panelAlt").RadiusCorners(0, 0, 0, 8).Anchor(caution.A{Left: px(0), Top: px(0), Bottom: px(0)}).Kids(s.side),
 		caution.Panel().W(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(side), Top: px(0), Bottom: px(0)}),
@@ -850,9 +850,10 @@ func (p *settingsPane) galleryCards(cells []*caution.Node) {
 const galleryTextH = 36.0
 
 func galleryByline(name, author string, inset, bottom float64, installed bool, get func()) *caution.Node {
-	action, room := caution.Button("Get").OnClick(get), 54.0
+	const room = 78.0
+	action := caution.Button("Install").OnClick(get)
 	if installed {
-		action, room = caution.Label("Installed").FontSize(12).Color("$inkFaint"), 66.0
+		action = caution.Label("Installed").FontSize(12).Color("$inkFaint")
 	}
 	return caution.Panel().H(galleryTextH).Anchor(caution.A{Left: px(inset), Right: px(inset), Bottom: px(bottom)}).Kids(
 		caution.Label(name).FontSize(12).Color("$ink").Anchor(caution.A{Left: px(0), Right: px(room), Top: px(2)}),
@@ -863,8 +864,11 @@ func galleryByline(name, author string, inset, bottom float64, installed bool, g
 
 func (p *settingsPane) galleryThemes() {
 	s, v := p.s, p.s.v
-	g := p.gallery("Themes other people made. Click one to try it on this window, then press Get to keep it.")
-	if g == nil || len(g.Themes) == 0 {
+	g := p.gallery("Themes people have shared. Click one to try it on this window, and install the ones you like.")
+	if g == nil {
+		return
+	}
+	if len(g.Themes) == 0 {
 		return
 	}
 	var cells []*caution.Node
@@ -889,8 +893,11 @@ func (p *settingsPane) galleryThemes() {
 
 func (p *settingsPane) gallerySprites() {
 	s, v := p.s, p.s.v
-	g := p.gallery("Animations other people made. Press Get to add one to the ones above.")
-	if g == nil || len(g.Sprites) == 0 {
+	g := p.gallery("Animations people have shared. Install one to add it to the ones above.")
+	if g == nil {
+		return
+	}
+	if len(g.Sprites) == 0 {
 		return
 	}
 	still := reduceMotion()
