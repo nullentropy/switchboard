@@ -105,6 +105,9 @@ func accountsEditor(list []Account, on string) (node *caution.Node, read func() 
 			if a.Name == "" {
 				return nil, fmt.Errorf("an account on %s needs a name", hostLabel(on))
 			}
+			if strings.EqualFold(a.Name, defaultAccount) {
+				return nil, fmt.Errorf("%s names the login used when no account is chosen; pick another name", defaultAccount)
+			}
 			if slices.ContainsFunc(out, func(b Account) bool { return b.Name == a.Name }) {
 				return nil, fmt.Errorf("two accounts are named %s", a.Name)
 			}

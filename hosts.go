@@ -54,6 +54,8 @@ type Account struct {
 
 const defaultHostCap = 6
 
+const defaultAccount = "default"
+
 func (s Settings) host(name string) (HostConfig, bool) {
 	i := slices.IndexFunc(s.Hosts, func(c HostConfig) bool { return c.Name == name })
 	if i < 0 {
@@ -102,6 +104,14 @@ func (s Settings) account(on, name string) (Account, bool) {
 		return Account{}, false
 	}
 	return list[i], true
+}
+
+func (s Settings) resolveAccount(on, name string) (string, bool) {
+	if name == "" || strings.EqualFold(name, defaultAccount) {
+		return "", true
+	}
+	_, ok := s.account(on, name)
+	return name, ok
 }
 
 func (s Settings) accountEnv(on, name string) []string {
@@ -483,7 +493,7 @@ func (h *Hub) hostRows() []map[string]any {
 				usage[p] = limitRow(l, ok, why, now)
 			}
 			login := loginRow(h.loginOf(accountKey(Meta{Provider: "claude", Host: on, Account: name})))
-			out = append(out, map[string]any{"name": cmp.Or(name, "default"), "usage": usage, "claude_login": login})
+			out = append(out, map[string]any{"name": cmp.Or(name, defaultAccount), "usage": usage, "claude_login": login})
 		}
 		return out
 	}

@@ -718,11 +718,9 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		if err != nil {
 			return "", err
 		}
-		account := str("account")
-		if account != "" {
-			if _, ok := m.hub.Settings().account(on, account); !ok {
-				return "", fmt.Errorf("%s has no account named %q; list_hosts shows the accounts", hostLabel(on), account)
-			}
+		account, ok := m.hub.Settings().resolveAccount(on, str("account"))
+		if !ok {
+			return "", fmt.Errorf("%s has no account named %q; list_hosts shows the accounts", hostLabel(on), account)
 		}
 		prompt := str("prompt")
 		if prompt == "" {

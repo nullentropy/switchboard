@@ -517,10 +517,9 @@ func (m *mcpServer) startCloud(ctx context.Context, args map[string]any, str fun
 	if prov == "" {
 		prov = "claude"
 	}
-	if account := str("account"); account != "" {
-		if _, ok := m.hub.Settings().account("", account); !ok {
-			return "", fmt.Errorf("%s has no account named %q; list_hosts shows the accounts", hostLabel(""), account)
-		}
+	account, ok := m.hub.Settings().resolveAccount("", str("account"))
+	if !ok {
+		return "", fmt.Errorf("%s has no account named %q; list_hosts shows the accounts", hostLabel(""), account)
 	}
 	if goal := str("goal"); goal != "" {
 		root := dir
@@ -543,7 +542,7 @@ func (m *mcpServer) startCloud(ctx context.Context, args map[string]any, str fun
 		}
 		m.hub.UpdateSettings(func(s *Settings) { s.Cloud.Approved = append(s.Cloud.Approved, key) })
 	}
-	meta := Meta{Provider: prov, Title: str("title"), Cwd: dir, Account: str("account"), Mode: "default", Parent: "dispatcher", Goal: str("goal"), Brief: prompt}
+	meta := Meta{Provider: prov, Title: str("title"), Cwd: dir, Account: account, Mode: "default", Parent: "dispatcher", Goal: str("goal"), Brief: prompt}
 	if prov == "claude" {
 		meta.Provider = ""
 	}
