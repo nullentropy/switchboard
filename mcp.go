@@ -315,8 +315,11 @@ func (h *Hub) sessionMCPArgsFor(a *Agent, url string) []string {
 	} else if path, err := writeMCPConfig(url); err == nil {
 		cfg = []string{"--mcp-config", path}
 	}
-	return append(cfg, "--allowedTools", widgetToolFull+","+annotateToolFull,
-		"--append-system-prompt", sessionPrompt)
+	allowed := widgetToolFull + "," + annotateToolFull
+	if browserAllowed(a.Snapshot().Meta) {
+		allowed += "," + browserToolNames()
+	}
+	return append(cfg, "--allowedTools", allowed, "--append-system-prompt", sessionPrompt)
 }
 
 type rpcReq struct {
@@ -374,7 +377,7 @@ func (m *mcpServer) dispatch(ctx context.Context, session *Agent, req rpcReq) (a
 		return map[string]any{}, nil
 	case "tools/list":
 		if session != nil {
-			return map[string]any{"tools": sessionTools()}, nil
+			return map[string]any{"tools": sessionToolsFor(session.Snapshot().Meta)}, nil
 		}
 		return map[string]any{"tools": dispatcherTools()}, nil
 	case "tools/call":
@@ -384,6 +387,13 @@ func (m *mcpServer) dispatch(ctx context.Context, session *Agent, req rpcReq) (a
 		}
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			return nil, err
+		}
+		if session != nil && strings.HasPrefix(p.Name, browserToolPrefix) {
+			content, err := m.hub.callBrowserTool(session, p.Name, p.Arguments)
+			if err != nil {
+				return map[string]any{"content": []any{map[string]any{"type": "text", "text": err.Error()}}, "isError": true}, nil
+			}
+			return map[string]any{"content": content}, nil
 		}
 		var text string
 		var err error

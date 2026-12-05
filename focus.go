@@ -47,6 +47,7 @@ type focusView struct {
 	flags                                                                                   *flagRow
 	chg                                                                                     *changesPane
 	term                                                                                    *termPane
+	web                                                                                     *browserPane
 
 	shown      []shown
 	from       int
@@ -112,6 +113,7 @@ func (v *View) showFocus(a *Agent) bool {
 		}
 		v.focus.cancelEdit()
 		v.focus.keepDraft()
+		v.focus.web.stop()
 		v.focus.node.Remove()
 		v.focus = nil
 	}
@@ -142,6 +144,7 @@ func (v *View) closeFocus() {
 	v.closeDialog()
 	v.focus.cancelEdit()
 	v.focus.keepDraft()
+	v.focus.web.stop()
 	v.focus.node.Remove()
 	v.shell.Remove()
 	v.focus = nil
@@ -214,11 +217,12 @@ func (f *focusView) build() {
 	f.showAgent(snap)
 	f.chg = newChangesPane(f)
 	f.term = newTermPane(f)
+	f.web = newBrowserPane(f)
 	f.flags = newFlagRow()
 	top := caution.Panel().Dock("top").H(56).Bg("$titlebar").Kids(
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(14), CenterY: px(0)}).Kids(
 			iconButton(icBack, "All sessions (Esc)", f.v.closeFocus)),
-		caution.VStack().Gap(3).Anchor(caution.A{Left: px(58), Right: px(600 + f.term.w), CenterY: px(0)}).Context(f.v.sessionMenu(a)...).Kids(
+		caution.VStack().Gap(3).Anchor(caution.A{Left: px(58), Right: px(600 + f.term.w + f.web.w), CenterY: px(0)}).Context(f.v.sessionMenu(a)...).Kids(
 			caution.HStack().Gap(9).Align("center").Kids(f.icon.box, f.title, f.agentChip, f.stateL, f.flags.box),
 			f.sub,
 		),
@@ -226,6 +230,7 @@ func (f *focusView) build() {
 			append(f.talkHeader(snap),
 				f.chg.chip,
 				f.term.chip,
+				f.web.chip,
 				f.effortBox,
 				f.modeSel.W(modeW(snap)))...).Kids(
 			iconButton(icPause, "Interrupt the turn ("+platform.ModLabel+".)", a.Interrupt),

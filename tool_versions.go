@@ -16,6 +16,13 @@ func dispatcherTools() []map[string]any {
 
 func sessionTools() []map[string]any { return []map[string]any{widgetToolDef, annotateToolDef} }
 
+func sessionToolsFor(m Meta) []map[string]any {
+	if browserAllowed(m) {
+		return append(sessionTools(), browserToolDefs...)
+	}
+	return sessionTools()
+}
+
 func (a *Agent) switchboardTools() []map[string]any {
 	if a.hub == nil || (a.Meta.Provider != "" && a.Meta.Provider != "claude") {
 		return nil
@@ -23,7 +30,7 @@ func (a *Agent) switchboardTools() []map[string]any {
 	if a == a.hub.Dispatcher {
 		return dispatcherTools()
 	}
-	return sessionTools()
+	return sessionToolsFor(a.Meta)
 }
 
 func toolHashes(defs []map[string]any) map[string]string {

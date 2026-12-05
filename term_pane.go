@@ -84,6 +84,7 @@ func (p *termPane) open() {
 		p.build()
 	}
 	f.chg.close()
+	f.web.close()
 	st.node.Remove()
 	p.hold.Add(st.node)
 	f.node.Add(p.node)

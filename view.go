@@ -155,6 +155,9 @@ func mountView(hub *Hub, native bool) func(s *caution.Session) *caution.Node {
 				select {
 				case <-s.Done():
 					hub.detach(v)
+					if v.focus != nil {
+						v.focus.web.stop()
+					}
 					return
 				case <-t.C:
 					s.Update(v.tick)

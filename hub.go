@@ -97,6 +97,7 @@ type Hub struct {
 	updater       *update.Updater
 	stageMu       sync.Mutex
 	mcp           *mcpServer
+	browser       *browserHost
 	uiStarts      int
 	uiSkip        bool
 	drafts        map[*Agent]Draft
@@ -379,10 +380,13 @@ func (h *Hub) Remove(a *Agent, dropWorktree bool) {
 		}
 	}
 	delete(h.drafts, a)
-	m := h.mcp
+	m, br := h.mcp, h.browser
 	h.mu.Unlock()
 	if m != nil {
 		m.forget(a)
+	}
+	if br != nil {
+		go br.close(a)
 	}
 	h.forgetChanges(a)
 	h.save()
@@ -537,6 +541,12 @@ func (h *Hub) StopAll() {
 		a.mu.Unlock()
 	}
 	h.save()
+	h.mu.Lock()
+	br := h.browser
+	h.mu.Unlock()
+	if br != nil {
+		br.shutdown()
+	}
 	for _, a := range all {
 		m := a.Snapshot().Meta
 		if kept[m.Host] && m.HostProc != "" {

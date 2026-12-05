@@ -686,7 +686,7 @@ func (v *View) bindKeys() {
 	s := v.s
 	on := func(combo string, fn func()) {
 		s.OnKey(combo, func() {
-			if !v.termOpen() {
+			if !v.termOpen() && !v.browserOpen() {
 				fn()
 			}
 		})
@@ -780,6 +780,8 @@ func (v *View) bindKeys() {
 		switch {
 		case v.termOpen():
 			v.focus.term.close()
+		case v.browserOpen():
+			v.focus.web.close()
 		case v.focus != nil && v.focus.editing != 0:
 			v.focus.cancelEdit()
 		case v.focus != nil && v.focus.chg.isOpen():
