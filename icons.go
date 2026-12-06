@@ -56,6 +56,7 @@ const (
 	icPower    = "\ue140"
 	icRetry    = "\ue148"
 	icKeys     = "\ue284"
+	icBroom    = "\ue666"
 )
 
 func stateIcon(s State) string {

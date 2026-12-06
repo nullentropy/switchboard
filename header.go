@@ -22,7 +22,6 @@ const (
 	appName      = "Switchboard"
 	interSpaceEm = 0.33
 	newShortText = "New"
-	cleanText    = "Clean up"
 )
 
 func brandMark() *caution.Node {
@@ -170,8 +169,8 @@ func (v *View) headerLayout(width float64) headerLayout {
 		l.updateW = buttonW(v.updateLabel)
 	}
 	l.chipW = v.chipW
-	if v.cleanable {
-		l.cleanW = buttonW(cleanText)
+	if v.cleanable || v.cleanBusy {
+		l.cleanW = cleanIconW
 	}
 	return l
 }

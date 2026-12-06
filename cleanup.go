@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	caution "github.com/nullentropy/caution"
 )
 
 type cleanSession struct {
@@ -180,10 +182,11 @@ func (h *Hub) cleanupPlan() cleanPlan {
 	return planCleanup(list)
 }
 
-func (h *Hub) cleanWall() {
+func (h *Hub) cleanWall() string {
 	p := h.cleanupPlan()
+	n := 0
 	for _, g := range p.goals {
-		h.RemoveGoal(g, true, true)
+		n += h.RemoveGoal(g, true, true)
 	}
 	for _, s := range p.sessions {
 		m := s.a.Snapshot().Meta
@@ -193,6 +196,63 @@ func (h *Hub) cleanWall() {
 			drop = err == nil && left == ""
 		}
 		h.Remove(s.a, drop)
+		n++
+	}
+	return p.result(n)
+}
+
+func (p cleanPlan) result(removed int) string {
+	var lines []string
+	switch {
+	case len(p.goals) > 0:
+		lines = append(lines, "Removed "+plural(len(p.goals), "goal")+" and "+plural(removed, "session")+".")
+	case removed > 0:
+		lines = append(lines, "Removed "+plural(removed, "session")+".")
+	default:
+		lines = append(lines, "Nothing to clean up.")
+	}
+	if len(p.held) > 0 {
+		lines = append(lines, "Left alone because of unsaved work: "+strings.Join(p.held, "; ")+".")
+	}
+	return strings.Join(lines, " ")
+}
+
+func (v *View) cleanUp() {
+	if v.cleanBusy {
+		return
+	}
+	v.cleanBusy = true
+	v.drawClean()
+	go func() {
+		msg := v.hub.cleanWall()
+		v.s.Update(func() {
+			v.cleanBusy = false
+			v.drawClean()
+			v.checkCleanup(false)
+			v.toast(msg)
+		})
+	}()
+}
+
+const cleanIconW = 28.0
+
+func (v *View) buildClean() {
+	v.cleanIcon = icon(icBroom, 14, "$inkDim").Anchor(caution.A{CenterX: px(0), CenterY: px(0)})
+	v.cleanPick = caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { v.cleanUp() })
+	v.cleanBtn = caution.Panel().W(cleanIconW).H(cleanIconW).Radius(7).Bg("$panelAlt").Border("$edgeSoft", 1).Kids(v.cleanIcon, v.cleanPick)
+	v.drawClean()
+}
+
+func (v *View) drawClean() {
+	if v.cleanPick == nil {
+		return
+	}
+	if v.cleanBusy {
+		v.cleanIcon.Color("$edge")
+		v.cleanPick.Tip("Cleaning up…")
+	} else {
+		v.cleanIcon.Color("$inkDim")
+		v.cleanPick.Tip(v.clean.tip())
 	}
 }
 
@@ -215,7 +275,7 @@ func (v *View) checkCleanup(timed bool) {
 		v.s.Update(func() {
 			v.cleaning = false
 			v.clean, v.cleanable = p, p.any()
-			v.cleanBtn.Tip(p.tip())
+			v.drawClean()
 			v.fitHeader()
 			v.checkCleanup(false)
 		})

@@ -115,8 +115,9 @@ type View struct {
 	termMenu                   bool
 	winTitle                   string
 	headTitle, newBtn          *caution.Node
-	cleanBtn                   *caution.Node
-	cleanable                  bool
+	cleanBtn, cleanPick        *caution.Node
+	cleanIcon, toastBox        *caution.Node
+	cleanable, cleanBusy       bool
 	look                       themeLook
 	lookSet                    Settings
 	backdrop, overlay          *caution.Node
@@ -257,14 +258,7 @@ func (v *View) build() *caution.Node {
 	v.headBrand = caution.HStack().Gap(brandGap).Align("center").Kids(brandMark(), v.headTitle)
 	v.newLong = "New session  " + platform.ModLabel + "N"
 	v.newBtn = caution.Button(v.newLong).Primary().Tip("Or double-click empty space").OnClick(v.openNew)
-	v.cleanBtn = caution.Button(cleanText).OnClick(func() {
-		if v.clean.any() {
-			go func() {
-				v.hub.cleanWall()
-				v.s.Update(func() { v.checkCleanup(false) })
-			}()
-		}
-	})
+	v.buildClean()
 	v.headRight = caution.HStack().Gap(rightGap).Align("center").Anchor(caution.A{Right: px(headerPadR), CenterY: px(0)})
 	s.OnFullscreen(v.setFullscreen)
 	v.uiPark = caution.Panel()
@@ -339,7 +333,8 @@ func (v *View) build() *caution.Node {
 	if l := v.hub.takeLink(); l != nil {
 		v.showLink(*l)
 	}
-	return caution.Panel().Kids(v.root, v.overlay)
+	v.toastBox = caution.VStack().Gap(toastGap).Align("end")
+	return caution.Panel().Kids(v.root, v.overlay, v.toastBox)
 }
 
 func (v *View) titleInset() float64 {
@@ -430,6 +425,12 @@ func shortcutsHint(open func()) *caution.Node {
 
 func (v *View) submitBar(text string) {
 	if strings.TrimSpace(text) == "" && len(v.cmdTray.imgs) == 0 {
+		return
+	}
+	if strings.TrimSpace(text) == "/cleanup" {
+		v.cmd.ClearValue()
+		v.keepBarDraft()
+		v.cleanUp()
 		return
 	}
 	v.cmd.ClearValue()

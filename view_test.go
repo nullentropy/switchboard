@@ -46,7 +46,7 @@ func TestHeaderNeverOverlapsAtAnyWidth(t *testing.T) {
 					if crowded {
 						l.limitWs = []float64{160, 160, 160, 160, 160}
 						l.updateW = buttonW("Update 42.0.0 ready")
-						l.cleanW = buttonW(cleanText)
+						l.cleanW = cleanIconW
 					}
 					s := l.fit()
 					if !l.fits(s) && (s.brand || s.stats || s.longNew || s.projects || s.limits || s.update || s.chip || s.clean) {
