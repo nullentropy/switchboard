@@ -97,7 +97,7 @@ func TestMidTurnMessageRouting_TurnTracking(t *testing.T) {
 			t.Fatalf("turn from %q, want user and dispatcher", by)
 		}
 		endTurn(a)
-		if s := a.Snapshot(); s.State != Ready {
+		if s := a.Snapshot(); s.State != Done {
 			t.Fatalf("state %s after the only result, want Ready", s.State)
 		}
 	})
@@ -112,7 +112,7 @@ func TestMidTurnMessageRouting_TurnTracking(t *testing.T) {
 		}
 		echo(a)
 		endTurn(a)
-		if s := a.Snapshot(); s.State != Ready || len(s.Queued) != 0 {
+		if s := a.Snapshot(); s.State != Done || len(s.Queued) != 0 {
 			t.Fatalf("after the second result: state %s, queued %q; want Ready and empty", s.State, queuedTexts(s))
 		}
 	})

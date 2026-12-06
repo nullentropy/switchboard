@@ -111,7 +111,7 @@ func stateToken(s State) string {
 		return "stWork"
 	case NeedsYou:
 		return "stNeed"
-	case Ready:
+	case Done:
 		return "stReady"
 	case Failed:
 		return "stFail"

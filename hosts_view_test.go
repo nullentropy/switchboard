@@ -223,7 +223,7 @@ func TestAHostCannotBeRemovedOrRepointedWhileItsSessionsWork(t *testing.T) {
 		t.Fatalf("a change that keeps the connection: %v", err)
 	}
 	a.mu.Lock()
-	a.State = Ready
+	a.State = Done
 	a.mu.Unlock()
 	if err := h.removeHostCheck("busybox"); err != nil {
 		t.Fatalf("an idle session blocked the removal: %v", err)

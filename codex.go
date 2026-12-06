@@ -64,7 +64,7 @@ func codexStartParams(m Meta, mcpURL string) map[string]any {
 	}
 	if mcpURL != "" {
 		cfg["mcp_servers"] = map[string]any{"switchboard": map[string]any{"url": mcpURL}}
-		cfg["developer_instructions"] = notesPrompt
+		cfg["developer_instructions"] = sessionPrompt
 	}
 	if len(cfg) > 0 {
 		params["config"] = cfg
@@ -188,7 +188,7 @@ func (d *codexDriver) send(a *Agent, text string, imgs []Image) error {
 	}
 	_ = json.Unmarshal(raw, &res)
 	a.mu.Lock()
-	if a.turn == "" && a.State != Ready {
+	if a.turn == "" && a.State != Done {
 		a.turn = res.Turn.ID
 	}
 	if effort != "" {

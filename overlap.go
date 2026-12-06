@@ -16,7 +16,7 @@ type overlap struct{ Path, With string }
 func (a *Agent) liveFiles() (repo, title string, files map[string]bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.State == Stopped || a.Meta.Repo == "" {
+	if a.State == Ended || a.Meta.Repo == "" {
 		return "", "", nil
 	}
 	files = map[string]bool{}

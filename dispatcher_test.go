@@ -45,7 +45,7 @@ func dispatcherTurn(t *testing.T, d *Agent, text string) {
 	go d.Send(text)
 	p := waitFor(t, d, "dispatcher asks", func(s Snapshot) bool { return s.State == NeedsYou }).Pending[0]
 	d.Answer(p.ReqID, true, false, nil)
-	waitFor(t, d, "dispatcher turn end", func(s Snapshot) bool { return s.State == Ready })
+	waitFor(t, d, "dispatcher turn end", func(s Snapshot) bool { return s.State == Done })
 }
 
 func TestTheDispatcherModelSurvivesARestart(t *testing.T) {
@@ -117,7 +117,7 @@ func TestChangingTheDispatcherModelMidTurnWaitsForTheTurnToEnd(t *testing.T) {
 		t.Fatalf("the dispatcher was stopped mid-turn: state %s", d.Snapshot().State)
 	}
 	d.Answer(p.ReqID, true, false, nil)
-	s := waitFor(t, d, "dispatcher turn end", func(s Snapshot) bool { return s.State == Ready })
+	s := waitFor(t, d, "dispatcher turn end", func(s Snapshot) bool { return s.State == Done })
 	if last := s.Entries[len(s.Entries)-1]; last.Text != "decision allow" {
 		t.Fatalf("the turn did not finish on its first process: %+v", s.Entries)
 	}

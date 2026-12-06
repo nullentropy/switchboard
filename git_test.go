@@ -159,3 +159,42 @@ func TestIgnoredFilesInAWorktreeAreLeftoversAndAreNamed(t *testing.T) {
 		t.Fatalf("ignored files counted as uncommitted: %q", left)
 	}
 }
+
+func TestSetupGate(t *testing.T) {
+	h, record := fakeAgentHub(t, "claude")
+	t.Setenv("HOME", settledDir(t))
+	repo := testRepo(t)
+	gate := filepath.Join(settledDir(t), "gate")
+	os.WriteFile(filepath.Join(repo, ".switchboard.json"), []byte(`{"worktree": {"setup": "while [ ! -f '`+gate+`' ]; do sleep 0.05; done; echo boom; exit 1"}}`), 0o644)
+	a, err := h.New(Meta{Title: "Ford", Cwd: repo, Mode: "default"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Stop()
+	if s := a.Snapshot(); s.Activity != "Setting up" || s.Meta.Worktree == "" {
+		t.Fatalf("a new worktree session shows %q in %q", s.Activity, s.Meta.Worktree)
+	}
+	a.Send("find a towel")
+	a.mu.Lock()
+	started, queued := a.p != nil, len(a.queue)
+	a.mu.Unlock()
+	if started || queued != 1 {
+		t.Fatalf("during setup the agent started %v with %d messages queued", started, queued)
+	}
+	os.WriteFile(gate, nil, 0o644)
+	waitFor(t, a, "the setup error", func(s Snapshot) bool {
+		for _, e := range s.Entries {
+			if e.Kind == EntryError && strings.Contains(e.Text, "boom") {
+				return true
+			}
+		}
+		return false
+	})
+	waitFor(t, a, "the agent to start", func(Snapshot) bool { _, err := os.Stat(record); return err == nil })
+	a.mu.Lock()
+	note := a.note
+	a.mu.Unlock()
+	if note != "" {
+		t.Fatalf("the setup note was not sent with the first prompt: %q", note)
+	}
+}

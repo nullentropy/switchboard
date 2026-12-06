@@ -42,7 +42,7 @@ func TestTwoRunningSessionsTouchingOneFileAreBadgedWithTheFileAndEachOther(t *te
 	for _, a := range []*Agent{ford, arthur, elsewhere} {
 		a.State = Working
 	}
-	ended.State = Stopped
+	ended.State = Ended
 
 	if got := h.overlaps(ford); len(got) != 1 || got[0] != (overlap{Path: "guide/earth.md", With: "Arthur"}) {
 		t.Fatalf("Ford's overlaps %+v", got)

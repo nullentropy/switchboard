@@ -88,3 +88,48 @@ func fileDialog(save bool, title, name string) (string, error) {
 func ChooseFile(title string) (string, error) { return fileDialog(false, title, "") }
 
 func ChooseSaveFile(title, name string) (string, error) { return fileDialog(true, title, name) }
+
+var (
+	shell32           = windows.NewLazySystemDLL("shell32.dll")
+	browseForFolder   = shell32.NewProc("SHBrowseForFolderW")
+	pathFromIDList    = shell32.NewProc("SHGetPathFromIDListW")
+	coTaskMemFreeProc = windows.NewLazySystemDLL("ole32.dll").NewProc("CoTaskMemFree")
+)
+
+type browseInfo struct {
+	owner       uintptr
+	root        uintptr
+	displayName *uint16
+	title       *uint16
+	flags       uint32
+	callback    uintptr
+	param       uintptr
+	image       int32
+}
+
+const (
+	bifReturnOnlyFSDirs = 0x1
+	bifNewDialogStyle   = 0x40
+)
+
+func ChooseFolder(title string) (string, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	// the new dialog style needs com on this thread
+	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err == nil {
+		defer windows.CoUninitialize()
+	}
+	name := make([]uint16, windows.MAX_PATH)
+	owner, _, _ := foregroundWindow.Call()
+	bi := browseInfo{owner: owner, displayName: &name[0], title: windows.StringToUTF16Ptr(title), flags: bifReturnOnlyFSDirs | bifNewDialogStyle}
+	list, _, _ := browseForFolder.Call(uintptr(unsafe.Pointer(&bi)))
+	if list == 0 {
+		return "", nil
+	}
+	defer coTaskMemFreeProc.Call(list)
+	buf := make([]uint16, windows.MAX_PATH)
+	if ok, _, _ := pathFromIDList.Call(list, uintptr(unsafe.Pointer(&buf[0]))); ok == 0 {
+		return "", fmt.Errorf("the folder dialog returned no folder")
+	}
+	return windows.UTF16ToString(buf), nil
+}

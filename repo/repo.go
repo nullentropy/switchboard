@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +22,9 @@ type Ops interface {
 	Top(dir string) (string, error)
 	Branch(dir string) (string, error)
 	UpstreamRef(dir string) string
-	AddWorktree(dir, home, name string) (path, branch, top string, err error)
+	AddWorktree(dir, home, name, base string) (Added, error)
+	Bases(dir string) (Bases, error)
+	SetupWorktree(in SetupIn) SetupOut
 	Leftovers(w Worktree) (string, error)
 	Conflicts(w Worktree) ([]string, error)
 	RemoveWorktree(w Worktree) error
@@ -40,6 +43,7 @@ type Ops interface {
 
 type Worktree struct {
 	Cwd, Repo, Worktree, Branch string
+	Ignored                     []string `json:",omitempty"`
 }
 
 type Direct struct {
@@ -140,25 +144,33 @@ func Slug(s string) string {
 	return s
 }
 
-func (d Direct) AddWorktree(dir, home, name string) (path, branch, wtTop string, err error) {
+type Added struct {
+	Path   string `json:"path"`
+	Branch string `json:"branch"`
+	Top    string `json:"top"`
+	Note   string `json:"note,omitempty"`
+}
+
+func (d Direct) AddWorktree(dir, home, name, base string) (Added, error) {
 	top, err := d.Git(dir, nil, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return "", "", "", err
+		return Added{}, err
 	}
 	rel, _ := d.Git(dir, nil, "rev-parse", "--show-prefix")
 	root := d.Root(dir)
-	path = filepath.Join(home, filepath.Base(root)+"-"+name)
-	branch = "switchboard/" + name
-	if _, err := d.Git(top, nil, "worktree", "add", "--no-track", "-b", branch, path, d.fetchUpstream(top)); err != nil {
-		return "", "", "", err
+	a := Added{Path: filepath.Join(home, filepath.Base(root)+"-"+name), Branch: "switchboard/" + name}
+	from, note := d.startPoint(top, base)
+	if _, err := d.Git(top, nil, "worktree", "add", "--no-track", "-b", a.Branch, a.Path, from); err != nil {
+		return Added{}, err
 	}
-	wtTop, _ = d.Git(path, nil, "rev-parse", "--show-toplevel")
-	if sub := filepath.Join(path, rel); rel != "" {
+	a.Note = note
+	a.Top, _ = d.Git(a.Path, nil, "rev-parse", "--show-toplevel")
+	if sub := filepath.Join(a.Path, rel); rel != "" {
 		if _, err := d.H.Stat(context.Background(), sub); err == nil {
-			return sub, branch, wtTop, nil
+			a.Path = sub
 		}
 	}
-	return path, branch, wtTop, nil
+	return a, nil
 }
 
 const FetchTimeout = 3 * time.Second
@@ -182,17 +194,195 @@ func (d Direct) upstreamName(dir string) string {
 	return ref
 }
 
-func (d Direct) fetchUpstream(top string) string {
-	ref := d.upstreamName(top)
-	if ref == "" {
-		return "HEAD"
+type Bases struct {
+	Default string   `json:"default,omitempty"`
+	Local   []string `json:"local,omitempty"`
+	Remote  []string `json:"remote,omitempty"`
+}
+
+func (d Direct) Bases(dir string) (Bases, error) {
+	var b Bases
+	if ref := d.upstreamName(dir); ref != "" {
+		b.Default = strings.TrimPrefix(ref, "refs/remotes/")
 	}
+	out, err := d.Git(dir, nil, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin")
+	if err != nil {
+		return Bases{}, err
+	}
+	for _, ref := range strings.Split(out, "\n") {
+		if name, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
+			b.Local = append(b.Local, name)
+		} else if name, ok := strings.CutPrefix(ref, "refs/remotes/"); ok && name != b.Default && name != "origin/HEAD" {
+			b.Remote = append(b.Remote, name)
+		}
+	}
+	return b, nil
+}
+
+func (d Direct) verified(dir, ref string) bool {
+	_, err := d.Git(dir, nil, "rev-parse", "--verify", "-q", ref+"^{commit}")
+	return err == nil
+}
+
+func (d Direct) startPoint(top, base string) (from, note string) {
+	chosen := base != ""
+	if !chosen {
+		ref := d.upstreamName(top)
+		if ref == "" {
+			return "HEAD", ""
+		}
+		base = strings.TrimPrefix(ref, "refs/remotes/")
+	}
+	name, remote := strings.CutPrefix(base, "origin/")
+	if !remote || d.verified(top, "refs/heads/"+base) {
+		return "refs/heads/" + base, ""
+	}
+	ref := "refs/remotes/origin/" + name
+	why := d.fetch(top, name, ref)
+	if why == "" {
+		return ref, ""
+	}
+	from, what := "HEAD", "local HEAD"
+	// an explicit choice keeps its last fetched copy, the default keeps the old fallback to HEAD
+	if chosen && d.verified(top, ref) {
+		from, what = ref, "the last fetched "+base
+	}
+	sha, _ := d.Git(top, nil, "rev-parse", "--short", from)
+	return from, fmt.Sprintf("Could not fetch %s from origin (%s). The worktree started from %s at %s instead.", base, why, what, sha)
+}
+
+func (d Direct) fetch(top, branch, ref string) string {
 	r, err := d.run(top, []string{"GIT_TERMINAL_PROMPT=0"}, FetchTimeout, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules",
-		"origin", "+refs/heads/"+strings.TrimPrefix(ref, "refs/remotes/origin/")+":"+ref)
-	if err != nil || r.Code != 0 {
-		return "HEAD"
+		"origin", "+refs/heads/"+branch+":"+ref)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return fmt.Sprintf("it timed out after %s", FetchTimeout)
+	case err != nil:
+		return err.Error()
+	case r.Code != 0:
+		if msg := lastLine(string(r.Err)); msg != "" {
+			return msg
+		}
+		return fmt.Sprintf("git fetch exited with status %d", r.Code)
 	}
-	return ref
+	return ""
+}
+
+func lastLine(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+type SetupIn struct {
+	Repo    string   `json:"repo"`
+	Top     string   `json:"top"`
+	Copy    []string `json:"copy,omitempty"`
+	Command string   `json:"command,omitempty"`
+}
+
+type SetupOut struct {
+	Ignored []string `json:"ignored,omitempty"`
+	Err     string   `json:"err,omitempty"`
+	Tail    string   `json:"tail,omitempty"`
+}
+
+const SetupTimeout = 30 * time.Minute
+
+func (d Direct) SetupWorktree(in SetupIn) SetupOut {
+	var out SetupOut
+	var errs []string
+	if err := d.copyInto(in); err != nil {
+		errs = append(errs, err.Error())
+	}
+	if in.Command != "" {
+		why, tail := d.runSetup(in.Top, in.Command)
+		if why != "" {
+			errs = append(errs, why)
+		}
+		out.Tail = tail
+	}
+	out.Err = strings.Join(errs, ". ")
+	out.Ignored = d.ignoredNow(in.Top)
+	return out
+}
+
+func (d Direct) copyInto(in SetupIn) error {
+	if len(in.Copy) == 0 {
+		return nil
+	}
+	args := []string{"ls-files", "-o", "-z", "--"}
+	for _, g := range in.Copy {
+		args = append(args, ":(glob)"+g)
+	}
+	// no exclude options, so ignored files are listed too
+	list, err := d.Git(in.Repo, nil, args...)
+	if err != nil {
+		return fmt.Errorf("could not list files to copy: %w", err)
+	}
+	ctx := context.Background()
+	var failed []string
+	for _, rel := range strings.Split(list, "\x00") {
+		if rel == "" || strings.HasSuffix(rel, "/") {
+			continue
+		}
+		dst := filepath.Join(in.Top, rel)
+		if err := d.H.MkdirAll(ctx, filepath.Dir(dst), 0o755); err != nil {
+			failed = append(failed, rel)
+			continue
+		}
+		if err := d.H.CopyFile(ctx, filepath.Join(in.Repo, rel), dst); err != nil {
+			failed = append(failed, rel)
+		}
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("could not copy %s", NameSome(failed, 5))
+	}
+	return nil
+}
+
+func (d Direct) runSetup(top, command string) (why, tail string) {
+	ctx := context.Background()
+	argv := []string{"sh", "-c", command}
+	if info, err := d.H.Info(ctx); err == nil && info.OS == "windows" {
+		argv = []string{"cmd", "/d", "/c", command}
+	}
+	r, err := d.H.Run(ctx, host.Cmd{Argv: argv, Dir: top, Timeout: SetupTimeout})
+	tail = Tail(string(r.Out)+string(r.Err), 20)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return fmt.Sprintf("%s ran longer than %s", command, SetupTimeout), tail
+	case err != nil:
+		return fmt.Sprintf("%s could not run: %v", command, err), tail
+	case r.Code != 0:
+		return fmt.Sprintf("%s exited with status %d", command, r.Code), tail
+	}
+	return "", tail
+}
+
+func Tail(s string, n int) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	out := strings.Join(lines, "\n")
+	if len(out) > 4000 {
+		out = out[len(out)-4000:]
+	}
+	return strings.TrimSpace(out)
+}
+
+func (d Direct) ignoredNow(top string) []string {
+	st, err := d.Git(top, nil, "status", "--porcelain", "--ignored")
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, line := range strings.Split(st, "\n") {
+		if name, ok := strings.CutPrefix(line, "!! "); ok {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 func (d Direct) worktreeTop(w Worktree) string {
@@ -271,7 +461,9 @@ func (d Direct) Leftovers(w Worktree) (string, error) {
 		var ignored []string
 		for _, line := range strings.Split(st, "\n") {
 			if name, ok := strings.CutPrefix(line, "!! "); ok {
-				ignored = append(ignored, name)
+				if !slices.Contains(w.Ignored, name) {
+					ignored = append(ignored, name)
+				}
 			} else {
 				changed++
 			}

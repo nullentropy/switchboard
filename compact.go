@@ -50,7 +50,7 @@ func (h *Hub) compactIdleDispatcher() {
 	busy := h.workersBusy()
 	d := h.Dispatcher
 	d.mu.Lock()
-	ok := providerOf(d.Meta) == "claude" && d.State == Ready && d.p != nil && !d.idleFrom.IsZero() && d.editing == 0 && len(d.queue) == 0 &&
+	ok := providerOf(d.Meta) == "claude" && d.State == Done && d.p != nil && !d.idleFrom.IsZero() && d.editing == 0 && len(d.queue) == 0 &&
 		idleCompactDue(clock().Sub(d.idleFrom), d.ctxUsed, busy, d.idleCompacted)
 	if !ok {
 		d.mu.Unlock()

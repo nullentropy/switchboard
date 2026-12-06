@@ -159,7 +159,7 @@ func runRemoteTurn(t *testing.T, h *Hub, a *Agent) Snapshot {
 	go a.Send("make the edit")
 	s := waitForLong(t, a, "the permission prompt from the host", func(s Snapshot) bool { return s.State == NeedsYou && len(s.Pending) == 1 })
 	a.Answer(s.Pending[0].ReqID, true, false, nil)
-	return waitForLong(t, a, "the turn to end", func(s Snapshot) bool { return s.State == Ready && strings.HasPrefix(lastAssistant(s), "decision") })
+	return waitForLong(t, a, "the turn to end", func(s Snapshot) bool { return s.State == Done && strings.HasPrefix(lastAssistant(s), "decision") })
 }
 
 func waitForLong(t *testing.T, a *Agent, what string, ok func(Snapshot) bool) Snapshot {
@@ -215,7 +215,7 @@ func claudeOnHost(t *testing.T, helper bool) {
 		t.Fatalf("slash commands from the host's account: %+v", cmds)
 	}
 	a.Stop()
-	waitForLong(t, a, "the session to end", func(s Snapshot) bool { return s.State == Stopped })
+	waitForLong(t, a, "the session to end", func(s Snapshot) bool { return s.State == Ended })
 }
 
 func TestASecondSessionInARemoteRepoGetsAWorktreeOnTheHost(t *testing.T) {
@@ -287,7 +287,7 @@ func TestAPromptOnAHelperHostSurvivesADroppedConnection(t *testing.T) {
 		t.Fatalf("after the drop: %s %d pending", st.State, len(st.Pending))
 	}
 	a.Answer(s.Pending[0].ReqID, true, false, nil)
-	got := waitForLong(t, a, "the turn to end after reconnect", func(s Snapshot) bool { return s.State == Ready && strings.HasPrefix(lastAssistant(s), "decision") })
+	got := waitForLong(t, a, "the turn to end after reconnect", func(s Snapshot) bool { return s.State == Done && strings.HasPrefix(lastAssistant(s), "decision") })
 	if !strings.Contains(lastAssistant(got), "decision allow") {
 		t.Fatalf("reply %q", lastAssistant(got))
 	}
@@ -328,7 +328,7 @@ func quitAndAdopt(t *testing.T, provider string) {
 		t.Fatalf("the replay lost the edit: %+v", s.Entries)
 	}
 	b.Answer(s.Pending[0].ReqID, true, false, nil)
-	got := waitForLong(t, b, "the adopted turn to end", func(s Snapshot) bool { return s.State == Ready && strings.HasPrefix(lastAssistant(s), "decision") })
+	got := waitForLong(t, b, "the adopted turn to end", func(s Snapshot) bool { return s.State == Done && strings.HasPrefix(lastAssistant(s), "decision") })
 	allowed := strings.Contains(lastAssistant(got), "decision allow") || strings.Contains(lastAssistant(got), "decision accept")
 	if !allowed || !strings.Contains(lastAssistant(got), "tool server ok") {
 		t.Fatalf("reply %q", lastAssistant(got))
@@ -506,7 +506,7 @@ func TestASessionUnderAnOlderHelperBuildIsAdoptedAfterAnUpdate(t *testing.T) {
 	s := waitForLong(t, b, "the prompt adopted from the old helper", func(s Snapshot) bool { return s.State == NeedsYou && len(s.Pending) == 1 })
 	b.Answer(s.Pending[0].ReqID, true, false, nil)
 	waitForLong(t, b, "the turn to end", func(s Snapshot) bool {
-		return s.State == Ready && strings.HasPrefix(lastAssistant(s), "decision allow")
+		return s.State == Done && strings.HasPrefix(lastAssistant(s), "decision allow")
 	})
 }
 
@@ -626,7 +626,7 @@ func TestAnIdleCloseOverPlainSSHEndsAgentsQuietlyAndAMessageResumes(t *testing.T
 	runRemoteTurn(t, h, a)
 	h.idleClose("vm")
 	s := waitForLong(t, a, "the agent ending with the link", func(s Snapshot) bool { return a.proc() == nil })
-	if s.State != Ready {
+	if s.State != Done {
 		t.Fatalf("state %s after an idle close between turns", s.State)
 	}
 	runRemoteTurn(t, h, a)
@@ -673,7 +673,7 @@ func TestASessionStoppedOrRemovedBeforeItsHostReturnsIsNotAdopted(t *testing.T) 
 				}
 				time.Sleep(100 * time.Millisecond)
 			}
-			if s := b.Snapshot(); b.proc() != nil || (how == "stop" && s.State != Stopped) {
+			if s := b.Snapshot(); b.proc() != nil || (how == "stop" && s.State != Ended) {
 				t.Fatalf("after the host returned: %s, process %v", s.State, b.proc() != nil)
 			}
 		})
@@ -770,7 +770,7 @@ func TestAContainerSessionUnderAnOlderHelperBuildIsAdoptedAfterAnUpdate(t *testi
 	s := waitForLong(t, b, "the prompt adopted from the old helper", func(s Snapshot) bool { return s.State == NeedsYou && len(s.Pending) == 1 })
 	b.Answer(s.Pending[0].ReqID, true, false, nil)
 	waitForLong(t, b, "the turn to end", func(s Snapshot) bool {
-		return s.State == Ready && strings.HasPrefix(lastAssistant(s), "decision allow")
+		return s.State == Done && strings.HasPrefix(lastAssistant(s), "decision allow")
 	})
 }
 
@@ -993,7 +993,7 @@ func TestASessionStoppedOrRemovedWhileItsHostIsAwayStaysEndedThroughAQuit(t *tes
 			if i := slices.IndexFunc(h2.Agents(), func(x *Agent) bool { return x.Snapshot().Meta.ID == id }); i >= 0 {
 				b := h2.Agents()[i]
 				time.Sleep(time.Second)
-				if s := b.Snapshot(); how == "remove" || s.State != Stopped || b.proc() != nil {
+				if s := b.Snapshot(); how == "remove" || s.State != Ended || b.proc() != nil {
 					t.Fatalf("after relaunch: %s, process %v", s.State, b.proc() != nil)
 				}
 			}
@@ -1089,7 +1089,7 @@ func TestAdoptingASessionDoesNotReportWhatWasReportedBeforeTheQuit(t *testing.T)
 	go a.Send("make the edit")
 	s := waitForLong(t, a, "the prompt", func(s Snapshot) bool { return s.State == NeedsYou && len(s.Pending) == 1 })
 	a.Answer(s.Pending[0].ReqID, true, false, nil)
-	waitForLong(t, a, "turn end", func(s Snapshot) bool { return s.State == Ready })
+	waitForLong(t, a, "turn end", func(s Snapshot) bool { return s.State == Done })
 	id := a.Snapshot().Meta.ID
 	h.StopAll()
 	relaunchDrop("vm")
@@ -1105,7 +1105,7 @@ func TestAdoptingASessionDoesNotReportWhatWasReportedBeforeTheQuit(t *testing.T)
 	t.Cleanup(func() { h2.StopAll() })
 	b := h2.Agents()[slices.IndexFunc(h2.Agents(), func(x *Agent) bool { return x.Snapshot().Meta.ID == id })]
 	waitHost(t)
-	got := waitForLong(t, b, "adopted ready", func(s Snapshot) bool { return s.State == Ready && s.Activity == "" && len(s.Entries) > 0 })
+	got := waitForLong(t, b, "adopted ready", func(s Snapshot) bool { return s.State == Done && s.Activity == "" && len(s.Entries) > 0 })
 	time.Sleep(2 * time.Second)
 	h2.mu.Lock()
 	rs := slices.Clone(h2.reports)

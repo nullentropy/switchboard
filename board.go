@@ -51,13 +51,13 @@ func setKids(n *caution.Node, want []*caution.Node) {
 
 var stateWords = map[string]string{
 	"need": "Needs you", "work": "Working", "bg": "Background work", "wait": "Waiting for limit",
-	"fail": "Failed", "int": "Interrupted", "done": "Done", "idle": "Ended",
+	"fail": "Failed", "int": "Interrupted", "done": "Done", "ended": "Ended",
 }
 
 var stateHelp = map[string]string{
-	"bg":   "Its turn is over, but helpers or commands it started are still running. Each one wakes it when it finishes.",
-	"wait": "A usage limit stopped its turn. Switchboard resumes it when the limit resets.",
-	"idle": "You or the dispatcher stopped it. A message picks it up again.",
+	"bg":    "Its turn is over, but helpers or commands it started are still running. Each one wakes it when it finishes.",
+	"wait":  "A usage limit stopped its turn. Switchboard resumes it when the limit resets.",
+	"ended": "You or the dispatcher stopped it. A message picks it up again.",
 }
 
 var boardSections = func() []struct{ key, title string } {
@@ -74,7 +74,7 @@ func groupOf(s State) string {
 		return "need"
 	case Working, Starting:
 		return "work"
-	case Ready:
+	case Done:
 		return "done"
 	case Failed:
 		return "fail"
@@ -85,10 +85,10 @@ func groupOf(s State) string {
 	case Background:
 		return "bg"
 	}
-	return "idle"
+	return "ended"
 }
 
-func miniGroup(g string) bool { return g == "done" || g == "idle" }
+func miniGroup(g string) bool { return g == "done" || g == "ended" }
 
 func (v *View) buildBoard() *caution.Node {
 	v.goals = caution.VStack().Gap(8).Align("start")
@@ -169,7 +169,7 @@ func (v *View) fillBoard(notes []*caution.Node) {
 
 func (v *View) display() []*Agent {
 	var out []*Agent
-	for _, g := range []string{"need", "work", "bg", "wait", "fail", "int", "done", "idle"} {
+	for _, g := range []string{"need", "work", "bg", "wait", "fail", "int", "done", "ended"} {
 		for _, a := range v.order {
 			if t := v.tiles[a]; t != nil && groupOf(t.state) == g && (v.goal == "" || t.snap.Meta.Goal == v.goal) &&
 				(t.snap.Meta.Goal == v.goal || !v.hub.GoalDone(t.snap.Meta.Goal)) &&

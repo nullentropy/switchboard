@@ -41,6 +41,10 @@ type policy struct {
 	AllowedModes []string `json:"allowedModes,omitempty"`
 	MaxSessions  int      `json:"maxSessions,omitempty"`
 	GoalCapUSD   float64  `json:"goalCapUSD,omitempty"`
+	Worktree     struct {
+		Copy  []string `json:"copy,omitempty"`
+		Setup string   `json:"setup,omitempty"`
+	} `json:"worktree,omitzero"`
 }
 
 func readPolicy(on, root string) (policy, error) {

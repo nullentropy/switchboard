@@ -66,7 +66,7 @@ func TestCodexGetsTheEffortAsConfigThenPerTurn(t *testing.T) {
 		t.Fatalf("reported effort %q, want high", s.ReportedEffort)
 	}
 	a.Answer(s.Pending[0].ReqID, true, false, nil)
-	waitFor(t, a, "turn end", func(s Snapshot) bool { return s.State == Ready })
+	waitFor(t, a, "turn end", func(s Snapshot) bool { return s.State == Done })
 
 	if err := a.SetEffort("minimal"); err != nil {
 		t.Fatal(err)

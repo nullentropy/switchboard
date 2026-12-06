@@ -111,7 +111,7 @@ func TestIdleCompactWaitsForSessionsTheDispatcherStarted(t *testing.T) {
 		}
 	}
 
-	set(mine, Ready)
+	set(mine, Done)
 	h.compactIdleDispatcher()
 	if got := drv.delivered(); len(got) != 2 {
 		t.Fatalf("did not compact once its sessions were done: sent %q", got)

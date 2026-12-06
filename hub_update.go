@@ -139,6 +139,45 @@ func (h *Hub) midTurn() []string {
 	return names
 }
 
+// a restart drops a pending question and stops helpers, so those count as busy too
+func (h *Hub) restartBusy() bool {
+	for _, a := range append([]*Agent{h.Dispatcher}, h.Agents()...) {
+		s := a.Snapshot()
+		if h.keepsRunning(s.Meta) {
+			continue
+		}
+		switch s.State {
+		case Working, Starting, Background, NeedsYou:
+			return true
+		}
+	}
+	return false
+}
+
+func (h *Hub) restartWhenIdle() {
+	if !h.idleRestart.CompareAndSwap(false, true) {
+		return
+	}
+	h.each(func(v *View) { v.updateChanged() })
+	go func() {
+		for h.idleRestart.Load() {
+			if !h.restartBusy() && h.idleRestart.CompareAndSwap(true, false) {
+				if err := h.RestartToUpdate(); err != nil {
+					h.each(func(v *View) { v.updateChanged(); v.restartFailed(err) })
+				}
+				return
+			}
+			time.Sleep(2 * time.Second)
+		}
+	}()
+}
+
+func (h *Hub) cancelIdleRestart() {
+	if h.idleRestart.CompareAndSwap(true, false) {
+		h.each(func(v *View) { v.updateChanged() })
+	}
+}
+
 // RestartToUpdate installs the staged release, stops every session, and
 // starts the new version. It returns only on failure.
 func (h *Hub) RestartToUpdate() error {

@@ -616,7 +616,7 @@ func claudeReplayUntil(a *Agent, b []byte, until time.Time) {
 		}
 		claudeReplayLine(a, m)
 	}
-	a.State = Stopped
+	a.State = Ended
 	a.Activity = ""
 }
 

@@ -159,7 +159,7 @@ func TestAnEditedPendingMessageIsDeliveredWithItsNewTextAndHoldsDeliveryWhileOpe
 		t.Fatalf("BeginEdit gave %q %v", text, ok)
 	}
 	endTurn(a)
-	waitFor(t, a, "turn end", func(s Snapshot) bool { return s.State == Ready })
+	waitFor(t, a, "turn end", func(s Snapshot) bool { return s.State == Done })
 	if got := d.delivered(); len(got) != 1 {
 		t.Fatalf("delivered %q while a pending message was being edited", got)
 	}
@@ -188,7 +188,7 @@ func TestSavingAnEmptyEditClearsThePendingMessage(t *testing.T) {
 		t.Fatalf("pending %q after saving an empty edit", queuedTexts(s))
 	}
 	endTurn(a)
-	waitFor(t, a, "turn end", func(s Snapshot) bool { return s.State == Ready })
+	waitFor(t, a, "turn end", func(s Snapshot) bool { return s.State == Done })
 	if got := d.delivered(); len(got) != 1 {
 		t.Fatalf("delivered %q", got)
 	}
@@ -258,7 +258,7 @@ func TestAMessageAfterAStopWaitsForTheStoppedAgentToExit(t *testing.T) {
 	a.drv = d
 	old := &proc{stderr: &host.Tail{Max: 10}, done: make(chan struct{})}
 	a.mu.Lock()
-	a.p, a.State = old, Ready
+	a.p, a.State = old, Done
 	a.mu.Unlock()
 	a.Stop()
 	a.Send("one more thing")
@@ -297,7 +297,7 @@ func TestAStopDoesNotSendWhatWasQueuedBeforeIt(t *testing.T) {
 	d.mu.Lock()
 	sent := len(d.sent)
 	d.mu.Unlock()
-	if s := a.Snapshot(); sent != 0 || s.State != Stopped || a.proc() != nil {
+	if s := a.Snapshot(); sent != 0 || s.State != Ended || a.proc() != nil {
 		t.Fatalf("after a Stop: %s, %d sent, process %v", s.State, sent, a.proc() != nil)
 	}
 }
@@ -309,7 +309,7 @@ func TestMovingAnEditToAnotherPendingMessageKeepsDeliveryHeld(t *testing.T) {
 	q := a.Snapshot().Queued
 	a.BeginEdit(q[0].ID)
 	endTurn(a)
-	waitFor(t, a, "turn end", func(s Snapshot) bool { return s.State == Ready })
+	waitFor(t, a, "turn end", func(s Snapshot) bool { return s.State == Done })
 	if text, ok := a.SwitchEdit(q[0].ID, q[1].ID); !ok || text != "Mind the Vogons" {
 		t.Fatalf("SwitchEdit gave %q %v", text, ok)
 	}

@@ -347,8 +347,22 @@ func (p *settingsPane) general() {
 		p.toggle("Show sessions that need you in the menu bar", "Lists each waiting session with its question or request. Allow, deny or pick an answer from the menu.",
 			func(s Settings) bool { return s.MenuBar }, func(s *Settings, b bool) { s.MenuBar = b })
 	}
+	if platform.HasNotifications {
+		p.section("Notify me when", "Shown while Switchboard is in the background.")
+		for _, e := range notifyEvents {
+			p.toggle(e.label, e.help, func(s Settings) bool { return !slices.Contains(s.NotifyOff, e.key) }, func(s *Settings, b bool) {
+				s.NotifyOff = slices.DeleteFunc(slices.Clone(s.NotifyOff), func(k string) bool { return k == e.key })
+				if !b {
+					s.NotifyOff = append(s.NotifyOff, e.key)
+				}
+			})
+		}
+	}
+	p.section("Branches", "")
+	p.toggle("Pull requests and merges", "Adds pull request, checks and merge actions to a worktree session's menu. Uses gh or glab when installed, and a local squash merge for other remotes.",
+		func(s Settings) bool { return s.Finish }, func(s *Settings, b bool) { s.Finish = b })
 	p.section("Chrome", "")
-	p.toggle("Let Claude sessions use Chrome", "", func(s Settings) bool { return s.Chrome }, func(s *Settings, b bool) { s.Chrome = b })
+	p.toggle("Let Claude sessions use Chrome", "Lets Claude sessions use your Chrome and its logins.", func(s Settings) bool { return s.Chrome }, func(s *Settings, b bool) { s.Chrome = b })
 	p.section("Updates", "")
 	p.toggle("Update automatically", "Downloads new versions in the background. Switchboard offers a restart when one is ready.",
 		func(s Settings) bool { return !s.UpdatesOff }, func(s *Settings, b bool) { s.UpdatesOff = !b })

@@ -9,6 +9,7 @@ import (
 )
 
 type cleanSession struct {
+	a           *Agent
 	title, goal string
 	finished    bool
 	open        string
@@ -16,7 +17,7 @@ type cleanSession struct {
 
 type cleanPlan struct {
 	goals    []string
-	sessions []string
+	sessions []cleanSession
 	held     []string
 }
 
@@ -28,8 +29,10 @@ func planCleanup(list []cleanSession) cleanPlan {
 	for _, s := range list {
 		if s.goal != "" {
 			byGoal[s.goal] = append(byGoal[s.goal], s)
+		} else if s.finished && s.open != "" {
+			p.held = append(p.held, s.title+" has "+s.open)
 		} else if s.finished {
-			p.sessions = append(p.sessions, s.title)
+			p.sessions = append(p.sessions, s)
 		}
 	}
 	for _, g := range slices.Sorted(maps.Keys(byGoal)) {
@@ -49,7 +52,7 @@ func planCleanup(list []cleanSession) cleanPlan {
 			p.goals = append(p.goals, g)
 		}
 	}
-	slices.Sort(p.sessions)
+	slices.SortFunc(p.sessions, func(a, b cleanSession) int { return strings.Compare(a.title, b.title) })
 	return p
 }
 
@@ -59,23 +62,16 @@ func (p cleanPlan) tip() string {
 		lines = append(lines, "Close "+andList(p.goals)+" and remove "+map[bool]string{true: "its", false: "their"}[len(p.goals) == 1]+" sessions.")
 	}
 	if len(p.sessions) > 0 {
-		lines = append(lines, "Remove "+andList(p.sessions)+".")
+		var titles []string
+		for _, s := range p.sessions {
+			titles = append(titles, s.title)
+		}
+		lines = append(lines, "Remove "+andList(titles)+".")
 	}
 	if len(p.held) > 0 {
 		lines = append(lines, "Left alone because of unsaved work: "+strings.Join(p.held, "; ")+".")
 	}
 	return strings.Join(lines, " ")
-}
-
-func (p cleanPlan) ask() string {
-	var parts []string
-	if len(p.goals) > 0 {
-		parts = append(parts, "close the goals "+andList(p.goals)+" and stop and remove their sessions")
-	}
-	if len(p.sessions) > 0 {
-		parts = append(parts, "stop and remove the finished sessions "+andList(p.sessions))
-	}
-	return "Clean up the wall: " + strings.Join(parts, ", and ") + ". Leave every other session and goal alone."
 }
 
 func andList(xs []string) string {
@@ -88,9 +84,10 @@ func andList(xs []string) string {
 	return strings.Join(xs[:len(xs)-1], ", ") + " and " + xs[len(xs)-1]
 }
 
+// interrupted is not finished because a restart marks every mid-turn session interrupted
 func finished(s State) bool {
-	switch groupOf(s) {
-	case "done", "fail", "int", "idle":
+	switch s {
+	case Done, Ended, Failed:
 		return true
 	}
 	return false
@@ -166,23 +163,37 @@ func unpushed(m Meta, files []fileWork) int {
 
 func (h *Hub) cleanupPlan() cleanPlan {
 	var list []cleanSession
-	var agents []*Agent
 	busy := map[string]bool{}
 	for _, a := range h.Agents() {
 		if a == h.Dispatcher {
 			continue
 		}
 		s := a.Snapshot()
-		list = append(list, cleanSession{title: s.Meta.Title, goal: s.Meta.Goal, finished: finished(s.State)})
-		agents = append(agents, a)
+		list = append(list, cleanSession{a: a, title: s.Meta.Title, goal: s.Meta.Goal, finished: finished(s.State)})
 		busy[s.Meta.Goal] = busy[s.Meta.Goal] || !finished(s.State)
 	}
-	for i, a := range agents {
-		if g := list[i].goal; g != "" && !busy[g] {
-			list[i].open = h.openWork(a)
+	for i, s := range list {
+		if s.finished && (s.goal == "" || !busy[s.goal]) {
+			list[i].open = h.openWork(s.a)
 		}
 	}
 	return planCleanup(list)
+}
+
+func (h *Hub) cleanWall() {
+	p := h.cleanupPlan()
+	for _, g := range p.goals {
+		h.RemoveGoal(g, true, true)
+	}
+	for _, s := range p.sessions {
+		m := s.a.Snapshot().Meta
+		drop := false
+		if m.Worktree != "" {
+			left, err := worktreeLeftovers(m)
+			drop = err == nil && left == ""
+		}
+		h.Remove(s.a, drop)
+	}
 }
 
 const cleanRecheck = time.Minute

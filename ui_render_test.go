@@ -59,7 +59,7 @@ func uiRenderFixture(t *testing.T) *uiWorld {
 	w.zaphod = wallSession(t, h, Meta{Title: "Zaphod Beeblebrox", Provider: "gemini", Cwd: "/heart-of-gold"})
 	w.zaphod.State, w.zaphod.Cost, w.zaphod.TurnFrom, w.zaphod.Activity = Working, 12, now.Add(-5*time.Second), "Read improbability.go"
 	w.trillian = wallSession(t, h, Meta{Title: "Trillian", Provider: "claude", Cwd: "/heart-of-gold"})
-	w.trillian.State = Ready
+	w.trillian.State = Done
 	w.marvin = wallSession(t, h, Meta{Title: "Marvin", Provider: "claude", Cwd: "/heart-of-gold"})
 	w.marvin.State, w.marvin.Err = Failed, "Brain the size of a planet"
 	h.limits = map[string]Limits{
@@ -315,7 +315,7 @@ func TestUIRenderCapsTheSlotAt2000Nodes(t *testing.T) {
 		w.h.agents = nil
 		w.h.mu.Unlock()
 		for i := range c.sessions {
-			uiSet(wallSession(t, w.h, Meta{Title: fmt.Sprintf("Golgafrinchan %d", i), Cwd: "/ark-b"}), Ready, 0)
+			uiSet(wallSession(t, w.h, Meta{Title: fmt.Sprintf("Golgafrinchan %d", i), Cwd: "/ark-b"}), Done, 0)
 		}
 		n, err := renderUI(w.v, w.act, ui.Slots["board"], w.data(), nil)
 		if c.ok {

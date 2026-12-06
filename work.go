@@ -71,7 +71,7 @@ func (h *Hub) work(a *Agent) sessionWork {
 }
 
 func workOf(s Snapshot, others []Meta, edited ...string) sessionWork {
-	in := repo.WorkIn{Cwd: s.Meta.Cwd, Repo: s.Meta.Repo, Worktree: s.Meta.Worktree, WorkBranch: s.Meta.WorkBranch,
+	in := repo.WorkIn{Cwd: s.Meta.Cwd, Repo: s.Meta.Repo, Worktree: s.Meta.Worktree, WorkBranch: s.Meta.WorkBranch, Ignored: s.Meta.SetupIgnored,
 		Checkpoints: s.Meta.Checkpoints, Touched: s.Meta.Touched, Edited: edited}
 	for _, e := range s.Entries {
 		for _, f := range e.Diff {

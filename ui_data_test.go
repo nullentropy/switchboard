@@ -65,7 +65,7 @@ func TestUIDataSessionRowHasTheListSessionsFieldsAndNoTranscript(t *testing.T) {
 
 func TestUIDataElapsedCountsOnlyWhileATurnIsLive(t *testing.T) {
 	h, now := uiFixture(t)
-	for _, st := range []State{Starting, Working, NeedsYou, Ready, Background, Failed} {
+	for _, st := range []State{Starting, Working, NeedsYou, Done, Background, Failed} {
 		a := uiSet(wallSession(t, h, Meta{Title: st.String(), Cwd: "/heart-of-gold"}), st, 0)
 		a.TurnFrom = now.Add(-3 * time.Minute)
 	}
@@ -83,10 +83,10 @@ func TestUIDataElapsedCountsOnlyWhileATurnIsLive(t *testing.T) {
 
 func TestUIDataListsSessionsInBoardOrderWithGroupsAndKeys(t *testing.T) {
 	h, _ := uiFixture(t)
-	zaphod := uiSet(wallSession(t, h, Meta{Title: "Zaphod", Cwd: "/heart-of-gold"}), Ready, 0)
+	zaphod := uiSet(wallSession(t, h, Meta{Title: "Zaphod", Cwd: "/heart-of-gold"}), Done, 0)
 	ford := uiSet(wallSession(t, h, Meta{Title: "Ford", Cwd: "/heart-of-gold"}), Working, 0)
 	trillian := uiSet(wallSession(t, h, Meta{Title: "Trillian", Cwd: "/heart-of-gold"}), NeedsYou, 0)
-	marvin := uiSet(wallSession(t, h, Meta{Title: "Marvin", Cwd: "/heart-of-gold"}), Stopped, 0)
+	marvin := uiSet(wallSession(t, h, Meta{Title: "Marvin", Cwd: "/heart-of-gold"}), Ended, 0)
 	eddie := uiSet(wallSession(t, h, Meta{Title: "Eddie", Cwd: "/heart-of-gold"}), Background, 0)
 	slarti := uiSet(wallSession(t, h, Meta{Title: "Slartibartfast", Cwd: "/heart-of-gold"}), Failed, 0)
 	fenchurch := uiSet(wallSession(t, h, Meta{Title: "Fenchurch", Cwd: "/heart-of-gold"}), Interrupted, 0)
@@ -94,7 +94,7 @@ func TestUIDataListsSessionsInBoardOrderWithGroupsAndKeys(t *testing.T) {
 	starting := uiSet(wallSession(t, h, Meta{Title: "Deep Thought", Cwd: "/heart-of-gold"}), Starting, 0)
 	var extra []*Agent
 	for i := range 2 {
-		extra = append(extra, uiSet(wallSession(t, h, Meta{Title: fmt.Sprintf("Vogon %d", i), Cwd: "/heart-of-gold"}), Stopped, 0))
+		extra = append(extra, uiSet(wallSession(t, h, Meta{Title: fmt.Sprintf("Vogon %d", i), Cwd: "/heart-of-gold"}), Ended, 0))
 	}
 
 	d := uiData(h, uiViewState{Selected: ford})
@@ -135,7 +135,7 @@ func TestUIDataEmptyWallHasEmptyListsAndZeroTotals(t *testing.T) {
 	if len(d["sessions"].([]any)) != 0 || len(d["goals"].([]any)) != 0 || len(d["limits"].([]any)) != 0 {
 		t.Fatalf("empty wall: %v", d)
 	}
-	for _, g := range uiGroups {
+	for _, g := range []string{"need", "work", "bg", "wait", "fail", "int", "done", "idle"} {
 		if l, ok := d["groups"].(map[string]any)[g].([]any); !ok || len(l) != 0 {
 			t.Fatalf("groups.%s = %#v", g, d["groups"].(map[string]any)[g])
 		}
@@ -150,8 +150,8 @@ func TestUIDataFiltersMatchTheBoardWhileGoalsAndTotalsCountEverySession(t *testi
 	h, _ := uiFixture(t)
 	arthur := uiSet(wallSession(t, h, Meta{Title: "Arthur", Cwd: "/galaxy/earth", Goal: "Find the Question"}), Working, 1.25)
 	ford := uiSet(wallSession(t, h, Meta{Title: "Ford", Cwd: "/galaxy/betelgeuse", Goal: "Find the Question"}), NeedsYou, 2)
-	zaphod := uiSet(wallSession(t, h, Meta{Title: "Zaphod", Cwd: "/galaxy/betelgeuse", Goal: "Steal the Heart of Gold"}), Ready, 0.5)
-	marvin := uiSet(wallSession(t, h, Meta{Title: "Marvin", Cwd: "/galaxy/earth"}), Ready, 0.25)
+	zaphod := uiSet(wallSession(t, h, Meta{Title: "Zaphod", Cwd: "/galaxy/betelgeuse", Goal: "Steal the Heart of Gold"}), Done, 0.5)
+	marvin := uiSet(wallSession(t, h, Meta{Title: "Marvin", Cwd: "/galaxy/earth"}), Done, 0.25)
 	h.doneGoals["Steal the Heart of Gold"] = time.Now()
 
 	d := uiData(h, uiViewState{})

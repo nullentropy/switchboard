@@ -137,6 +137,7 @@ type View struct {
 	limitWs                    []float64
 	spentW, compactW           float64
 	idle                       idleFX
+	recapSeen                  map[string]bool
 }
 
 func mountView(hub *Hub, native bool) func(s *caution.Session) *caution.Node {
@@ -258,7 +259,10 @@ func (v *View) build() *caution.Node {
 	v.newBtn = caution.Button(v.newLong).Primary().Tip("Or double-click empty space").OnClick(v.openNew)
 	v.cleanBtn = caution.Button(cleanText).OnClick(func() {
 		if v.clean.any() {
-			go v.hub.Dispatcher.Send(v.clean.ask())
+			go func() {
+				v.hub.cleanWall()
+				v.s.Update(func() { v.checkCleanup(false) })
+			}()
 		}
 	})
 	v.headRight = caution.HStack().Gap(rightGap).Align("center").Anchor(caution.A{Right: px(headerPadR), CenterY: px(0)})
@@ -838,7 +842,16 @@ func (v *View) showDialog(d *caution.Node) {
 var (
 	modes      = []string{"default", "acceptEdits", "auto", "plan", "bypassPermissions"}
 	modeLabels = []string{"Ask first", "Accept edits", "Auto", "Plan", "Bypass permissions"}
+	modeHelp   = []string{
+		"Asks before every edit and command.",
+		"Edits files without asking and asks before commands.",
+		"Claude decides what to ask about. Codex and Gemini treat this as Accept edits.",
+		"Writes a plan for you to approve before it edits anything.",
+		"Runs everything without asking.",
+	}
 )
+
+const bypassWarning = "That includes deleting files and pushing code. Use it in a container or a throwaway checkout."
 
 func indexOf(xs []string, x string) int {
 	for i, y := range xs {
@@ -862,7 +875,7 @@ func (v *View) openNew() {
 	if len(recent) > 0 {
 		cwd = recent[0]
 	} else {
-		cwd, _ = os.Getwd()
+		cwd, _ = os.UserHomeDir()
 	}
 	model, effort, mode, provider := set.Model, set.Effort, set.Mode, set.Provider
 	on, account := "", ""
@@ -875,14 +888,16 @@ func (v *View) openNew() {
 	for _, f := range []*caution.Node{folder, prompt} {
 		f.OnInput(func(string) {})
 	}
+	relayout, refillAccounts := func() {}, func() {}
+	hasEffort, agentCount, accountCount := true, 2, 1
 	effortBox := caution.Panel().H(32)
 	pickEffort := func() {
 		effortBox.Clear()
 		opts := v.hub.efforts(provider, model)
+		hasEffort = opts != nil
+		relayout()
 		if opts == nil {
 			effort = ""
-			effortBox.Add(caution.Label(providerName(provider) + " has no effort setting").FontSize(13).Color("$inkFaint").
-				Anchor(caution.A{Left: px(0), CenterY: px(0)}))
 			return
 		}
 		if !slices.Contains(opts, effort) {
@@ -929,9 +944,13 @@ func (v *View) openNew() {
 			if on == cloudHost {
 				where = ""
 			}
+			agentCount = 2
+			relayout()
 			agentLine("No coding agent is installed on " + hostLabel(where))
 			return
 		}
+		agentCount = len(agents)
+		relayout()
 		if !slices.Contains(agents, provider) {
 			provider, model = agents[0], ""
 			pickModel()
@@ -947,6 +966,7 @@ func (v *View) openNew() {
 			}
 			provider = agents[i]
 			pickModel()
+			refillAccounts()
 		}).Anchor(fill()))
 	}
 	loadAgents := func() {
@@ -955,6 +975,8 @@ func (v *View) openNew() {
 			return
 		}
 		want, env := on, set.accountEnv(on, account)
+		agentCount = 2
+		relayout()
 		agentLine("Checking " + want + "…")
 		go func() {
 			var agents []string
@@ -976,28 +998,78 @@ func (v *View) openNew() {
 		}()
 	}
 	loadAgents()
-	modeSel := caution.Select(modeLabels, indexOf(modes, mode)).OnSelect(func(i int) { mode = modes[i] })
+	modeNote := caution.Label(modeHelp[max(0, indexOf(modes, mode))]).FontSize(12).Color("$inkFaint").Wrap()
+	modeH := 70.0
+	modeSel := caution.Select(modeLabels, indexOf(modes, mode)).OnSelect(func(i int) {
+		mode, modeH = modes[i], 70
+		if mode == "bypassPermissions" {
+			modeH = 104
+			modeNote.SetText(modeHelp[i] + " " + bypassWarning).SetColor("$stFail")
+		} else {
+			modeNote.SetText(modeHelp[i]).SetColor("$inkFaint")
+		}
+		relayout()
+	})
+	modeBox := caution.VStack().Gap(4).Align("stretch").Kids(modeSel, modeNote)
 
 	goalF := caution.TextField("").Placeholder("Optional: groups sessions working toward one thing")
 	goalF.OnInput(func(string) {})
 	wt := v.hub.RepoBusy("", expandHome(cwd))
-	wtBox := caution.Checkbox("Separate worktree on a new branch", wt).OnToggle(func(b bool) { wt = b })
-	var busy busyCheck
+	wtBox := caution.Checkbox("Separate worktree on a new branch", wt).OnToggle(func(b bool) {
+		wt = b
+		relayout()
+	})
+	base, hasBases := "", false
+	baseBox := caution.Panel().H(32)
+	var busy, bases busyCheck
+	loadBases := func(dir string) {
+		n := bases.gen.Add(1)
+		base, hasBases = "", false
+		relayout()
+		if on == cloudHost {
+			return
+		}
+		want := on
+		go func() {
+			b, err := opsOn(want).Bases(dir)
+			v.s.Update(func() {
+				if bases.gen.Load() != n || err != nil {
+					return
+				}
+				first := "HEAD (default)"
+				if b.Default != "" {
+					first = b.Default + " (default)"
+				}
+				values := append(append([]string{""}, b.Local...), b.Remote...)
+				labels := append([]string{first}, values[1:]...)
+				baseBox.Clear()
+				baseBox.Add(caution.Select(labels, 0).OnSelect(func(i int) { base = values[i] }).Anchor(fill()))
+				hasBases = true
+				relayout()
+			})
+		}()
+	}
 	pickFolder := func(s string) {
 		switch on {
 		case "":
-			wt = v.hub.RepoBusy("", expandHome(strings.TrimSpace(s)))
+			dir := expandHome(strings.TrimSpace(s))
+			wt = v.hub.RepoBusy("", dir)
 			wtBox.SetChecked(wt)
+			loadBases(dir)
 		case cloudHost:
+			loadBases("")
 		default:
 			v.checkBusy(&busy, on, strings.TrimSpace(s), func(b bool) {
 				wt = b
 				wtBox.SetChecked(wt)
+				relayout()
 			})
+			loadBases(strings.TrimSpace(s))
 		}
 	}
 	folder.OnInput(pickFolder)
 	folderBox := caution.Panel().H(32)
+	folderRow := caution.HStack().Gap(8).Align("center").Kids(folderBox.Fill(1))
 	fillFolders := func(recent []string) {
 		folderBox.Clear()
 		if len(recent) == 0 {
@@ -1041,7 +1113,24 @@ func (v *View) openNew() {
 				names = append(names, a.Name)
 			}
 		}
-		accountBox.Add(caution.Select(names, 0).OnSelect(func(i int) {
+		accountCount = len(names)
+		relayout()
+		labels, pick := slices.Clone(names), 0
+		if on != cloudHost {
+			rooms := v.hub.accountRooms(on, cmpOr(provider, "claude"))
+			for i, r := range rooms {
+				if i < len(labels) && r.room >= 0 {
+					labels[i] += fmt.Sprintf("  (%.0f%% used)", 100-r.room)
+				}
+			}
+			if best, ok := bestRoom(rooms); ok && best.room >= 0 {
+				pick = max(0, indexOf(names, accountLabel(best.name)))
+				if best.name != "" {
+					account = best.name
+				}
+			}
+		}
+		accountBox.Add(caution.Select(labels, pick).OnSelect(func(i int) {
 			account = ""
 			if i > 0 {
 				account = names[i]
@@ -1049,9 +1138,17 @@ func (v *View) openNew() {
 		}).Anchor(fill()))
 	}
 	fillAccounts()
+	refillAccounts = fillAccounts
 	hostNames, hostLabels := v.hub.newSessionHosts()
+	var browse *caution.Node
 	hostSel := caution.Select(hostLabels, 0).OnSelect(func(i int) {
 		on = hostNames[i]
+		if browse != nil {
+			browse.Remove()
+			if on == "" {
+				folderRow.Add(browse)
+			}
+		}
 		fillAccounts()
 		pickModel()
 		loadAgents()
@@ -1065,7 +1162,7 @@ func (v *View) openNew() {
 	starting := false
 	start := func() {
 		if on != "" {
-			v.startRemote(on, account, valueOf(folder), provider, model, effort, mode, strings.TrimSpace(valueOf(goalF)), valueOf(prompt), wt, errL, &starting)
+			v.startRemote(on, account, valueOf(folder), provider, model, effort, mode, strings.TrimSpace(valueOf(goalF)), valueOf(prompt), base, wt, errL, &starting)
 			return
 		}
 		dir := expandHome(strings.TrimSpace(valueOf(folder)))
@@ -1078,7 +1175,7 @@ func (v *View) openNew() {
 			return
 		}
 		v.hub.UpdateSettings(func(s *Settings) { s.Model, s.Effort, s.Mode, s.Provider = model, effort, mode, provider })
-		a, err := v.hub.New(Meta{Provider: provider, Title: titleFrom(valueOf(prompt), dir), Cwd: dir, Account: account, Model: model, Effort: effort, Mode: mode, Goal: strings.TrimSpace(valueOf(goalF))}, wt)
+		a, err := v.hub.New(Meta{Provider: provider, Title: titleFrom(valueOf(prompt), dir), Cwd: dir, Account: account, Model: model, Effort: effort, Mode: mode, Goal: strings.TrimSpace(valueOf(goalF)), Base: base}, wt)
 		if err != nil {
 			errL.SetText(err.Error())
 			return
@@ -1094,21 +1191,72 @@ func (v *View) openNew() {
 		f.OnSubmit(func(string) { start() })
 	}
 
+	if platform.HasFileDialog {
+		browse = caution.Button("Browse…").OnClick(func() {
+			go func() {
+				dir, err := platform.ChooseFolder("Choose a folder")
+				if err != nil || dir == "" {
+					return
+				}
+				v.s.Update(func() {
+					folderBox.Clear()
+					folderBox.Add(folder.Anchor(fill()))
+					folder.SetValue(dir)
+					pickFolder(dir)
+				})
+			}()
+		})
+		folderRow.Add(browse)
+	}
 	lbl := func(s string) *caution.Node { return caution.Label(s).FontSize(13).Color("$inkDim") }
 	form := caution.Grid([]caution.GridCol{{Px: 90}, {Weight: 1, Align: "stretch"}}).ColGap(12).RowGap(10).
-		Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)}).Kids(
-		lbl("Host"), hostSel,
-		lbl("Folder"), folderBox,
-		lbl("Account"), accountBox,
-		lbl("Agent"), provBox,
-		lbl("Model"), modelBox,
-		lbl("Effort"), effortBox,
-		lbl("Permissions"), modeSel,
-		lbl("Goal"), goalF,
-		lbl("Worktree"), wtBox,
-		lbl("Prompt"), prompt,
-	)
-	d := caution.Dialog("New session").CardSize(560, 596).Kids(
+		Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)})
+	d := caution.Dialog("New session")
+	type formRow struct {
+		label string
+		box   *caution.Node
+		h     *float64
+		show  func() bool
+	}
+	always := func() bool { return true }
+	field, check, text := 32.0, 20.0, 112.0
+	rows := []formRow{
+		{"Host", hostSel, &field, func() bool { return len(hostNames) > 1 }},
+		{"Folder", folderRow, &field, always},
+		{"Account", accountBox, &field, func() bool { return accountCount > 1 }},
+		{"Agent", provBox, &field, func() bool { return agentCount > 1 }},
+		{"Model", modelBox, &field, always},
+		{"Effort", effortBox, &field, func() bool { return hasEffort }},
+		{"Permissions", modeBox, &modeH, always},
+		{"Goal", goalF, &field, always},
+		{"Worktree", wtBox, &check, always},
+		{"Base", baseBox, &field, func() bool { return wt && hasBases }},
+		{"Prompt", prompt, &text, always},
+	}
+	shown := ""
+	relayout = func() {
+		var key strings.Builder
+		for _, r := range rows {
+			fmt.Fprint(&key, r.show(), *r.h)
+		}
+		if key.String() == shown {
+			return
+		}
+		shown = key.String()
+		form.Clear()
+		h := 108.0
+		for _, r := range rows {
+			if r.show() {
+				form.Add(lbl(r.label))
+				form.Add(r.box)
+				h += *r.h + 10
+			}
+		}
+		d.CardSize(560, h)
+	}
+	relayout()
+	loadBases(expandHome(strings.TrimSpace(valueOf(folder))))
+	d.Kids(
 		form,
 		errL.Anchor(caution.A{Left: px(20), Bottom: px(26)}),
 		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(20)}).Kids(
@@ -1164,7 +1312,10 @@ func (v *View) updateChanged() {
 func (v *View) drawUpdate() {
 	v.updateBox.Clear()
 	v.updateLabel = ""
-	if tag := v.hub.UpdateReady(); tag != "" {
+	if tag := v.hub.UpdateReady(); tag != "" && v.hub.idleRestart.Load() {
+		v.updateLabel = "Restarts when idle"
+		v.updateBox.Add(caution.Button(v.updateLabel).Tip("Restarts into " + strings.TrimPrefix(tag, "v") + " once every session is idle").OnClick(v.restartToUpdate))
+	} else if tag != "" {
 		v.updateLabel = "Update " + strings.TrimPrefix(tag, "v") + " ready"
 		v.updateBox.Add(caution.Button(v.updateLabel).Tip("Restart Switchboard into the new version").OnClick(v.restartToUpdate))
 	}
@@ -1390,29 +1541,41 @@ func (v *View) confirmRestart(tag string) {
 		return
 	}
 	names := v.hub.midTurn()
-	if len(names) == 0 {
+	if len(names) == 0 && !v.hub.restartBusy() {
 		v.closeDialog()
 		go v.restartNow()
 		return
 	}
 	head := "Restarting stops the turn these sessions are in. You can resume them after."
-	v.showDialog(caution.Dialog("Restart to update to "+strings.TrimPrefix(tag, "v")+"?").CardSize(460, 150+18*float64(len(names))).Kids(
+	if len(names) == 0 {
+		head = "Restarting stops a session that is waiting on you or running helpers."
+	}
+	waiting := v.hub.idleRestart.Load()
+	idle := caution.Button("Restart when idle").Primary().OnClick(func() { v.closeDialog(); v.hub.restartWhenIdle() })
+	if waiting {
+		head = "Switchboard will restart once every session is idle. " + head
+		idle = caution.Button("Don't restart").OnClick(func() { v.closeDialog(); v.hub.cancelIdleRestart() })
+	}
+	v.showDialog(caution.Dialog("Restart to update to "+strings.TrimPrefix(tag, "v")+"?").CardSize(480, 168+18*float64(len(names))).Kids(
 		caution.VStack().Gap(8).Align("stretch").Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)}).Kids(
 			caution.Label(head).FontSize(13).Color("$inkDim").Wrap(),
 			caution.Label(strings.Join(names, "\n")).FontSize(13).Wrap(),
 		),
 		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(20)}).Kids(
 			caution.Button("Cancel").OnClick(v.closeDialog),
-			caution.Button("Restart").Primary().OnClick(func() { v.closeDialog(); go v.restartNow() }),
+			caution.Button("Restart now").OnClick(func() { v.closeDialog(); v.hub.cancelIdleRestart(); go v.restartNow() }),
+			idle,
 		),
 	))
 }
 
 func (v *View) restartNow() {
-	err := v.hub.RestartToUpdate()
-	if err == nil {
-		return
+	if err := v.hub.RestartToUpdate(); err != nil {
+		v.restartFailed(err)
 	}
+}
+
+func (v *View) restartFailed(err error) {
 	v.s.Update(func() {
 		v.showDialog(caution.Dialog("Could not update").CardSize(460, 160).Kids(
 			caution.Label(err.Error()+". Switchboard is still running the current version.").FontSize(13).Color("$inkDim").Wrap().

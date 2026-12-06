@@ -64,7 +64,7 @@ func stateIcon(s State) string {
 		return icLoader
 	case NeedsYou:
 		return icHand
-	case Ready:
+	case Done:
 		return icCheck
 	case Failed:
 		return icFail

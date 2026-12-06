@@ -316,10 +316,14 @@ func (h *Hub) sessionMCPArgsFor(a *Agent, url string) []string {
 		cfg = []string{"--mcp-config", path}
 	}
 	allowed := widgetToolFull + "," + annotateToolFull
+	prompt := sessionPrompt
 	if browserAllowed(a.Snapshot().Meta) {
 		allowed += "," + browserToolNames()
+		if h.Settings().Chrome {
+			prompt += " " + twoBrowsersPrompt
+		}
 	}
-	return append(cfg, "--allowedTools", allowed, "--append-system-prompt", sessionPrompt)
+	return append(cfg, "--allowedTools", allowed, "--append-system-prompt", prompt)
 }
 
 type rpcReq struct {
@@ -491,6 +495,7 @@ var toolDefs = []map[string]any{
 			"effort":          strProp("Reasoning effort. claude: low, medium, high, xhigh or max. codex: what the model supports, from none, minimal, low, medium, high, xhigh, max and ultra. gemini has no effort setting and refuses this. Leave out for the agent's default."),
 			"permission_mode": strProp("default, acceptEdits, auto or plan. Leave out for the user's default, lowered to fit the repo's .switchboard.json allowedModes. A mode that file does not allow is refused. A mode above the user's default, or a folder outside the repos of sessions on the wall, waits until the user allows it in the window, and fails if the user declines."),
 			"worktree":        map[string]any{"type": "boolean", "description": "true runs it in its own git worktree on a new branch; false runs it in the folder itself, even when another session already works in that repository. Leave out to get a worktree only when another session already works in the repository."},
+			"base":            strProp("The branch a new worktree starts from, such as origin/feature or a local branch name, or leave out for origin's default branch."),
 		}, "folder", "prompt", "title")},
 	{"name": "set_goal_done", "description": "Mark a goal done, or reopen it. Only when the user asks: a goal whose tasks have all finished stays open until the user closes it. Done is the goal's own state, separate from its sessions finishing their turns. Marking it done stops every session in it, keeps their conversations, and hides the goal and its sessions from the wall until it is reopened. A goal also reopens when one of its sessions starts a turn or a new session is started with its name.",
 		"inputSchema": obj(map[string]any{
@@ -773,7 +778,7 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		}
 		m.hub.slotMu.Lock()
 		full := m.hub.slotFor(on, repoRoot(on, dir))
-		a, err := m.hub.New(Meta{Provider: prov, Title: str("title"), Cwd: dir, Host: on, Account: account, Model: str("model"), Effort: effort, Mode: mode, Parent: "dispatcher", Goal: goal, Brief: prompt}, wt)
+		a, err := m.hub.New(Meta{Provider: prov, Title: str("title"), Cwd: dir, Host: on, Account: account, Model: str("model"), Effort: effort, Mode: mode, Parent: "dispatcher", Goal: goal, Brief: prompt, Base: str("base")}, wt)
 		if err == nil && full == "" {
 			a.mu.Lock()
 			a.claimed = true
@@ -791,6 +796,11 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		if s.Meta.WorkBranch != "" {
 			where += " on its own branch " + s.Meta.WorkBranch
 		}
+		a.mu.Lock()
+		if a.startNote != "" {
+			where += ". " + strings.TrimSuffix(a.startNote, ".")
+		}
+		a.mu.Unlock()
 		if full != "" {
 			m.hub.holdForSlot(a)
 			return fmt.Sprintf("Queued %s (%s) in %s: %s. Its first prompt is held and it starts by itself when a session finishes its turn.", s.Meta.Title, s.Meta.ID, where, full), nil
@@ -989,7 +999,7 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 			return "", err
 		}
 		s := a.Snapshot()
-		if s.State != Stopped {
+		if s.State != Ended {
 			return "", fmt.Errorf("%s is %s; stop it first, only an Ended session can be removed", s.Meta.Title, s.State)
 		}
 		if s.Meta.Worktree != "" {

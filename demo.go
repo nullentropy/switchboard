@@ -329,7 +329,7 @@ func (h *Hub) runDemo(n int) {
 		j := demoJobs[p.title]
 		a := newAgent(h, Meta{ID: newID(), Provider: p.provider, Title: p.title,
 			Cwd: filepath.Join(home, "code", p.folder), Mode: "default", Created: time.Now()})
-		a.State = Ready
+		a.State = Done
 		a.Branch = p.branch
 		if i == 0 {
 			if dir := demoRepo(); dir != "" {
@@ -397,7 +397,7 @@ func (h *Hub) runDemo(n int) {
 	nj := demoJobs["release-notes"]
 	notes := newAgent(h, Meta{ID: newID(), Title: "release-notes", Goal: "Release 2.4",
 		Cwd: filepath.Join(home, "code", "web-app"), Mode: "default", Created: now.Add(-40 * time.Minute)})
-	notes.State = Ready
+	notes.State = Done
 	notes.Branch = "release-2.4"
 	notes.Cost = 0.84
 	notes.Entries = []Entry{
@@ -406,7 +406,7 @@ func (h *Hub) runDemo(n int) {
 	}
 	h.agents = append(h.agents, notes)
 	h.doneGoals["Release 2.4"] = now.Add(-12 * time.Minute)
-	h.Dispatcher.State = Ready
+	h.Dispatcher.State = Done
 	h.Dispatcher.Entries = []Entry{
 		{Kind: EntryUser, Text: "Ship SSO. Fix the login redirect in web-app, add the SAML callback, and write the setup guide."},
 		{Kind: EntryTool, Tool: "mcp__switchboard__system_load", Detail: "load 2.1 of 10 cores"},
@@ -550,7 +550,7 @@ func (a *Agent) demoTurn(rng *rand.Rand) {
 		sleep(1500, 4500)
 	}
 	a.mu.Lock()
-	a.State = Ready
+	a.State = Done
 	a.station = ""
 	a.Activity = ""
 	a.subs = nil
@@ -614,7 +614,7 @@ func (a *Agent) demoSay(pause time.Duration, activity string, e Entry) {
 func (a *Agent) demoDone(text string) {
 	a.mu.Lock()
 	a.addEntry(Entry{Kind: EntryAssistant, Text: text})
-	a.State = Ready
+	a.State = Done
 	a.Activity = ""
 	a.station = ""
 	a.mu.Unlock()

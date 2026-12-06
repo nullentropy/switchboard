@@ -127,7 +127,7 @@ func TestTheEarliestDueSessionResumesFirst(t *testing.T) {
 	later := mk(Waiting, now.Add(-time.Minute))
 	first := mk(Waiting, now.Add(-time.Hour))
 	mk(Waiting, now.Add(time.Hour))
-	mk(Ready, now.Add(-2*time.Hour))
+	mk(Done, now.Add(-2*time.Hour))
 	if got := dueWaiting([]*Agent{later, first}, now); got != first {
 		t.Fatal("did not pick the earliest due session")
 	}
@@ -154,7 +154,7 @@ func TestCancellingAWaitLeavesTheSessionReady(t *testing.T) {
 	a, _ := busyAgent(t)
 	claudeResult(a, "You've hit your usage limit")
 	a.CancelWait()
-	if s := a.Snapshot(); s.State != Ready || !s.Meta.ResumeAt.IsZero() {
+	if s := a.Snapshot(); s.State != Done || !s.Meta.ResumeAt.IsZero() {
 		t.Fatalf("state %v, resume %v; want Ready with no resume time", s.State, s.Meta.ResumeAt)
 	}
 }

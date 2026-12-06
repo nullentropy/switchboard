@@ -34,7 +34,7 @@ func TestTheDispatcherWaitsForASlotPastTheSessionCapAndStartsWhenOneFrees(t *tes
 		t.Fatalf("start_session past the cap said %q", out)
 	}
 	arthur := h.Agents()[2]
-	if s := arthur.Snapshot(); !s.Meta.Held || s.State != Stopped || s.Meta.Brief == "" {
+	if s := arthur.Snapshot(); !s.Meta.Held || s.State != Ended || s.Meta.Brief == "" {
 		t.Fatalf("the session past the cap is held %v in %s with brief %q", s.Meta.Held, s.State, s.Meta.Brief)
 	}
 	if text, _ := statusLine(arthur.Snapshot()); !strings.Contains(text, "slot") {
@@ -42,10 +42,10 @@ func TestTheDispatcherWaitsForASlotPastTheSessionCapAndStartsWhenOneFrees(t *tes
 	}
 
 	ford.mu.Lock()
-	ford.State = Ready
+	ford.State = Done
 	ford.mu.Unlock()
 	ford.changed()
-	s := waitFor(t, arthur, "the held session to start", func(s Snapshot) bool { return !s.Meta.Held && s.State != Stopped })
+	s := waitFor(t, arthur, "the held session to start", func(s Snapshot) bool { return !s.Meta.Held && s.State != Ended })
 	if len(s.Entries) == 0 || s.Entries[0].Text != "Find the Restaurant at the End of the Universe" {
 		t.Fatalf("the released session started with %+v", s.Entries)
 	}
@@ -60,7 +60,7 @@ func TestSessionsYouStartYourselfAreNotHeldByTheCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	go a.Send("Put the kettle on")
-	waitFor(t, a, "your own session to start", func(s Snapshot) bool { return s.State != Stopped })
+	waitFor(t, a, "your own session to start", func(s Snapshot) bool { return s.State != Ended })
 }
 
 func TestTheDefaultSessionCapIsSixAndNoCapTurnsItOff(t *testing.T) {
@@ -92,11 +92,11 @@ func TestAGoalAtItsDollarCapRefusesTheDispatcherButNotYou(t *testing.T) {
 	}
 
 	trillian.SendFrom("Queued before the cap", "dispatcher")
-	if s := trillian.Snapshot(); s.State != Stopped || len(s.Queued) != 1 {
+	if s := trillian.Snapshot(); s.State != Ended || len(s.Queued) != 1 {
 		t.Fatalf("a dispatcher turn started in a capped goal: %s, %d queued", s.State, len(s.Queued))
 	}
 	go trillian.Send("I'll pay for this one")
-	waitFor(t, trillian, "your turn to start", func(s Snapshot) bool { return s.State != Stopped })
+	waitFor(t, trillian, "your turn to start", func(s Snapshot) bool { return s.State != Ended })
 
 	capped, why := h.goalCapped("Find the Question")
 	if !capped || !strings.Contains(why, "Eddie") && !strings.Contains(why, "1 session") {

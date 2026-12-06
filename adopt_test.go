@@ -133,7 +133,7 @@ func TestAnAdoptedGeminiSessionRebuildsItsHistoryAndEndsItsTurn(t *testing.T) {
 	for _, e := range s.Entries {
 		texts = append(texts, e.Text)
 	}
-	if strings.Join(texts, "|") != "earlier question|earlier answer|new answer" || s.State != Ready {
+	if strings.Join(texts, "|") != "earlier question|earlier answer|new answer" || s.State != Done {
 		t.Fatalf("%s %q", s.State, texts)
 	}
 }
@@ -157,7 +157,7 @@ func TestALinkThatDropsDuringBackgroundWorkInterruptsTheSession(t *testing.T) {
 	for _, tc := range []struct {
 		before State
 		want   State
-	}{{Ready, Ready}, {Background, Interrupted}, {Working, Interrupted}} {
+	}{{Done, Done}, {Background, Interrupted}, {Working, Interrupted}} {
 		a := wallSession(t, h, Meta{Title: "far", Cwd: "/srv/app", Host: "gone-host"})
 		p := &proc{done: make(chan struct{}), lost: true, stderr: &host.Tail{Max: 10}}
 		a.mu.Lock()
@@ -257,7 +257,7 @@ func TestAnAdoptFinishedAfterAStopLeavesTheSessionStopped(t *testing.T) {
 	if _, ok := a.finishAdopt(p, false, nil); ok {
 		t.Fatal("the adopt took over a session the user stopped")
 	}
-	if s := a.Snapshot(); a.proc() != nil || s.State != Stopped || s.Meta.HostProc != "" {
+	if s := a.Snapshot(); a.proc() != nil || s.State != Ended || s.Meta.HostProc != "" {
 		t.Fatalf("after the adopt: %s, process %v, %q", s.State, a.proc() != nil, s.Meta.HostProc)
 	}
 }
@@ -313,7 +313,7 @@ func TestAnAgentTheHelperEndedForQuietIsNotShownAsACrash(t *testing.T) {
 	for _, tc := range []struct {
 		before State
 		want   State
-	}{{Ready, Ready}, {NeedsYou, Interrupted}} {
+	}{{Done, Done}, {NeedsYou, Interrupted}} {
 		a := wallSession(t, h, Meta{Title: "quiet", Cwd: "/srv/app", Host: "gone-host"})
 		p := &proc{done: make(chan struct{}), reaped: true, stderr: &host.Tail{Max: 10}}
 		a.mu.Lock()
@@ -419,7 +419,7 @@ func TestAStoppedSessionDoesNotStartAgainWhenItsHostReturns(t *testing.T) {
 	sh.set(host.Connected)
 	h.hostStateChanged("flaky2", host.Connected)
 	time.Sleep(time.Second)
-	if s := a.Snapshot(); s.State != Stopped || a.proc() != nil || len(s.Queued) != 1 {
+	if s := a.Snapshot(); s.State != Ended || a.proc() != nil || len(s.Queued) != 1 {
 		t.Fatalf("after the host returned: %s, process %v, %d queued", s.State, a.proc() != nil, len(s.Queued))
 	}
 }

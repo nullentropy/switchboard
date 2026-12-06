@@ -38,7 +38,7 @@ func TestARestartShowsEachSessionsLastStateAndOnlyAnExplicitStopAsStopped(t *tes
 	go arthur.Send("make a cup of tea")
 	p := waitFor(t, arthur, "waiting on the user", func(s Snapshot) bool { return s.State == NeedsYou }).Pending[0]
 	arthur.Answer(p.ReqID, true, false, nil)
-	waitFor(t, arthur, "turn end", func(s Snapshot) bool { return s.State == Ready })
+	waitFor(t, arthur, "turn end", func(s Snapshot) bool { return s.State == Done })
 
 	trillian, _ := h.New(Meta{Title: "Trillian", Cwd: t.TempDir(), Mode: "default"}, false)
 	go trillian.Send("work out the improbability")
@@ -49,11 +49,11 @@ func TestARestartShowsEachSessionsLastStateAndOnlyAnExplicitStopAsStopped(t *tes
 	marvin, _ := h.New(Meta{Title: "Marvin", Cwd: t.TempDir(), Mode: "default"}, false)
 	setState(marvin, Failed)
 	zaphod, _ := h.New(Meta{Title: "Zaphod Beeblebrox", Cwd: t.TempDir(), Mode: "default"}, false)
-	setState(zaphod, Ready)
+	setState(zaphod, Done)
 	if _, err := m.call("stop_session", map[string]any{"session": "Zaphod Beeblebrox"}); err != nil {
 		t.Fatal(err)
 	}
-	if s := zaphod.Snapshot().State; s != Stopped {
+	if s := zaphod.Snapshot().State; s != Ended {
 		t.Fatalf("a session the dispatcher stopped shows %s, want Stopped", s)
 	}
 
@@ -64,8 +64,8 @@ func TestARestartShowsEachSessionsLastStateAndOnlyAnExplicitStopAsStopped(t *tes
 
 	h2 := newHub(bins, path)
 	for title, want := range map[string]State{
-		"Arthur Dent": Ready, "Trillian": Ready, "Ford Prefect": Interrupted,
-		"Marvin": Failed, "Zaphod Beeblebrox": Stopped,
+		"Arthur Dent": Done, "Trillian": Done, "Ford Prefect": Interrupted,
+		"Marvin": Failed, "Zaphod Beeblebrox": Ended,
 	} {
 		if got := byTitle(t, h2, title).Snapshot().State; got != want {
 			t.Errorf("%s after restart shows %s, want %s", title, got, want)
@@ -85,7 +85,7 @@ func TestASessionSavedByAnOlderBuildComesBackReady(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := newHub(map[string]string{}, path)
-	if s := byTitle(t, h, "Slartibartfast").Snapshot().State; s != Ready {
+	if s := byTitle(t, h, "Slartibartfast").Snapshot().State; s != Done {
 		t.Fatalf("an older build's session shows %s, want Ready", s)
 	}
 	if got := h.takeInterrupted(); len(got) != 0 {
@@ -104,7 +104,7 @@ func TestResumingAfterARestartContinuesEachInterruptedSessionAndAsksOnce(t *test
 		setState(a, Working)
 	}
 	calm, _ := h.New(Meta{Title: "Arthur Dent", Cwd: t.TempDir(), Mode: "default"}, false)
-	setState(calm, Ready)
+	setState(calm, Done)
 	h.StopAll()
 	h.save()
 
@@ -135,7 +135,7 @@ func TestResumingAfterARestartContinuesEachInterruptedSessionAndAsksOnce(t *test
 			t.Fatalf("%s was sent %q", s.Meta.Title, sent)
 		}
 	}
-	if s := byTitle(t, h2, "Arthur Dent").Snapshot(); s.State != Ready || len(s.Entries) != 0 {
+	if s := byTitle(t, h2, "Arthur Dent").Snapshot(); s.State != Done || len(s.Entries) != 0 {
 		t.Fatalf("a session that was not interrupted was resumed: %s %+v", s.State, s.Entries)
 	}
 }
@@ -158,7 +158,7 @@ func tea(t *testing.T, a *Agent) Snapshot {
 	go a.Send("make a cup of tea")
 	p := waitFor(t, a, "waiting on the user", func(s Snapshot) bool { return s.State == NeedsYou }).Pending[0]
 	a.Answer(p.ReqID, true, false, nil)
-	return waitFor(t, a, "turn end", func(s Snapshot) bool { return s.State == Ready })
+	return waitFor(t, a, "turn end", func(s Snapshot) bool { return s.State == Done })
 }
 
 func TestASessionsCostSurvivesARestartAndAResumedProcessAddsOnTop(t *testing.T) {

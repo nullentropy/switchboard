@@ -127,7 +127,7 @@ func (a *Agent) CancelWait() {
 	a.mu.Lock()
 	waiting := a.State == Waiting
 	if waiting {
-		a.State = Ready
+		a.State = Done
 		a.Meta.ResumeAt = time.Time{}
 	}
 	a.mu.Unlock()

@@ -15,7 +15,7 @@ func TestCleanUpOffersOnlyGoalsThatAreFinishedWithNothingLeftAndLooseFinishedSes
 		{title: "f", finished: true},
 		{title: "g", finished: false},
 	})
-	if !slices.Equal(p.goals, []string{"Ship SSO"}) || !slices.Equal(p.sessions, []string{"f"}) || len(p.held) != 1 {
+	if !slices.Equal(p.goals, []string{"Ship SSO"}) || len(p.sessions) != 1 || p.sessions[0].title != "f" || len(p.held) != 1 {
 		t.Fatalf("plan = %+v", p)
 	}
 	if planCleanup([]cleanSession{{title: "x", goal: "G", finished: true, open: "1 unpushed commit"}, {title: "y", finished: false}}).any() {

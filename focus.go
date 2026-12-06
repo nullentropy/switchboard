@@ -408,7 +408,7 @@ func queuedNote(st State) string {
 		return "Not delivered yet. It reaches the agent when this turn ends."
 	case NeedsYou:
 		return "Not delivered yet. It reaches the agent when this turn ends, or with your next message."
-	case Failed, Stopped, Interrupted, Waiting:
+	case Failed, Ended, Interrupted, Waiting:
 		return "Not delivered yet. It goes with your next message, or press Send now."
 	}
 	return "Not delivered yet. It goes when you finish editing."
@@ -501,7 +501,7 @@ func (f *focusView) update(s Snapshot) {
 	switch {
 	case s.State == Failed:
 		act = oneLine(s.Err)
-	case act == "" && s.State == Ready:
+	case act == "" && s.State == Done:
 		act = stateWords["done"]
 	case s.State == Background:
 		act = waitingOn(s.Subs) + ". Each one wakes it when it finishes; a message reaches it now."
@@ -511,7 +511,7 @@ func (f *focusView) update(s Snapshot) {
 		act = "Switchboard quit in the middle of its turn. Sending a message picks it up again."
 	case s.State == Waiting:
 		act = stateWords["wait"] + ", resumes " + resumeLabel(s.Meta.ResumeAt, clock()) + ". Sending a message resumes it now."
-	case act == "" && s.State == Stopped:
+	case act == "" && s.State == Ended:
 		act = "The session ended. Sending a message picks the conversation up again."
 	case s.State == NeedsYou:
 		act = "Waiting for you"
@@ -1103,6 +1103,9 @@ func (f *focusView) buildCard(s Snapshot) {
 	if p.CanAlways {
 		labels = append(labels, alwaysLabel)
 	}
+	if canAllowProject(f.a.Snapshot().Meta, p) {
+		labels = append(labels, projectLabel)
+	}
 	buttonsW := float64(len(labels)-1) * 6
 	for _, l := range labels {
 		buttonsW += buttonW(l)
@@ -1119,6 +1122,7 @@ func (f *focusView) buildCard(s Snapshot) {
 	right := caution.VStack().Gap(6).Align("end").Anchor(caution.A{Right: px(20), CenterY: px(0)}).Kids(
 		caution.HStack().Gap(6).Align("center").Kids(
 			caution.Button(denyLabel).OnClick(func() { a.Answer(p.ReqID, false, false, nil) }),
+			f.alwaysProject(p),
 			f.always(p),
 			caution.Button(allowLabel).Primary().OnClick(func() { a.Answer(p.ReqID, true, false, nil) }),
 		))
@@ -1140,6 +1144,8 @@ var (
 	denyLabel   = "Deny  " + platform.ShiftLabel + platform.ModLabel + "D"
 	alwaysLabel = "Always  " + platform.ShiftLabel + platform.ModLabel + "Y"
 )
+
+const projectLabel = "Always in project"
 
 func (f *focusView) paneW() float64 {
 	w := 1320.0
@@ -1351,6 +1357,25 @@ func (f *focusView) always(p *Pending) *caution.Node {
 	}
 	return caution.Button(alwaysLabel).Tip(alwaysRule(f.a.Snapshot().Meta.Provider, p)).
 		OnClick(func() { f.a.Answer(p.ReqID, true, true, nil) })
+}
+
+func (f *focusView) alwaysProject(p *Pending) *caution.Node {
+	m := f.a.Snapshot().Meta
+	if !canAllowProject(m, p) {
+		return caution.Panel().W(0)
+	}
+	path := projectSettingsPath(m)
+	return caution.Button(projectLabel).Tip("Allow this in every Claude session in the project. Saves the rule to " + shortPath(path) + ".").
+		OnClick(func() {
+			if err := f.a.AllowProject(p); err != nil {
+				a := f.a
+				a.mu.Lock()
+				a.addEntry(Entry{Kind: EntryNote, Text: "Could not save the rule for the project: " + err.Error() + ". Allowed it for this session."})
+				a.mu.Unlock()
+				a.changed()
+				a.Answer(p.ReqID, true, true, nil)
+			}
+		})
 }
 
 const (

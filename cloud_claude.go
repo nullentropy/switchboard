@@ -219,8 +219,10 @@ func (h *Hub) applyCloudRead(a *Agent, r cloudRead) {
 		h.alert(a)
 	case cloudFinished:
 		h.each(func(v *View) { v.cue(a, cueDone) })
+		h.notifyOS("done", a, "Done")
 		h.report(a, "finished its turn in "+cloudName(s.Meta.Cloud.Kind))
 	case cloudFailed:
+		h.notifyOS("fail", a, "Failed: "+oneLine(s.Err))
 		h.report(a, "failed in "+cloudName(s.Meta.Cloud.Kind)+": "+oneLine(s.Err))
 	}
 	if ev != cloudQuiet && s.Meta.Cloud.Done && s.Meta.Cloud.Want != "" {
@@ -295,10 +297,10 @@ func (a *Agent) applyClaudeCloud(r cloudRead, now time.Time) cloudEvent {
 		}
 		return cloudFailed
 	case "archived":
-		a.State, a.Activity = Stopped, ""
+		a.State, a.Activity = Ended, ""
 		return cloudQuiet
 	}
-	a.State, a.Activity = Ready, ""
+	a.State, a.Activity = Done, ""
 	c.Asked = ""
 	if was == "running" || was == "pending" || was == "requires_action" {
 		return cloudFinished
@@ -313,9 +315,9 @@ func (a *Agent) restoreCloud() {
 	case "failed":
 		a.State, a.Err = Failed, "The cloud session failed."
 	case "archived":
-		a.State = Stopped
+		a.State = Ended
 	default:
-		a.State = Ready
+		a.State = Done
 	}
 }
 

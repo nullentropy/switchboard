@@ -22,11 +22,11 @@ import (
 type State int
 
 const (
-	Stopped State = iota
+	Ended State = iota
 	Starting
 	Working
 	NeedsYou
-	Ready
+	Done
 	Failed
 	Interrupted
 	Waiting
@@ -54,13 +54,13 @@ func (a *Agent) lastState() string {
 		return "interrupted"
 	case Background:
 		return "background"
-	case NeedsYou, Ready:
+	case NeedsYou, Done:
 		return "ready"
 	case Failed:
 		return "failed"
 	case Waiting:
 		return "waiting"
-	case Stopped:
+	case Ended:
 		if a.stopped {
 			return "stopped"
 		}
@@ -77,9 +77,9 @@ func restoredState(last string) State {
 	case "waiting":
 		return Waiting
 	case "stopped":
-		return Stopped
+		return Ended
 	}
-	return Ready
+	return Done
 }
 
 type EntryKind int
@@ -144,39 +144,41 @@ type Queued struct {
 }
 
 type Meta struct {
-	ID          string            `json:"id"`
-	Provider    string            `json:"provider,omitempty"`
-	Thread      string            `json:"thread,omitempty"`
-	Title       string            `json:"title"`
-	Cwd         string            `json:"cwd"`
-	Host        string            `json:"host,omitempty"`
-	Account     string            `json:"account,omitempty"`
-	HostProc    string            `json:"hostProc,omitempty"`
-	Cloud       *CloudRef         `json:"cloud,omitempty"`
-	Model       string            `json:"model,omitempty"`
-	Effort      string            `json:"effort,omitempty"`
-	Mode        string            `json:"mode"`
-	Parent      string            `json:"parent,omitempty"`
-	Goal        string            `json:"goal,omitempty"`
-	Repo        string            `json:"repo,omitempty"`
-	Worktree    string            `json:"worktree,omitempty"`
-	WorkBranch  string            `json:"workBranch,omitempty"`
-	Checkpoints []string          `json:"checkpoints,omitempty"`
-	Created     time.Time         `json:"created"`
-	Launched    bool              `json:"launched"`
-	Last        string            `json:"last,omitempty"`
-	ResumeAt    time.Time         `json:"resumeAt,omitzero"`
-	Notes       []Note            `json:"notes,omitempty"`
-	Dismissed   []Note            `json:"dismissed,omitempty"`
-	NotesHidden bool              `json:"notesHidden,omitempty"`
-	About       *About            `json:"about,omitempty"`
-	Cost        *float64          `json:"cost,omitempty"`
-	TurnBy      string            `json:"turnBy,omitempty"`
-	Touched     map[string]string `json:"touched,omitempty"`
-	Tools       map[string]string `json:"tools,omitempty"`
-	Brief       string            `json:"brief,omitempty"`
-	Held        bool              `json:"held,omitempty"`
-	Origins     map[string]string `json:"origins,omitempty"`
+	ID           string            `json:"id"`
+	Provider     string            `json:"provider,omitempty"`
+	Thread       string            `json:"thread,omitempty"`
+	Title        string            `json:"title"`
+	Cwd          string            `json:"cwd"`
+	Host         string            `json:"host,omitempty"`
+	Account      string            `json:"account,omitempty"`
+	HostProc     string            `json:"hostProc,omitempty"`
+	Cloud        *CloudRef         `json:"cloud,omitempty"`
+	Model        string            `json:"model,omitempty"`
+	Effort       string            `json:"effort,omitempty"`
+	Mode         string            `json:"mode"`
+	Parent       string            `json:"parent,omitempty"`
+	Goal         string            `json:"goal,omitempty"`
+	Repo         string            `json:"repo,omitempty"`
+	Worktree     string            `json:"worktree,omitempty"`
+	WorkBranch   string            `json:"workBranch,omitempty"`
+	Base         string            `json:"base,omitempty"`
+	SetupIgnored []string          `json:"setupIgnored,omitempty"`
+	Checkpoints  []string          `json:"checkpoints,omitempty"`
+	Created      time.Time         `json:"created"`
+	Launched     bool              `json:"launched"`
+	Last         string            `json:"last,omitempty"`
+	ResumeAt     time.Time         `json:"resumeAt,omitzero"`
+	Notes        []Note            `json:"notes,omitempty"`
+	Dismissed    []Note            `json:"dismissed,omitempty"`
+	NotesHidden  bool              `json:"notesHidden,omitempty"`
+	About        *About            `json:"about,omitempty"`
+	Cost         *float64          `json:"cost,omitempty"`
+	TurnBy       string            `json:"turnBy,omitempty"`
+	Touched      map[string]string `json:"touched,omitempty"`
+	Tools        map[string]string `json:"tools,omitempty"`
+	Brief        string            `json:"brief,omitempty"`
+	Held         bool              `json:"held,omitempty"`
+	Origins      map[string]string `json:"origins,omitempty"`
 }
 
 type driver interface {
@@ -244,6 +246,8 @@ type Agent struct {
 	widgets            map[string]int
 	widgetUses         map[string]map[string]any
 	claimed            bool
+	settingUp          bool
+	startNote          string
 	conflicts          []string
 	idleFrom           time.Time
 	compacting         bool
@@ -337,7 +341,7 @@ func newID() string {
 }
 
 func newAgent(h *Hub, m Meta) *Agent {
-	a := &Agent{hub: h, Meta: m, State: Stopped, toolIdx: map[string]int{}}
+	a := &Agent{hub: h, Meta: m, State: Ended, toolIdx: map[string]int{}}
 	a.drv = driverFor(m.Provider)
 	if h != nil && h.demo {
 		a.drv = demoDriver{}
@@ -761,7 +765,7 @@ func (a *Agent) wakeHost(on string) {
 
 func (a *Agent) flushQueued() {
 	a.mu.Lock()
-	ready := (!a.busy() || a.steerable()) && a.editing == 0 && len(a.queue) > 0 && !a.waitsForHost() && !a.stopAsked
+	ready := (!a.busy() || a.steerable()) && a.editing == 0 && len(a.queue) > 0 && !a.waitsForHost() && !a.stopAsked && !a.settingUp
 	a.mu.Unlock()
 	if ready {
 		a.SendFrom("", "")
@@ -770,7 +774,7 @@ func (a *Agent) flushQueued() {
 
 func (a *Agent) flush() {
 	a.mu.Lock()
-	ready := (a.State == Ready || a.State == Background || a.steerable()) && a.editing == 0 && len(a.queue) > 0
+	ready := (a.State == Done || a.State == Background || a.steerable()) && a.editing == 0 && len(a.queue) > 0
 	a.mu.Unlock()
 	if ready {
 		a.SendFrom("", "")
@@ -811,7 +815,7 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 	a.claimed = false
 	stopping := a.p != nil && a.stopAsked
 	steer := a.steerable()
-	if !steer && (a.busy() || a.editing != 0 || (from == "dispatcher" && a.blockingPrompt(true) != nil) || a.waitsForHost() || stopping) {
+	if !steer && (a.busy() || a.settingUp || a.editing != 0 || (from == "dispatcher" && a.blockingPrompt(true) != nil) || a.waitsForHost() || stopping) {
 		if has {
 			a.enqueueWith(text, from, imgs)
 			if stopping {
@@ -1059,9 +1063,9 @@ func (a *Agent) Stop() {
 	a.stopped, a.stopAsked = true, true
 	a.Meta.ResumeAt = time.Time{}
 	a.Meta.Held = false
-	idle := p == nil && a.State != Stopped
+	idle := p == nil && a.State != Ended
 	if idle {
-		a.State = Stopped
+		a.State = Ended
 		a.Activity = ""
 	}
 	var away pendingCleanup
@@ -1139,7 +1143,7 @@ func (a *Agent) Answer(reqID string, allow, always bool, answers map[string]stri
 	}
 	betweenTurns := false
 	if len(a.Pending) == 0 && a.State == NeedsYou {
-		betweenTurns = a.askedFrom == Background || a.askedFrom == Ready
+		betweenTurns = a.askedFrom == Background || a.askedFrom == Done
 		if betweenTurns {
 			a.State, a.Activity = Background, ""
 			a.settle()
@@ -1287,7 +1291,7 @@ func (a *Agent) turnEnd(errText string) {
 	if !compacted {
 		a.idleFrom, a.idleCompacted = clock(), false
 	}
-	a.State = Ready
+	a.State = Done
 	a.Activity = ""
 	a.Pending = nil
 	a.station = ""
@@ -1340,7 +1344,7 @@ func (a *Agent) hasBackground() bool {
 }
 
 func (a *Agent) wake() {
-	if a.State != Ready && a.State != Background {
+	if a.State != Done && a.State != Background {
 		return
 	}
 	a.State = Working
@@ -1352,7 +1356,7 @@ func (a *Agent) wake() {
 
 func (a *Agent) settle() {
 	if a.State == Background && !a.hasBackground() {
-		a.State = Ready
+		a.State = Done
 	}
 }
 
@@ -1362,7 +1366,7 @@ func (a *Agent) exited(p *proc, err error) {
 		a.mu.Unlock()
 		return
 	}
-	between := a.State == Ready && len(a.Pending) == 0
+	between := a.State == Done && len(a.Pending) == 0
 	background := a.State == Background
 	a.p = nil
 	a.unread, a.turnMsgs = nil, nil
@@ -1379,7 +1383,7 @@ func (a *Agent) exited(p *proc, err error) {
 	if p.reaped && !a.stopped {
 		what := "between turns"
 		if between {
-			a.State = Ready
+			a.State = Done
 		} else {
 			a.State, what = Interrupted, "in the middle of its turn"
 			if a.Meta.Last != "background" {
@@ -1391,7 +1395,7 @@ func (a *Agent) exited(p *proc, err error) {
 			a.hub.noteInterrupted(a)
 		}
 	} else if p.lost && !a.stopped && between {
-		a.State = Ready
+		a.State = Done
 	} else if p.lost && !a.stopped {
 		a.State = Interrupted
 		what := "this turn"
@@ -1411,7 +1415,7 @@ func (a *Agent) exited(p *proc, err error) {
 		}
 		a.addEntry(Entry{Kind: EntryError, Text: providerName(a.Meta.Provider) + " exited: " + a.Err})
 	} else {
-		a.State = Stopped
+		a.State = Ended
 	}
 	waiting := len(a.queue) > 0 && a.sendAfterStop
 	a.sendAfterStop = false

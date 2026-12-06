@@ -17,7 +17,7 @@ type uiViewState struct {
 	Width    float64
 }
 
-var uiGroups = []string{"need", "work", "bg", "wait", "fail", "int", "done", "idle"}
+var uiGroups = []string{"need", "work", "bg", "wait", "fail", "int", "done", "ended"}
 
 const uiLoadTTL = 5 * time.Second
 
@@ -81,6 +81,9 @@ func uiData(h *Hub, vs uiViewState) map[string]any {
 		g := groupOf(s.snap.State)
 		groups[g] = append(groups[g].([]any), s.row)
 	}
+	// scripted uis already read the ended group as idle
+	groups["idle"] = groups["ended"]
+	delete(groups, "ended")
 
 	byGoal := map[string][]any{}
 	var names []string

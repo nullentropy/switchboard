@@ -20,25 +20,6 @@ type goalRecap struct {
 	failed   []string
 }
 
-func recapFinished(s State) bool {
-	switch s {
-	case Ready, Failed, Interrupted, Stopped, NeedsYou:
-		return true
-	}
-	return false
-}
-
-func pendingLine(s Snapshot) string {
-	if len(s.Pending) == 0 {
-		return s.Meta.Title + " needs you"
-	}
-	p := s.Pending[0]
-	if len(p.Questions) > 0 || p.Tool == "ExitPlanMode" {
-		return s.Meta.Title + " has an unanswered question"
-	}
-	return s.Meta.Title + " is waiting for permission to " + plainTool(p.Tool, "")
-}
-
 func (h *Hub) recapGoal(goal string, list []*Agent) goalRecap {
 	r := goalRecap{goal: goal, sessions: len(list)}
 	files := map[string]bool{}
@@ -54,10 +35,7 @@ func (h *Hub) recapGoal(goal string, list []*Agent) goalRecap {
 		for p := range a.changedFiles() {
 			files[s.Meta.Host+"\x00"+top+"\x00"+p] = true
 		}
-		switch s.State {
-		case NeedsYou:
-			r.open = append(r.open, pendingLine(s))
-		case Failed:
+		if s.State == Failed {
 			r.failed = append(r.failed, s.Meta.Title+" failed")
 		}
 		if left := h.openWork(a); left != "" {
@@ -91,7 +69,7 @@ func (h *Hub) recaps() []goalRecap {
 		s := a.Snapshot()
 		if g := s.Meta.Goal; g != "" && !h.GoalDone(g) {
 			byGoal[g] = append(byGoal[g], a)
-			done[g] = (len(byGoal[g]) == 1 || done[g]) && recapFinished(s.State)
+			done[g] = (len(byGoal[g]) == 1 || done[g]) && finished(s.State)
 		}
 	}
 	var out []goalRecap
@@ -128,6 +106,17 @@ func (v *View) checkRecaps() {
 		list := v.hub.recaps()
 		v.s.Update(func() {
 			v.recapping = false
+			if v.recapSeen != nil && v.native && !slices.Contains(v.set.NotifyOff, "goal") {
+				for _, r := range list {
+					if !v.recapSeen[r.goal] {
+						go v.hub.postOS(r.goal, "Every session has finished.")
+					}
+				}
+			}
+			v.recapSeen = map[string]bool{}
+			for _, r := range list {
+				v.recapSeen[r.goal] = true
+			}
 			v.recapList = list
 			if v.recapPop != nil {
 				v.openRecap(v.recapGoal, v.recapChip)

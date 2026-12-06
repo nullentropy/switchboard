@@ -25,8 +25,8 @@ func listedTitles(t *testing.T, m *mcpServer, state string) []string {
 func TestTheStateFilterTakesTheNewWordsAndTheOldOnes(t *testing.T) {
 	h := newHub(nil, "")
 	m := &mcpServer{hub: h}
-	wallSession(t, h, Meta{Title: "Arthur", Cwd: t.TempDir()}).State = Ready
-	wallSession(t, h, Meta{Title: "Marvin", Cwd: t.TempDir()}).State = Stopped
+	wallSession(t, h, Meta{Title: "Arthur", Cwd: t.TempDir()}).State = Done
+	wallSession(t, h, Meta{Title: "Marvin", Cwd: t.TempDir()}).State = Ended
 	wallSession(t, h, Meta{Title: "Ford", Cwd: t.TempDir()}).State = Background
 	wallSession(t, h, Meta{Title: "Zaphod", Cwd: t.TempDir()}).State = NeedsYou
 

@@ -91,7 +91,7 @@ func TestRestartingToUpdateNamesTheSessionsMidTurn(t *testing.T) {
 	d := &Agent{Meta: Meta{Title: "Dispatcher"}, State: Working}
 	h := &Hub{Dispatcher: d, agents: []*Agent{
 		{Meta: Meta{Title: "Ford"}, State: Working},
-		{Meta: Meta{Title: "Zaphod"}, State: Ready},
+		{Meta: Meta{Title: "Zaphod"}, State: Done},
 		{Meta: Meta{Title: "Trillian"}, State: Starting},
 		{Meta: Meta{Title: "Arthur"}, State: NeedsYou},
 	}}

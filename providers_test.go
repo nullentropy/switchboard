@@ -22,6 +22,7 @@ func TestMain(m *testing.M) {
 		fakeGemini()
 	default:
 		galleryURL = "http://127.0.0.1:1/index.json"
+		reportWindow, reportGap = 0, 0
 		os.Exit(m.Run())
 	}
 	os.Exit(0)
@@ -124,6 +125,7 @@ func fakeClaude() {
 		if m["type"] != "user" {
 			continue
 		}
+		f.write(map[string]any{"type": "user", "isReplay": true, "message": m["message"]})
 		f.write(map[string]any{"type": "control_request", "request_id": "r1", "request": map[string]any{
 			"subtype": "can_use_tool", "tool_name": "Bash", "input": map[string]any{"command": "go test ./..."}}})
 		resp := f.read()
@@ -249,7 +251,7 @@ func TestEveryProviderAsksBeforeACommandAndCarriesTheAnswerBack(t *testing.T) {
 			}
 			a.Answer(p.ReqID, true, false, nil)
 
-			s = waitFor(t, a, "turn end", func(s Snapshot) bool { return s.State == Ready })
+			s = waitFor(t, a, "turn end", func(s Snapshot) bool { return s.State == Done })
 			var tool, reply *Entry
 			for i := range s.Entries {
 				switch s.Entries[i].Kind {

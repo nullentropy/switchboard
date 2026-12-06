@@ -18,6 +18,7 @@ import (
 
 	"switchboard/host"
 	"switchboard/hostd"
+	"switchboard/repo"
 	"switchboard/sys"
 	"switchboard/update"
 )
@@ -40,6 +41,8 @@ type Settings struct {
 	MenuBar           bool                         `json:"menuBar,omitempty"`
 	IdleOff           bool                         `json:"idleOff,omitempty"`
 	Chrome            bool                         `json:"chrome,omitempty"`
+	NotifyOff         []string                     `json:"notifyOff,omitempty"`
+	Finish            bool                         `json:"finish,omitempty"`
 	Sprites           map[string]SpriteDef         `json:"sprites,omitempty"`
 	SpritesOff        []string                     `json:"spritesOff,omitempty"`
 	Interfaces        map[string]json.RawMessage   `json:"interfaces,omitempty"`
@@ -80,6 +83,8 @@ type Hub struct {
 
 	Dispatcher    *Agent
 	reports       []string
+	reportTimer   *time.Timer
+	reportedAt    time.Time
 	cmds          map[string][]slashCmd
 	claudeModels  []string
 	limits        map[string]Limits
@@ -88,6 +93,7 @@ type Hub struct {
 	usageReading  map[string]bool
 	watchingUsage atomic.Bool
 	quitting      atomic.Bool
+	idleRestart   atomic.Bool
 	procMu        sync.Mutex
 	procs         map[*os.Process]struct{}
 	interrupted   []*Agent
@@ -284,18 +290,28 @@ func (h *Hub) New(m Meta, worktree bool) (*Agent, error) {
 	}
 	cwd := m.Cwd
 	m.Repo = repoRoot(m.Host, m.Cwd)
+	note := ""
 	if worktree && m.Repo != "" {
 		home := worktreeHome(m.Host)
 		if home == "" {
 			return nil, fmt.Errorf("%s: %w", m.Host, host.ErrOffline)
 		}
-		dir, branch, top, err := opsOn(m.Host).AddWorktree(m.Cwd, home, slug(m.Title)+"-"+m.ID[:4])
+		w, err := opsOn(m.Host).AddWorktree(m.Cwd, home, slug(m.Title)+"-"+m.ID[:4], m.Base)
 		if err != nil {
 			return nil, err
 		}
-		m.Cwd, m.WorkBranch, m.Worktree = dir, branch, top
+		m.Cwd, m.WorkBranch, m.Worktree = w.Path, w.Branch, w.Top
+		note = w.Note
 	}
 	a := newAgent(h, m)
+	if note != "" {
+		a.startNote = note
+		a.addEntry(Entry{Kind: EntryNote, Text: note})
+	}
+	if m.Worktree != "" {
+		a.settingUp, a.State, a.Activity = true, Starting, "Setting up"
+		go a.setUp()
+	}
 	h.mu.Lock()
 	h.agents = append(h.agents, a)
 	if m.Host == "" {
@@ -307,6 +323,46 @@ func (h *Hub) New(m Meta, worktree bool) (*Agent, error) {
 	h.save()
 	h.each(func(v *View) { v.agentAdded(a) })
 	return a, nil
+}
+
+func (a *Agent) setUp() {
+	m := a.Snapshot().Meta
+	in := repo.SetupIn{Repo: m.Repo, Top: m.Worktree, Copy: []string{".claude/settings.local.json"}}
+	var out repo.SetupOut
+	if p, err := readPolicy(m.Host, m.Repo); err != nil {
+		out.Err = err.Error()
+	} else {
+		in.Copy = append(in.Copy, p.Worktree.Copy...)
+		in.Command = p.Worktree.Setup
+	}
+	if out.Err == "" {
+		out = opsOn(m.Host).SetupWorktree(in)
+	}
+	a.mu.Lock()
+	a.settingUp = false
+	a.Meta.SetupIgnored = out.Ignored
+	if a.State == Starting && a.p == nil {
+		a.State, a.Activity = Ended, ""
+	}
+	if out.Err != "" {
+		text, note := "Worktree setup failed: "+out.Err+".", "[switchboard] Setting up this worktree failed: "+out.Err+". It may be missing files or dependencies."
+		if out.Tail != "" {
+			text += "\n" + out.Tail
+			note += " The output ended with:\n" + out.Tail
+		}
+		a.addEntry(Entry{Kind: EntryError, Text: text})
+		if a.note != "" {
+			note = a.note + "\n\n" + note
+		}
+		a.note = note
+	}
+	held := a.Meta.Held
+	a.mu.Unlock()
+	a.changed()
+	a.hub.save()
+	if !held {
+		a.flushQueued()
+	}
 }
 
 func sessionFolder(m Meta) string {
@@ -723,6 +779,7 @@ func (h *Hub) notify(a *Agent) {
 }
 func (h *Hub) alert(a *Agent) {
 	h.each(func(v *View) { v.cue(a, cueNeedsYou) })
+	h.notifyOS("need", a, "Needs you")
 	h.report(a, "needs the user")
 }
 
@@ -734,6 +791,12 @@ func (h *Hub) done(a *Agent) {
 	}
 	h.refreshChanges(a)
 	s := a.Snapshot()
+	switch s.State {
+	case Failed:
+		h.notifyOS("fail", a, "Failed: "+oneLine(s.Err))
+	case Done:
+		h.notifyOS("done", a, "Done")
+	}
 	switch {
 	case s.State == Failed:
 		h.report(a, "failed: "+oneLine(s.Err))
@@ -755,9 +818,23 @@ func (h *Hub) report(a *Agent, what string) {
 	}
 	h.mu.Lock()
 	h.reports = append(h.reports, line)
+	if h.reportTimer == nil {
+		wait := max(reportWindow, time.Until(h.reportedAt.Add(reportGap)))
+		h.reportTimer = time.AfterFunc(wait, func() {
+			h.mu.Lock()
+			h.reportTimer = nil
+			h.mu.Unlock()
+			h.flushReports()
+		})
+	}
 	h.mu.Unlock()
-	h.flushReports()
 }
+
+// session reports wait a moment so a burst from a swarm reaches the dispatcher as one turn
+var (
+	reportWindow = 3 * time.Second
+	reportGap    = 30 * time.Second
+)
 
 func (h *Hub) flushReports() {
 	d := h.Dispatcher
@@ -767,6 +844,9 @@ func (h *Hub) flushReports() {
 	h.mu.Lock()
 	rs := h.reports
 	h.reports = nil
+	if len(rs) > 0 {
+		h.reportedAt = time.Now()
+	}
 	h.mu.Unlock()
 	if len(rs) > 0 {
 		go d.SendFrom("[switchboard]\n"+strings.Join(rs, "\n"), "switchboard")

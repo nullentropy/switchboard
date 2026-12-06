@@ -13,6 +13,7 @@ type WorkIn struct {
 	Repo        string              `json:"repo,omitempty"`
 	Worktree    string              `json:"worktree,omitempty"`
 	WorkBranch  string              `json:"workBranch,omitempty"`
+	Ignored     []string            `json:"ignored,omitempty"`
 	Checkpoints []string            `json:"checkpoints,omitempty"`
 	Touched     map[string]string   `json:"touched,omitempty"`
 	Edited      []string            `json:"edited,omitempty"`
@@ -146,7 +147,7 @@ func (d Direct) Work(in WorkIn) WorkOut {
 		w.Files = append(w.Files, FileWork{Path: p, Status: status})
 	}
 	if in.Worktree != "" {
-		wt := Worktree{Cwd: in.Cwd, Repo: in.Repo, Worktree: in.Worktree, Branch: in.WorkBranch}
+		wt := Worktree{Cwd: in.Cwd, Repo: in.Repo, Worktree: in.Worktree, Branch: in.WorkBranch, Ignored: in.Ignored}
 		left, err := d.Leftovers(wt)
 		if err != nil {
 			left = "changes Switchboard could not check"

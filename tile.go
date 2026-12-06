@@ -86,6 +86,7 @@ func (v *View) sessionMenu(a *Agent) []caution.ContextItem {
 	if canStage(a.Snapshot().Meta) {
 		items = append(items, caution.ContextItem{Title: "Stage this session's changes", OnPick: func() { v.stageSession(a) }})
 	}
+	items = append(items, v.finishMenu(a)...)
 	return append(items, []caution.ContextItem{
 		{Sep: true},
 		{Title: "Interrupt", OnPick: a.Interrupt},
@@ -362,7 +363,7 @@ func statusLine(s Snapshot) (string, string) {
 			text += " on claude.ai"
 		case c.Status == "archived":
 			text, color = "Archived on claude.ai", "$inkFaint"
-		case s.State == Ready && c.Branch != "":
+		case s.State == Done && c.Branch != "":
 			text, color = "Pushed "+c.Branch+"; bring it back from Commands", "$stReady"
 		}
 	} else if s.Meta.Host != "" && hostState(s.Meta.Host) != host.Connected {
@@ -417,8 +418,8 @@ func statusText(s Snapshot) (string, string) {
 	if r := lastReply(s.Entries); r != "" {
 		return oneLine(plain(r)), "$inkDim"
 	}
-	if s.State == Stopped {
-		return stateWords["idle"] + ". A message picks it up again.", "$inkFaint"
+	if s.State == Ended {
+		return stateWords["ended"] + ". A message picks it up again.", "$inkFaint"
 	}
 	return "Waiting for your first message", "$inkFaint"
 }
@@ -458,7 +459,7 @@ func (t *tile) buildAction(s Snapshot) {
 	switch s.State {
 	case Working, Starting:
 		t.action.Add(iconButton(icPause, "Interrupt this turn (.)", a.Interrupt))
-	case Ready, Stopped, Interrupted, Background:
+	case Done, Ended, Interrupted, Background:
 		t.action.Add(caution.Button("Reply").Tip("Open and write the next message (Enter)").OnClick(func() { t.v.openFocus(a) }))
 	case Failed:
 		t.action.Add(iconButton(icRetry, "Send the last message again", func() { go retry(a) }))
@@ -467,6 +468,11 @@ func (t *tile) buildAction(s Snapshot) {
 			iconButton(icSquare, "Stop waiting for the limit", func() { go a.CancelWait() }),
 			caution.Button("Resume now").Tip("Send the continue message now").OnClick(func() { go a.ResumeNow() }),
 		))
+		if r, ok := t.v.hub.roomElsewhere(a); ok {
+			t.action.Add(caution.Button("Continue on " + accountLabel(r.name)).Primary().
+				Tip(fmt.Sprintf("Move the conversation to the %s account, which has %.0f%% of its limit left", accountLabel(r.name), r.room)).
+				OnClick(func() { t.v.continueElsewhere(a, r) }))
+		}
 	}
 }
 
@@ -830,7 +836,7 @@ func (t *tile) restyle() {
 		bg = "$workBg"
 	}
 	title := "$ink"
-	if t.state == Ready || t.state == Stopped {
+	if t.state == Done || t.state == Ended {
 		title = "$inkDim"
 	}
 	t.title.SetColor(title)

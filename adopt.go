@@ -241,7 +241,7 @@ func (h *Hub) adopt(a *Agent) {
 	open := openTurn(a.drv, lines)
 	a.mu.Lock()
 	a.replaying, a.replayEnded, a.liveReplay = true, false, true
-	a.State, a.Activity = Ready, ""
+	a.State, a.Activity = Done, ""
 	a.mu.Unlock()
 	var prev uint64
 	for _, l := range lines {
@@ -669,7 +669,7 @@ func (a *Agent) finishAdopt(p *proc, open bool, answered map[string]bool) (ended
 	ended = a.replayEnded && !open
 	a.replayEnded = false
 	if a.stopAsked {
-		a.State, a.Activity, a.Pending = Stopped, "", nil
+		a.State, a.Activity, a.Pending = Ended, "", nil
 		a.Meta.HostProc = ""
 		return false, false
 	}

@@ -105,7 +105,7 @@ func TestACloudSessionsTranscriptAndStateReachItsTileAndTheDispatcher(t *testing
 
 	read("idle", nil)
 	s = a.Snapshot()
-	if s.State != Ready || !s.Meta.Cloud.Done || count(EntryAssistant, "Pushed the fix.") != 1 {
+	if s.State != Done || !s.Meta.Cloud.Done || count(EntryAssistant, "Pushed the fix.") != 1 {
 		t.Fatalf("a finished cloud session shows %s, done %v", s.State, s.Meta.Cloud.Done)
 	}
 	if text, _ := statusLine(s); !strings.Contains(text, "Pushed the fix.") {

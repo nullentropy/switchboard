@@ -103,7 +103,7 @@ func opsOn(name string) repo.Ops { return repo.For(hosts.get(name)) }
 func metaOps(m Meta) repo.Ops { return opsOn(m.Host) }
 
 func wt(m Meta) repo.Worktree {
-	return repo.Worktree{Cwd: m.Cwd, Repo: m.Repo, Worktree: m.Worktree, Branch: m.WorkBranch}
+	return repo.Worktree{Cwd: m.Cwd, Repo: m.Repo, Worktree: m.Worktree, Branch: m.WorkBranch, Ignored: m.SetupIgnored}
 }
 
 func git(dir string, env []string, args ...string) (string, error) {
@@ -130,8 +130,8 @@ func worktreeHome(on string) string {
 }
 
 func addWorktree(on, dir, home, name string) (path, branch string, err error) {
-	path, branch, _, err = opsOn(on).AddWorktree(dir, home, name)
-	return path, branch, err
+	a, err := opsOn(on).AddWorktree(dir, home, name, "")
+	return a.Path, a.Branch, err
 }
 
 func worktreeTop(m Meta) string { return repo.WorktreeTop(metaOps(m), wt(m)) }

@@ -992,10 +992,24 @@ func (o rpcOps) UpstreamRef(dir string) string {
 	return s
 }
 
-func (o rpcOps) AddWorktree(dir, home, name string) (string, string, string, error) {
-	var a, b, c string
-	err := o.do("AddWorktree", []any{&a, &b, &c}, dir, home, name)
-	return a, b, c, err
+func (o rpcOps) AddWorktree(dir, home, name, base string) (repo.Added, error) {
+	var a repo.Added
+	err := o.do("AddWorktree", []any{&a}, dir, home, name, base)
+	return a, err
+}
+
+func (o rpcOps) Bases(dir string) (repo.Bases, error) {
+	var b repo.Bases
+	err := o.do("Bases", []any{&b}, dir)
+	return b, err
+}
+
+func (o rpcOps) SetupWorktree(in repo.SetupIn) repo.SetupOut {
+	var s repo.SetupOut
+	if err := o.do("SetupWorktree", []any{&s}, in); err != nil {
+		return repo.SetupOut{Err: err.Error()}
+	}
+	return s
 }
 
 func (o rpcOps) Leftovers(w repo.Worktree) (string, error) {

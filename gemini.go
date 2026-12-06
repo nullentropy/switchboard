@@ -122,6 +122,8 @@ func (d *geminiDriver) launch(a *Agent) (*proc, error) {
 		session = res.SessionID
 		if a == a.hub.Dispatcher {
 			d.intro = dispatcherPrompt
+		} else if len(servers) > 0 {
+			d.intro = sessionPrompt
 		}
 	}
 	a.mu.Lock()

@@ -7,6 +7,8 @@ import (
 
 const browserToolPrefix = "browser_"
 
+const twoBrowsersPrompt = "You have two browsers. The browser_* tools from Switchboard drive a separate browser with no sign-ins, which the user watches in Switchboard. Use it for web pages by default. The Claude in Chrome tools act in the user's own Chrome with their sign-ins and open tabs. Use them only when the task needs the user's own browser, such as a page that needs their login."
+
 func browserTool(name, desc string, props map[string]any, required ...string) map[string]any {
 	if props == nil {
 		props = map[string]any{}
@@ -19,7 +21,7 @@ func browserTool(name, desc string, props map[string]any, required ...string) ma
 }
 
 var browserToolDefs = []map[string]any{
-	browserTool("browser_navigate", "Open a URL in this session's own browser, which the user can watch in Switchboard. Returns the page title and URL.",
+	browserTool("browser_navigate", "Open a URL in this session's own browser, which the user can watch in Switchboard. It is separate from the user's Chrome and has none of their sign-ins. Returns the page title and URL.",
 		map[string]any{"url": map[string]any{"type": "string", "description": "The address to open"}}, "url"),
 	browserTool("browser_snapshot", "Read the current page: its title, URL and an outline of its elements. Interactive elements carry a ref such as e3 for browser_click and browser_type.", nil),
 	browserTool("browser_click", "Click an element by its ref from the last browser_snapshot.",

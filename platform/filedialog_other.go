@@ -11,3 +11,5 @@ func ChooseFile(string) (string, error) { return "", errors.New("no system file 
 func ChooseSaveFile(string, string) (string, error) {
 	return "", errors.New("no system file dialog")
 }
+
+func ChooseFolder(string) (string, error) { return "", errors.New("no system file dialog") }

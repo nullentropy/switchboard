@@ -77,7 +77,7 @@ func (h *Hub) noteRecent(on, dir string) {
 	})
 }
 
-func (v *View) startRemote(on, account, folder, provider, model, effort, mode, goal, prompt string, wt bool, errL *caution.Node, busy *bool) {
+func (v *View) startRemote(on, account, folder, provider, model, effort, mode, goal, prompt, base string, wt bool, errL *caution.Node, busy *bool) {
 	if *busy {
 		return
 	}
@@ -136,7 +136,7 @@ func (v *View) startRemote(on, account, folder, provider, model, effort, mode, g
 			return
 		}
 		v.hub.UpdateSettings(func(s *Settings) { s.Model, s.Effort, s.Mode, s.Provider = model, effort, mode, provider })
-		a, err = v.hub.New(Meta{Provider: provider, Title: titleFrom(prompt, dir), Cwd: dir, Host: on, Account: account, Model: model, Effort: effort, Mode: mode, Goal: goal}, wt)
+		a, err = v.hub.New(Meta{Provider: provider, Title: titleFrom(prompt, dir), Cwd: dir, Host: on, Account: account, Model: model, Effort: effort, Mode: mode, Goal: goal, Base: base}, wt)
 		if err != nil {
 			fail(err)
 			return
