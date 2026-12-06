@@ -253,7 +253,7 @@ func (v *View) build() *caution.Node {
 		v.stat("need", stateWords["need"]), v.stat("work", stateWords["work"]), v.stat("done", stateWords["done"]), v.spentStat,
 	)
 	v.headTitle = caution.Label(appName).FontSize(15).Weight(650)
-	v.headBrand = caution.HStack().Gap(brandGap).Align("center").Kids(icon(icLayers, brandIconW, "$accent"), v.headTitle)
+	v.headBrand = caution.HStack().Gap(brandGap).Align("center").Kids(brandMark(), v.headTitle)
 	v.newLong = "New session  " + platform.ModLabel + "N"
 	v.newBtn = caution.Button(v.newLong).Primary().Tip("Or double-click empty space").OnClick(v.openNew)
 	v.cleanBtn = caution.Button(cleanText).OnClick(func() {

@@ -25,6 +25,20 @@ const (
 	cleanText    = "Clean up"
 )
 
+func brandMark() *caution.Node {
+	const gap = 1.5
+	t := (brandIconW - gap) / 2
+	tile := func(x, y float64, bg string) *caution.Node {
+		return caution.Panel().W(t).H(t).Radius(2).Bg(bg).Anchor(caution.A{Left: px(x), Top: px(y)})
+	}
+	dark := tile(t+gap, t+gap, "$edge").Kids(
+		caution.Panel().W(5).H(1).Radius(0.5).Bg("$accent").Anchor(caution.A{Left: px(1.5), Top: px(3)}),
+		caution.Panel().W(3).H(1).Radius(0.5).Bg("$inkFaint").Anchor(caution.A{Left: px(1.5), Top: px(5)}),
+	)
+	return caution.Panel().W(brandIconW).H(brandIconW).Kids(
+		tile(0, 0, "$accent"), tile(t+gap, 0, "$stNeed"), tile(0, t+gap, "$stReady"), dark)
+}
+
 type headerLayout struct {
 	width, inset           float64
 	slim                   bool
