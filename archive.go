@@ -178,7 +178,7 @@ func (v *View) openArchived() {
 	}
 	v.closeFocus()
 	v.closeDoneGoals()
-	v.archLeft = nil
+	v.archChecked = nil
 	v.drawArchived()
 	if v.archScreen.Parent() == nil {
 		v.field.Add(v.archScreen)
@@ -221,15 +221,23 @@ func newestArchived(list []*Agent) []Snapshot {
 	return out
 }
 
+type archRow struct {
+	node, where, left, ago *caution.Node
+	title                  string
+}
+
 func (v *View) drawArchived() {
-	v.archList.Clear()
 	list := v.hub.Archived()
 	if len(list) == 0 {
-		v.archList.Add(caution.VStack().Gap(6).Align("center").Pad(60).Kids(
-			icon(icArchive, 32, "$inkFaint"),
-			caution.Label("No archived sessions").FontSize(17).Weight(650),
-			caution.Label("Right-click a session on the wall and choose Archive to put it here.").FontSize(13).Color("$inkDim"),
-		))
+		v.archRows = nil
+		if v.archEmpty == nil {
+			v.archEmpty = caution.VStack().Gap(6).Align("center").Pad(60).Kids(
+				icon(icArchive, 32, "$inkFaint"),
+				caution.Label("No archived sessions").FontSize(17).Weight(650),
+				caution.Label("Right-click a session on the wall and choose Archive to put it here.").FontSize(13).Color("$inkDim"),
+			)
+		}
+		setKids(v.archList, []*caution.Node{v.archEmpty})
 		return
 	}
 	byID := map[string]*Agent{}
@@ -237,47 +245,74 @@ func (v *View) drawArchived() {
 		byID[a.Snapshot().Meta.ID] = a
 	}
 	now := time.Now()
+	rows := map[*Agent]*archRow{}
+	var kids []*caution.Node
 	for _, s := range newestArchived(list) {
 		a, m := byID[s.Meta.ID], s.Meta
-		where := shortPathOn(m.Host, m.Cwd)
-		if h := tileHost(m); h != "" {
-			where = h + ": " + where
-		}
-		if b := cmp.Or(s.Branch, m.WorkBranch); b != "" {
-			where += "  ·  " + b
-		}
-		if m.Goal != "" {
-			where = m.Goal + "  ·  " + where
+		r := v.archRows[a]
+		if r == nil || r.title != m.Title {
+			r = v.archRow(a, m)
 		}
 		left, color := v.archLeftLabel(a, m)
-		v.archList.Add(caution.Panel().H(60).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Clips().Kids(
-			caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(m.Title+"  ·  Read this session").
-				OnPick(func(_, _ float64, _ *caution.Node) { v.openArchivedSession(a) }),
-			caution.HStack().Gap(12).Align("center").Anchor(caution.A{Left: px(16), Right: px(12), CenterY: px(0)}).Kids(
-				icon(icArchive, 15, "$inkFaint"),
-				caution.VStack().Gap(4).Fill(1).Clips().Kids(
-					caution.Label(clip(m.Title, 60)).FontSize(14).Weight(620),
-					caution.Label(where).FontSize(12).Color("$inkDim"),
-				),
-				caution.Label(left).FontSize(12).Color(color),
-				caution.Label("Archived "+agoLabel(m.Archived, now)).FontSize(12).Color("$inkDim"),
-				caution.Button("Restore").Tip("Put "+m.Title+" back on the wall").OnClick(func() { go v.hub.Restore(a) }),
-				caution.Button("Remove").OnClick(func() { v.confirmRemove(a) }),
-			),
-		))
+		r.where.SetText(archWhere(s))
+		r.left.SetText(left).Color(color)
+		r.ago.SetText("Archived " + agoLabel(m.Archived, now))
+		rows[a] = r
+		kids = append(kids, r.node)
 	}
+	v.archRows = rows
+	setKids(v.archList, kids)
+}
+
+func archWhere(s Snapshot) string {
+	m := s.Meta
+	where := shortPathOn(m.Host, m.Cwd)
+	if h := tileHost(m); h != "" {
+		where = h + ": " + where
+	}
+	if b := cmp.Or(s.Branch, m.WorkBranch); b != "" {
+		where += "  ·  " + b
+	}
+	if m.Goal != "" {
+		where = m.Goal + "  ·  " + where
+	}
+	return where
+}
+
+func (v *View) archRow(a *Agent, m Meta) *archRow {
+	r := &archRow{
+		title: m.Title,
+		where: caution.Label("").FontSize(12).Color("$inkDim"),
+		left:  caution.Label("").FontSize(12),
+		ago:   caution.Label("").FontSize(12).Color("$inkDim"),
+	}
+	r.node = caution.Panel().H(60).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Clips().Kids(
+		caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(m.Title+"  ·  Read this session").
+			OnPick(func(_, _ float64, _ *caution.Node) { v.openArchivedSession(a) }),
+		caution.HStack().Gap(12).Align("center").Anchor(caution.A{Left: px(16), Right: px(12), CenterY: px(0)}).Kids(
+			icon(icArchive, 15, "$inkFaint"),
+			caution.VStack().Gap(4).Fill(1).Clips().Kids(
+				caution.Label(clip(m.Title, 60)).FontSize(14).Weight(620),
+				r.where,
+			),
+			r.left,
+			r.ago,
+			caution.Button("Restore").Tip("Put "+m.Title+" back on the wall").OnClick(func() { go v.hub.Restore(a) }),
+			caution.Button("Remove").OnClick(func() { v.confirmRemove(a) }),
+		),
+	)
+	return r
 }
 
 func (v *View) archLeftLabel(a *Agent, m Meta) (string, string) {
 	if m.Worktree == "" {
 		return "", "$inkFaint"
 	}
-	if v.archLeft == nil {
-		v.archLeft = map[*Agent]string{}
-	}
-	left, ok := v.archLeft[a]
-	if !ok {
-		v.archLeft[a] = "Checking its worktree…"
+	if !v.archChecked[a] {
+		if v.archChecked == nil {
+			v.archChecked = map[*Agent]bool{}
+		}
+		v.archChecked[a] = true
 		go func() {
 			l, err := worktreeLeftovers(m)
 			switch {
@@ -289,13 +324,19 @@ func (v *View) archLeftLabel(a *Agent, m Meta) (string, string) {
 				l = "Worktree has " + l
 			}
 			v.s.Update(func() {
+				if v.archLeft == nil {
+					v.archLeft = map[*Agent]string{}
+				}
 				v.archLeft[a] = l
 				if v.archivedOpen() {
 					v.drawArchived()
 				}
 			})
 		}()
-		return "Checking its worktree…", "$inkFaint"
+	}
+	left, ok := v.archLeft[a]
+	if !ok {
+		left = "Checking its worktree…"
 	}
 	if left == "Worktree merged or pushed" || left == "Checking its worktree…" {
 		return left, "$inkFaint"

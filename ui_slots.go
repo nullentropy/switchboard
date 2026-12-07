@@ -203,7 +203,7 @@ func (v *View) mountEmpty(data map[string]any) {
 	}
 	v.empty = want
 	if on {
-		v.field.Add(want)
+		v.field.Insert(1, want)
 	}
 }
 

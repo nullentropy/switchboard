@@ -81,6 +81,9 @@ type View struct {
 	doneScreen, doneList       *caution.Node
 	archScreen, archList       *caution.Node
 	archLeft                   map[*Agent]string
+	archChecked                map[*Agent]bool
+	archRows                   map[*Agent]*archRow
+	archEmpty                  *caution.Node
 	emptyArch                  *caution.Node
 	emptyArchLabel             string
 	focus                      *focusView
@@ -611,10 +614,10 @@ func gridCols(n int) []caution.GridCol {
 func (v *View) syncEmpty() {
 	if len(v.order) == 0 && v.empty.Parent() == nil {
 		v.wall.Remove()
-		v.field.Add(v.empty)
+		v.field.Insert(1, v.empty)
 	} else if len(v.order) > 0 && v.empty.Parent() != nil {
 		v.empty.Remove()
-		v.field.Add(v.wall)
+		v.field.Insert(1, v.wall)
 	}
 }
 
