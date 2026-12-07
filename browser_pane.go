@@ -64,6 +64,7 @@ func (p *browserPane) syncChip() {
 	} else {
 		p.chip.W(0)
 	}
+	p.f.fitHead()
 }
 
 func (h *Hub) browserChanged(a *Agent) {

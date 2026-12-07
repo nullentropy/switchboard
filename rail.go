@@ -59,6 +59,9 @@ func (v *View) resizeSidebar(split *caution.Node, pos float64) {
 		split.SplitPos(w)
 	}
 	go v.hub.UpdateSettings(func(s *Settings) { s.SidebarW = int(w) })
+	if v.focus != nil {
+		v.focus.measureHead()
+	}
 }
 
 func (v *View) layoutRail() {
@@ -104,7 +107,7 @@ func (v *View) layoutRail() {
 			v.railList.Add(caution.Panel().H(30).NoFade().Kids(
 				caution.HStack().Gap(6).Align("center").Anchor(caution.A{Left: px(12), Right: px(12), Bottom: px(4)}).Kids(
 					icon(icFolder, 12, "$inkFaint"),
-					caution.Label(p).FontSize(11).Weight(650).Color("$inkFaint"),
+					caution.Label(p).FontSize(11).Weight(650).Color("$inkFaint").Fill(1),
 				)))
 		}
 		if n := scripted[a]; n != nil {
@@ -143,7 +146,7 @@ func (v *View) railOrder() ([]*Agent, bool) {
 func (v *View) newRow(a *Agent) *railRow {
 	r := &railRow{
 		icon:  newMark(v.set, v.later(), "", 14, "$inkDim"),
-		title: caution.Label("").FontSize(13).Weight(600),
+		title: caution.Label("").FontSize(13).Weight(600).Fill(1),
 		agent: icon("", 12, "$inkFaint"),
 		line:  previewText(nil, v.openLink).FontSize(12).Color("$inkDim"),
 		op:    newOpSlot(11, 12),
@@ -155,7 +158,7 @@ func (v *View) newRow(a *Agent) *railRow {
 		caution.Glass().HoverFill("$hover").Anchor(fill()).
 			OnPick(func(_, _ float64, _ *caution.Node) { v.switchTo(a) }),
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(12), Right: px(12), Top: px(9)}).
-			Kids(r.icon.box, r.op.after(r.title), r.agent),
+			Kids(r.icon.box, r.title, r.op.box, r.agent),
 		r.line.Anchor(caution.A{Left: px(34), Right: px(12), Top: px(30)}),
 	)
 	if a != v.hub.Dispatcher {
@@ -182,15 +185,11 @@ func (v *View) updateRow(a *Agent, s Snapshot) {
 	if s.Meta.Cloud != nil {
 		title = "cloud: " + title
 	}
-	n := 22
-	if s.Meta.Operator != "" {
-		n = 14
-	}
-	r.title.SetText(clip(title, n))
+	r.title.SetText(strings.Join(strings.Fields(title), " "))
 	r.op.show(v, s.Meta.Operator)
 	r.showAgent(v, a, s)
 	status, color := statusSpans(s)
-	shown := clipSpans(status, 32)
+	shown := collapseSpans(status)
 	r.line.SetSpans(shown...).SetColor(color)
 	r.lineFX.set(v.set, spanText(shown), 12, false, thinking(s))
 	if a == v.focus.a {
@@ -272,7 +271,7 @@ func (v *View) railFilter() *caution.Node {
 	return caution.Panel().H(40).Bg("$panel").Radius(8).NoFade().Kids(
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(12), Right: px(8), CenterY: px(0)}).Kids(
 			icon(icLayers, 12, "$inkFaint"),
-			caution.Label(clip(text, 22)).FontSize(12).Color("$inkDim").Fill(1).Tip(text),
+			caution.Label(text).FontSize(12).Color("$inkDim").Fill(1).Tip(text),
 			caution.Button("Show all").Tip("Clear the filter and list every session").OnClick(v.clearFilter),
 		))
 }

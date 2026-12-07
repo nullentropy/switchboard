@@ -45,6 +45,9 @@ type focusView struct {
 	icon                                                                                    *stateMark
 	modeSel, agentChip, effortBox                                                           *caution.Node
 	head, mem                                                                               *caution.Node
+	top, row, titleRow, ends, back                                                          *caution.Node
+	topW                                                                                    float64
+	titleText, stateText                                                                    string
 	op                                                                                      *opSlot
 	tray                                                                                    *tray
 	flags                                                                                   *flagRow
@@ -145,6 +148,7 @@ func (v *View) showFocus(a *Agent) bool {
 	caretToEnd(f.composer)
 	v.layoutRail()
 	f.update(a.Snapshot())
+	f.measureHead()
 	v.syncIdle()
 	return true
 }
@@ -240,16 +244,18 @@ func (f *focusView) build() {
 	f.flags = newFlagRow()
 	f.op = newOpSlot(12, 20)
 	f.mem = caution.Panel().Dock("top").H(0).Bg("$panelAlt").Clips()
-	f.head = caution.VStack().Gap(3).Anchor(caution.A{Left: px(58), Right: px(600 + f.term.w + f.web.w), CenterY: px(0)}).Context(f.v.sessionMenu(a)...).Kids(
-		caution.HStack().Gap(9).Align("center").Kids(f.icon.box, f.op.after(f.title), f.agentChip, f.stateBox, f.flags.box),
-		f.sub,
-	)
-	top := caution.Panel().Dock("top").H(56).Bg("$titlebar").Kids(
-		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(14), CenterY: px(0)}).Kids(
-			iconButton(icBack, "All sessions (Esc)", f.v.closeFocus)),
+	f.titleRow = f.op.after(f.title)
+	f.row = caution.HStack().Gap(headRowGap).Align("center").Kids(f.icon.box, f.titleRow, f.agentChip, f.stateBox, f.flags.box)
+	f.ends = caution.HStack().Gap(headEndGap).Align("center").Anchor(caution.A{Right: px(headEdge), CenterY: px(0)}).Kids(f.headEnds(snap)...)
+	f.head = caution.VStack().Gap(3).Clips().Context(f.v.sessionMenu(a)...).Kids(f.row, f.sub)
+	f.back = caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(headEdge), CenterY: px(0)}).Kids(
+		iconButton(icBack, "All sessions (Esc)", f.v.closeFocus))
+	f.top = caution.Panel().Dock("top").H(56).Bg("$titlebar").Kids(
+		f.back,
 		f.head,
-		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Right: px(14), CenterY: px(0)}).Kids(f.headEnds(snap)...),
+		f.ends,
 	)
+	f.fitHead()
 
 	f.feed = caution.VStack().Pad(28).Align("stretch")
 	f.pend = caution.VStack().Gap(16).Align("stretch")
@@ -299,7 +305,7 @@ func (f *focusView) build() {
 	}
 
 	dock := caution.DockPanel().Anchor(fill()).Kids(
-		top,
+		f.top,
 		caution.Panel().Dock("top").H(1).Bg("$edgeSoft"),
 		f.mem,
 		compose,
@@ -319,8 +325,8 @@ func (f *focusView) headEnds(snap Snapshot) []*caution.Node {
 	a := f.a
 	if f.archived {
 		return []*caution.Node{f.chg.chip,
-			caution.Button("Restore").Primary().Tip("Put it back on the wall").OnClick(func() { go f.v.hub.Restore(a) }),
-			caution.Button("Remove…").OnClick(func() { f.v.confirmRemove(a) }),
+			caution.Button("Restore").Primary().W(labelW("Restore", 13, 600) + 32).Tip("Put it back on the wall").OnClick(func() { go f.v.hub.Restore(a) }),
+			caution.Button("Remove…").W(labelW("Remove…", 13, 600) + 32).OnClick(func() { f.v.confirmRemove(a) }),
 		}
 	}
 	return append(f.talkHeader(snap),
@@ -518,6 +524,7 @@ func (f *focusView) say(text string) {
 func (f *focusView) update(s Snapshot) {
 	tok := "$" + stateToken(s.State)
 	f.title.SetText(s.Meta.Title)
+	f.titleText = s.Meta.Title
 	f.stateL.SetText(s.State.String()).SetColor(tok)
 	if s.State == Background {
 		f.stateL.SetText(waitingOn(s.Subs))
@@ -542,6 +549,7 @@ func (f *focusView) update(s Snapshot) {
 	}
 	f.flags.set(f.v.hub.sessionFlags(f.a, s, false))
 	f.showAgent(s)
+	f.fitHead()
 	f.turnFrom, f.cost = s.TurnFrom, shownCost(s)
 	f.ctxUsed, f.ctxWindow = s.CtxUsed, s.CtxWindow
 
@@ -746,7 +754,7 @@ func (f *focusView) showStateHit(s Snapshot) {
 	if s.State == Background {
 		text = waitingOn(s.Subs)
 	}
-	f.stateBox.W(textW(text, 12, false) + 4)
+	f.stateText = text
 	hit := s.State == Background && len(s.Subs) > 0 && f.subsOK
 	if hit == f.stateHit {
 		return

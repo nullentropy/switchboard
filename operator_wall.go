@@ -80,6 +80,7 @@ func (v *View) syncOperatorUI() {
 		s := f.a.Snapshot()
 		f.op.show(v, s.Meta.Operator)
 		f.showAgent(s)
+		f.fitHead()
 	}
 	if on := len(v.set.Operators) > 0; on != v.opMenus {
 		v.opMenus = on

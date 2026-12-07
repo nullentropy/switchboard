@@ -63,6 +63,7 @@ func (p *changesPane) drawChip() {
 	}
 	if p.c.noGit || len(p.c.files) == 0 {
 		p.chip.W(0)
+		p.f.fitHead()
 		return
 	}
 	var spans []caution.Span
@@ -73,6 +74,7 @@ func (p *changesPane) drawChip() {
 	}
 	p.chipStat.SetSpans(spans...).W(statW)
 	p.chip.W(textW(chipLabel, 12, false) + 40 + statW)
+	p.f.fitHead()
 }
 
 func statSpans(added, deleted int) []caution.Span {

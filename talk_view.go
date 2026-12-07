@@ -142,7 +142,7 @@ func (f *focusView) talkHeader(s Snapshot) []*caution.Node {
 		f.say("The session that made the change is gone.")
 	})
 	return []*caution.Node{
-		caution.Label("Read-only").FontSize(12).Color("$inkFaint"),
+		caution.Label("Read-only").FontSize(12).Color("$inkFaint").W(labelW("Read-only", 12, 0)),
 		back.W(textW("See the change", 13, false) + 28),
 		send.W(textW("Send to "+name, 13, false) + 28),
 	}

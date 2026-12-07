@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"math"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -106,6 +107,7 @@ func (h *Hub) sessionFlags(a *Agent, s Snapshot, brief bool) []tileFlag {
 type flagRow struct {
 	box *caution.Node
 	key string
+	w   float64
 }
 
 func newFlagRow() *flagRow { return &flagRow{box: caution.HStack().Gap(6).Align("center")} }
@@ -120,7 +122,13 @@ func (r *flagRow) set(fs []tileFlag) {
 	}
 	r.key = key.String()
 	r.box.Clear()
-	for _, f := range fs {
-		r.box.Add(icon(f.glyph, 13, f.color).Tip(f.tip))
+	r.w = 0
+	for i, f := range fs {
+		w := math.Ceil(iconW(f.glyph, 13))
+		r.box.Add(icon(f.glyph, 13, f.color).Tip(f.tip).W(w))
+		r.w += w
+		if i > 0 {
+			r.w += 6
+		}
 	}
 }

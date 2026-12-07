@@ -194,6 +194,9 @@ func (v *View) fitHeader() {
 		v.showHeader(v.headerLayout(w).fit())
 	}
 	v.placeHeader()
+	if v.focus != nil {
+		v.focus.measureHead()
+	}
 }
 
 func (v *View) showHeader(s headerShow) {
