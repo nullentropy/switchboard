@@ -87,6 +87,7 @@ type focusView struct {
 	memLoaded  bool
 	memOpen    bool
 	memList    []opmem.Entry
+	archived   bool
 }
 
 type workTimer struct {
@@ -130,7 +131,7 @@ func (v *View) showFocus(a *Agent) bool {
 	}
 	v.closeDialog()
 	v.setCompact(true)
-	f := &focusView{v: v, a: a, state: -1}
+	f := &focusView{v: v, a: a, state: -1, archived: v.hub.isArchived(a)}
 	f.build()
 	v.focus = f
 	v.syncMenus()
@@ -156,12 +157,16 @@ func (v *View) closeFocus() {
 	v.focus.cancelEdit()
 	v.focus.keepDraft()
 	v.focus.web.stop()
+	back := v.focus.archived
 	v.focus.node.Remove()
 	v.shell.Remove()
 	v.focus = nil
 	v.syncMenus()
 	v.setCompact(false)
 	v.syncIdle()
+	if back && !v.archivedOpen() {
+		v.openArchived()
+	}
 }
 
 func (v *View) setCompact(on bool) {
@@ -243,16 +248,7 @@ func (f *focusView) build() {
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(14), CenterY: px(0)}).Kids(
 			iconButton(icBack, "All sessions (Esc)", f.v.closeFocus)),
 		f.head,
-		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Right: px(14), CenterY: px(0)}).Kids(
-			append(f.talkHeader(snap),
-				f.chg.chip,
-				f.term.chip,
-				f.web.chip,
-				f.effortBox,
-				f.modeSel.W(modeW(snap)))...).Kids(
-			iconButton(icPause, "Interrupt the turn ("+platform.ModLabel+".)", a.Interrupt),
-			iconButton(icPower, "End session…", func() { f.v.confirmEnd(a) }),
-		),
+		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Right: px(14), CenterY: px(0)}).Kids(f.headEnds(snap)...),
 	)
 
 	f.feed = caution.VStack().Pad(28).Align("stretch")
@@ -296,6 +292,11 @@ func (f *focusView) build() {
 		caution.Button("Send").Primary().W(84).Anchor(caution.A{Right: px(20), CenterY: px(0)}).
 			OnClick(func() { f.send(valueOf(f.composer)) }),
 	)
+	if f.archived {
+		compose = caution.Panel().Dock("bottom").H(56).Bg("$panel").Kids(
+			caution.Label("This session is archived. Restore it to send it a message.").FontSize(13).Color("$inkDim").
+				Anchor(caution.A{Left: px(24), Right: px(24), CenterY: px(0)}))
+	}
 
 	dock := caution.DockPanel().Anchor(fill()).Kids(
 		top,
@@ -314,7 +315,30 @@ func (f *focusView) build() {
 	f.node = caution.Panel().Bg("$bg").Anchor(fill()).Kids(dock)
 }
 
+func (f *focusView) headEnds(snap Snapshot) []*caution.Node {
+	a := f.a
+	if f.archived {
+		return []*caution.Node{f.chg.chip,
+			caution.Button("Restore").Primary().Tip("Put it back on the wall").OnClick(func() { go f.v.hub.Restore(a) }),
+			caution.Button("Remove…").OnClick(func() { f.v.confirmRemove(a) }),
+		}
+	}
+	return append(f.talkHeader(snap),
+		f.chg.chip,
+		f.term.chip,
+		f.web.chip,
+		f.effortBox,
+		f.modeSel.W(modeW(snap)),
+		iconButton(icPause, "Interrupt the turn ("+platform.ModLabel+".)", a.Interrupt),
+		iconButton(icArchive, "Archive…", func() { f.v.archiveSession(a) }),
+		iconButton(icPower, "End session…", func() { f.v.confirmEnd(a) }),
+	)
+}
+
 func (f *focusView) keepDraft() {
+	if f.archived {
+		return
+	}
 	if f.editing == 0 {
 		f.v.hub.SetDraft(f.a, Draft{Text: valueOf(f.composer), Images: f.tray.imgs})
 	}
@@ -523,6 +547,8 @@ func (f *focusView) update(s Snapshot) {
 
 	act := s.Activity
 	switch {
+	case f.archived:
+		act = "Archived " + agoLabel(s.Meta.Archived, time.Now()) + ". Restore puts it back on the wall."
 	case s.State == Failed:
 		act = oneLine(s.Err)
 	case act == "" && s.State == Done:

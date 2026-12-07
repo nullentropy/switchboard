@@ -84,6 +84,14 @@ func iconButton(glyph, tip string, fn func()) *caution.Node {
 const tileRadius = 12.0
 
 func (v *View) sessionMenu(a *Agent) []caution.ContextItem {
+	if v.hub.isArchived(a) {
+		return []caution.ContextItem{
+			{Title: "Open", OnPick: func() { v.openArchivedSession(a) }},
+			{Title: "Restore", OnPick: func() { go v.hub.Restore(a) }},
+			{Sep: true},
+			{Title: "Remove…", OnPick: func() { v.confirmRemove(a) }},
+		}
+	}
 	items := []caution.ContextItem{
 		{Title: "Open", OnPick: func() { v.select_(a); v.openFocus(a) }},
 		{Title: "Rename…", OnPick: func() { v.openRename(a) }},
@@ -101,6 +109,7 @@ func (v *View) sessionMenu(a *Agent) []caution.ContextItem {
 		{Title: "Interrupt", OnPick: a.Interrupt},
 		{Title: "End session…", OnPick: func() { v.confirmEnd(a) }},
 		{Sep: true},
+		{Title: "Archive", OnPick: func() { v.archiveSession(a) }},
 		{Title: "Remove…", OnPick: func() { v.confirmRemove(a) }},
 	}...)
 }

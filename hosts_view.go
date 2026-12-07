@@ -602,13 +602,13 @@ func (h *Hub) checkHostConfig(c HostConfig, old string, adding bool) error {
 	}
 	if !adding && c.Name != old {
 		n := 0
-		for _, a := range h.Agents() {
+		for _, a := range append(h.Agents(), h.Archived()...) {
 			if a.Snapshot().Meta.Host == old {
 				n++
 			}
 		}
 		if n > 0 {
-			return errString(fmt.Sprintf("%d sessions on the wall run on %s, so it keeps its name. Remove them first to rename it.", n, old))
+			return errString(fmt.Sprintf("%d sessions on the wall or archived run on %s, so it keeps its name. Remove them first to rename it.", n, old))
 		}
 	}
 	if prev, ok := h.Settings().host(old); ok && !adding && !sameConnection(c, prev) {

@@ -22,6 +22,7 @@ type cleanSession struct {
 }
 
 type cleanPlan struct {
+	archive  bool
 	goals    []string
 	sessions []cleanSession
 	kept     []cleanSession
@@ -65,16 +66,17 @@ func planCleanup(list []cleanSession) cleanPlan {
 }
 
 func (p cleanPlan) tip() string {
+	verb := map[bool]string{true: "archive", false: "remove"}[p.archive]
 	var lines []string
 	if len(p.goals) > 0 {
-		lines = append(lines, "Close "+andList(p.goals)+" and remove "+map[bool]string{true: "its", false: "their"}[len(p.goals) == 1]+" sessions.")
+		lines = append(lines, "Close "+andList(p.goals)+" and "+verb+" "+map[bool]string{true: "its", false: "their"}[len(p.goals) == 1]+" sessions.")
 	}
 	if len(p.sessions) > 0 {
 		var titles []string
 		for _, s := range p.sessions {
 			titles = append(titles, s.title)
 		}
-		lines = append(lines, "Remove "+andList(titles)+".")
+		lines = append(lines, strings.ToUpper(verb[:1])+verb[1:]+" "+andList(titles)+".")
 	}
 	if len(p.kept) > 0 {
 		var details []string
@@ -173,6 +175,7 @@ func ownFiles(files []fileWork, mine map[string]bool) []fileWork {
 }
 
 func (h *Hub) cleanupPlan() cleanPlan {
+	archive := h.Settings().cleanArchives()
 	var list []cleanSession
 	busy := map[string]bool{}
 	for _, a := range h.Agents() {
@@ -184,21 +187,35 @@ func (h *Hub) cleanupPlan() cleanPlan {
 		busy[s.Meta.Goal] = busy[s.Meta.Goal] || !finished(s.State)
 	}
 	for i, s := range list {
-		if s.finished && (s.goal == "" || !busy[s.goal]) {
+		if !archive && s.finished && (s.goal == "" || !busy[s.goal]) {
 			list[i].open = h.openWork(s.a)
 		}
 	}
-	return planCleanup(list)
+	p := planCleanup(list)
+	p.archive = archive
+	return p
 }
 
 func (h *Hub) cleanWall() string {
 	p := h.cleanupPlan()
 	n, waiting := 0, 0
 	for _, g := range p.goals {
-		n += h.RemoveGoal(g, true, true)
+		if p.archive {
+			n += h.ArchiveGoal(g, true)
+		} else {
+			n += h.RemoveGoal(g, true, true)
+		}
 		waiting += len(h.goalSessions(g))
 	}
 	for _, s := range p.sessions {
+		if p.archive {
+			if h.archiveInBulk(s.a) {
+				n++
+			} else {
+				waiting++
+			}
+			continue
+		}
 		m := s.a.Snapshot().Meta
 		drop := false
 		if m.Worktree != "" {
@@ -224,16 +241,20 @@ func (p cleanPlan) result(removed, reflecting int) string {
 		}
 		return strconv.Itoa(reflecting) + more + " leave once they reflect"
 	}
+	done := "Cleared "
+	if p.archive {
+		done = "Archived "
+	}
 	var head string
 	switch {
 	case removed > 0 && kept > 0 && reflecting > 0:
-		head = "Cleared " + plural(removed, "session") + ", kept " + strconv.Itoa(kept) + ", and " + leaves(" more") + "."
+		head = done + plural(removed, "session") + ", kept " + strconv.Itoa(kept) + ", and " + leaves(" more") + "."
 	case removed > 0 && kept > 0:
-		head = "Cleared " + plural(removed, "session") + " and kept " + strconv.Itoa(kept) + "."
+		head = done + plural(removed, "session") + " and kept " + strconv.Itoa(kept) + "."
 	case removed > 0 && reflecting > 0:
-		head = "Cleared " + plural(removed, "session") + ", and " + leaves(" more") + "."
+		head = done + plural(removed, "session") + ", and " + leaves(" more") + "."
 	case removed > 0:
-		head = "Cleared " + plural(removed, "session") + "."
+		head = done + plural(removed, "session") + "."
 	case kept > 0 && reflecting > 0:
 		head = "Kept " + plural(kept, "session") + ", and " + leaves("") + "."
 	case kept > 0:

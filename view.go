@@ -79,6 +79,10 @@ type View struct {
 	goal                       string
 	doneFilter                 bool
 	doneScreen, doneList       *caution.Node
+	archScreen, archList       *caution.Node
+	archLeft                   map[*Agent]string
+	emptyArch                  *caution.Node
+	emptyArchLabel             string
 	focus                      *focusView
 	shell, holder, railList    *caution.Node
 	project                    string
@@ -726,6 +730,10 @@ func (v *View) settingsChanged() {
 		}
 		if v.settings != nil {
 			v.settings.refresh(set)
+		}
+		if v.clean.archive != set.cleanArchives() {
+			v.cleanKey = ""
+			v.checkCleanup(false)
 		}
 		if v.loadUI() {
 			v.applyUI()

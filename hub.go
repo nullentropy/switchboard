@@ -56,7 +56,10 @@ type Settings struct {
 	DispatcherAccount string                       `json:"dispatcherAccount,omitempty"`
 	Cloud             CloudSettings                `json:"cloud,omitzero"`
 	Operators         []Operator                   `json:"operators,omitempty"`
+	CleanUp           string                       `json:"cleanUp,omitempty"`
 }
+
+func (s Settings) cleanArchives() bool { return s.CleanUp != "remove" }
 
 type Operator struct {
 	ID          string    `json:"id"`
@@ -87,6 +90,7 @@ type saved struct {
 	BarDraft   string               `json:"barDraft,omitempty"`
 	Cleanups   []pendingCleanup     `json:"cleanups,omitempty"`
 	Limits     map[string]Limits    `json:"limits,omitempty"`
+	Archived   []Meta               `json:"archived,omitempty"`
 }
 
 type Hub struct {
@@ -96,6 +100,7 @@ type Hub struct {
 	mu        sync.Mutex
 	settings  Settings
 	agents    []*Agent
+	archived  []*Agent
 	doneGoals map[string]time.Time
 	views     map[*View]struct{}
 	saveMu    sync.Mutex
@@ -212,6 +217,9 @@ func newHub(bins map[string]string, path string) *Hub {
 				if t := s.Drafts[m.ID]; t != "" {
 					h.drafts[a] = Draft{Text: t}
 				}
+			}
+			for _, m := range s.Archived {
+				h.archived = append(h.archived, newAgent(h, m))
 			}
 		}
 	}
@@ -440,7 +448,7 @@ func (h *Hub) worktreeHeir(a *Agent, m Meta) *Agent {
 	if m.Worktree == "" {
 		return nil
 	}
-	for _, o := range h.Agents() {
+	for _, o := range append(h.Agents(), h.Archived()...) {
 		if om := o.Snapshot().Meta; o != a && om.Host == m.Host && withinOn(m.Host, m.Worktree, om.Cwd) {
 			return o
 		}
@@ -481,12 +489,9 @@ func (h *Hub) remove(a *Agent, dropWorktree bool) {
 		}
 	}
 	h.mu.Lock()
-	for i, x := range h.agents {
-		if x == a {
-			h.agents = append(h.agents[:i:i], h.agents[i+1:]...)
-			break
-		}
-	}
+	h.agents = slices.DeleteFunc(h.agents, func(x *Agent) bool { return x == a })
+	wasArchived := slices.Contains(h.archived, a)
+	h.archived = slices.DeleteFunc(h.archived, func(x *Agent) bool { return x == a })
 	delete(h.drafts, a)
 	m, br := h.mcp, h.browser
 	h.mu.Unlock()
@@ -498,7 +503,12 @@ func (h *Hub) remove(a *Agent, dropWorktree bool) {
 	}
 	h.forgetChanges(a)
 	h.save()
-	h.each(func(v *View) { v.agentRemoved(a) })
+	h.each(func(v *View) {
+		v.agentRemoved(a)
+		if wasArchived {
+			v.archivedChanged()
+		}
+	})
 }
 
 func (h *Hub) GoalDone(name string) bool {
@@ -622,13 +632,17 @@ func (h *Hub) RemoveGoal(name string, keepWork bool, byUser bool) int {
 }
 
 func (h *Hub) removeInBulk(a *Agent, dropWorktree bool) bool {
+	a.skipIdleReflection()
+	h.Remove(a, dropWorktree)
+	return !slices.Contains(h.Agents(), a)
+}
+
+func (a *Agent) skipIdleReflection() {
 	a.mu.Lock()
 	if a.p == nil && a.refl == nil {
 		a.Meta.Unreflected = false
 	}
 	a.mu.Unlock()
-	h.Remove(a, dropWorktree)
-	return !slices.Contains(h.Agents(), a)
 }
 
 func leaveAfterReflecting(n int) string {
@@ -794,6 +808,7 @@ func (h *Hub) save() {
 	h.mu.Lock()
 	s := saved{Settings: h.settings, UIStarts: h.uiStarts, BarDraft: savedDraft(h.barDraft), Cleanups: slices.Clone(h.cleanups), Limits: maps.Clone(h.limits)}
 	agents := append([]*Agent(nil), h.agents...)
+	archived := append([]*Agent(nil), h.archived...)
 	done := maps.Clone(h.doneGoals)
 	drafts := maps.Clone(h.drafts)
 	h.mu.Unlock()
@@ -821,6 +836,11 @@ func (h *Hub) save() {
 				delete(done, g)
 			}
 		}
+		a.mu.Unlock()
+	}
+	for _, a := range archived {
+		a.mu.Lock()
+		s.Archived = append(s.Archived, a.savedMeta())
 		a.mu.Unlock()
 	}
 	sort.Strings(s.DoneGoals)

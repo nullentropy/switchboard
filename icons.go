@@ -58,6 +58,7 @@ const (
 	icRetry    = "\ue148"
 	icKeys     = "\ue284"
 	icBroom    = "\ue666"
+	icArchive  = "\ue041"
 	icSliders  = "\ue29a"
 	icPalette  = "\ue1dd"
 	icClapper  = "\ue29b"

@@ -468,6 +468,20 @@ func (v *View) layoutGoals() {
 			)
 		})
 	}
+	if n := len(v.hub.Archived()); n > 0 {
+		label := fmt.Sprintf("%d archived", n)
+		w := 12 + iconW(icArchive, 13) + 7 + drawnW(label, 12, gfx.FontOpts{Weight: 600}) + 12
+		add("archived|"+label, w, func(c *goalChip) *caution.Node {
+			return caution.Panel().H(30).Radius(15).Border("$edgeSoft", 1).W(w).Clips().Kids(
+				c.glass.Tip("Show the archived sessions").OnPick(func(_, _ float64, _ *caution.Node) { v.openArchived() }),
+				caution.HStack().Gap(7).Align("center").Anchor(caution.A{Left: px(12), CenterY: px(0)}).Kids(
+					icon(icArchive, 13, "$inkDim"),
+					caution.Label(label).FontSize(12).Weight(600).Color("$inkDim"),
+				),
+			)
+		})
+	}
+	v.syncEmptyArchived()
 	rows := wrapChips(widths, v.goalsWidth(), 8)
 	for len(v.goalLines) < len(rows) {
 		v.goalLines = append(v.goalLines, caution.HStack().Gap(8).Align("center"))
@@ -812,6 +826,8 @@ func (v *View) bindKeys() {
 			v.closeFocus()
 		case v.doneOpen():
 			v.closeDoneGoals()
+		case v.archivedOpen():
+			v.closeArchived()
 		case v.recapPop != nil:
 			v.closeRecap()
 		case v.goal != "":
@@ -906,6 +922,7 @@ func (v *View) paletteItems() []paletteItem {
 		{"Next session that needs you", platform.ModLabel + "J", icHand, v.nextWaiting, "Actions"},
 		{"All sessions", platform.ModLabel + "0", icLayers, v.closeFocus, "Actions"},
 		{"Show done goals", "", icCheck, v.openDoneGoals, "Actions"},
+		{"Archived sessions", "", icArchive, v.openArchived, "Actions"},
 		{"Keyboard shortcuts", "?", icKeys, v.openShortcuts, "Actions"},
 		{"Settings", platform.ModLabel + ",", icSettings, v.openSettings, "Actions"},
 		{"Check for updates", "", icRetry, v.checkForUpdates, "Actions"},
@@ -914,7 +931,13 @@ func (v *View) paletteItems() []paletteItem {
 	if tag := v.hub.UpdateReady(); tag != "" {
 		items = append(items, paletteItem{"Restart to update to " + strings.TrimPrefix(tag, "v"), "", icSettings, v.restartToUpdate, "Actions"})
 	}
-	if a := v.target(); a != nil {
+	if a := v.target(); a != nil && v.hub.isArchived(a) {
+		g := "On " + a.Snapshot().Meta.Title
+		items = append(items,
+			paletteItem{"Restore to the wall", "", icArchive, func() { go v.hub.Restore(a) }, g},
+			paletteItem{"Remove", "", icCircle, func() { v.confirmRemove(a) }, g},
+		)
+	} else if a != nil {
 		title := a.Snapshot().Meta.Title
 		g := "On " + title
 		items = append(items,
@@ -923,6 +946,7 @@ func (v *View) paletteItems() []paletteItem {
 			paletteItem{"Interrupt the turn", platform.ModLabel + ".", icPause, a.Interrupt, g},
 			paletteItem{"Rename", "R", icCircle, func() { v.openRename(a) }, g},
 			paletteItem{"End the session", "", icCircle, func() { v.confirmEnd(a) }, g},
+			paletteItem{"Archive the session", "", icArchive, func() { v.archiveSession(a) }, g},
 			paletteItem{"Remove from the wall", platform.ModLabel + platform.BackspaceLabel, icCircle, func() { v.confirmRemove(a) }, g},
 		)
 		items = append(items, v.hostItems(a, g)...)
@@ -1203,6 +1227,8 @@ func (v *View) buildEmpty() *caution.Node {
 				caution.Label(ex).FontSize(13).Color("$inkDim"),
 			)))
 	}
+	v.emptyArch, v.emptyArchLabel = caution.HStack().Gap(8).Align("center"), "\x00"
+	v.syncEmptyArchived()
 	return caution.VStack().Gap(16).Align("center").Anchor(caution.A{CenterX: px(0), CenterY: px(-20)}).Kids(
 		icon(icLayers, 40, "$inkFaint"),
 		caution.VStack().Gap(6).Align("center").Kids(
@@ -1212,6 +1238,7 @@ func (v *View) buildEmpty() *caution.Node {
 		caution.HStack().Gap(8).Align("center").Kids(
 			caution.Button("New session").Primary().OnClick(v.openNew), kbd(platform.ModLabel+"N"), shortcutsHint(v.openShortcuts),
 		),
+		v.emptyArch,
 		caution.Label("AGENTS").FontSize(11).Weight(650).Color("$inkFaint"),
 		agents,
 		caution.Label("TRY THE DISPATCHER").FontSize(11).Weight(650).Color("$inkFaint"),

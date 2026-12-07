@@ -370,6 +370,14 @@ func (p *settingsPane) general() {
 			})
 		}
 	}
+	p.section("Clean up", "")
+	cleanNames := []string{"Archive", "Remove"}
+	cleanIndex := func(set Settings) int { return map[bool]int{true: 0, false: 1}[set.cleanArchives()] }
+	clean := caution.Select(cleanNames, cleanIndex(p.set)).OnSelect(func(i int) {
+		p.s.v.hub.UpdateSettings(func(s *Settings) { s.CleanUp = map[int]string{0: "", 1: "remove"}[i] })
+	})
+	p.syncs = append(p.syncs, func(set Settings) { syncSelected(clean, cleanIndex(set)) })
+	p.row("Finished sessions", "What the broom button does with finished sessions and goals. Archive takes them off the wall and keeps them, with their worktrees, under Archived sessions. Remove deletes them, and skips any whose worktree holds unsaved work.", clean)
 	p.section("Branches", "")
 	p.toggle("Pull requests and merges", "Adds pull request, checks and merge actions to a worktree session's menu. Uses gh or glab when installed, and a local squash merge for other remotes.",
 		func(s Settings) bool { return s.Finish }, func(s *Settings, b bool) { s.Finish = b })

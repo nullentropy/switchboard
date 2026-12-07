@@ -184,6 +184,7 @@ type Meta struct {
 	Origins      map[string]string `json:"origins,omitempty"`
 	Operator     string            `json:"operator,omitempty"`
 	Unreflected  bool              `json:"unreflected,omitempty"`
+	Archived     time.Time         `json:"archived,omitzero"`
 }
 
 type driver interface {

@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-var workSinceToolDef = map[string]any{"name": "work_since", "description": "What the user worked on in a time window, grouped by repo, as compact text: sessions started, finished or worked in (title, folder, branch, operator, goal, state, last reply), goals opened or closed, questions the user answered, the user's commits in those repos, and pull requests the user opened or merged when gh answers quickly. Sessions the user removed from the wall are left out unless they ran as an operator.",
+var workSinceToolDef = map[string]any{"name": "work_since", "description": "What the user worked on in a time window, grouped by repo, as compact text: sessions started, finished or worked in (title, folder, branch, operator, goal, state, last reply), goals opened or closed, questions the user answered, the user's commits in those repos, and pull requests the user opened or merged when gh answers quickly. Archived sessions are included and tagged archived. Sessions the user removed are left out unless they ran as an operator.",
 	"inputSchema": obj(map[string]any{
 		"since": strProp("Start of the window, in local time: RFC3339, a date like 2026-12-04, today, yesterday (the previous working day, and the window is that day only when until is left out), or a weekday name such as monday (always a past day, never today)."),
 		"until": strProp("End of the window, in the same forms; a day word means the end of that day. Leave out for now, or for the end of the day when since is yesterday."),
@@ -125,7 +125,12 @@ func (h *Hub) workSince(from, to time.Time) string {
 	}
 	goalOpened := map[string]time.Time{}
 	seen := map[string]bool{}
-	for _, a := range h.Agents() {
+	for _, a := range append(h.Agents(), h.Archived()...) {
+		if m := a.Snapshot().Meta; !m.Archived.IsZero() && m.Archived.Before(from) && !inWindow(m.Created, from, to) {
+			seen[m.ID] = true
+			continue
+		}
+		h.readArchived(a)
 		s := a.Snapshot()
 		m := s.Meta
 		seen[m.ID] = true
@@ -140,6 +145,9 @@ func (h *Hub) workSince(from, to time.Time) string {
 		}
 		if o, found := set.operator(m.Operator); found {
 			ws.operator = o.Name
+		}
+		if !m.Archived.IsZero() {
+			ws.tags = append(ws.tags, "archived")
 		}
 		r.sessions = append(r.sessions, ws)
 		r.questions = append(r.questions, qs...)
