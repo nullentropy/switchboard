@@ -43,6 +43,7 @@ When the user asks what a session changed or whether its work is committed or me
 A show_widget widget renders in your conversation, and the strip tells the user it is there. ` + widgetTriggers + `
 When the user asks what they did or worked on in a past period, call work_since and answer as a short standup update they can paste: a few bullets per repo of what got done, what is in progress and anything blocked.
 When the user asks whether Switchboard is up to date or to update it, use check_for_updates; it downloads a newer release and does not restart Switchboard, so tell the user the update is ready and that they restart Switchboard themselves.
+When the user wants to report a problem with Switchboard itself, call report_problem with what they said happened. It only opens the report window; the user reviews it and files the issue on GitHub.
 Your replies show in a small strip, so keep them to one to three short sentences.`
 
 type mcpServer struct {
@@ -1015,6 +1016,11 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		return m.uiCall(name, args)
 	case "list_operators", "create_operator", "update_operator":
 		return m.operatorCall(ctx, name, args)
+	case "report_problem":
+		if err := m.hub.openReport(str("what_happened")); err != nil {
+			return "", err
+		}
+		return "The Report a problem window is open in Switchboard with the description filled in. Tell the user to check what it includes and press Open on GitHub to file the issue with their GitHub account.", nil
 	case "work_since":
 		from, to, err := workWindow(str("since"), str("until"), time.Now())
 		if err != nil {

@@ -909,6 +909,7 @@ func (v *View) paletteItems() []paletteItem {
 		{"Keyboard shortcuts", "?", icKeys, v.openShortcuts, "Actions"},
 		{"Settings", platform.ModLabel + ",", icSettings, v.openSettings, "Actions"},
 		{"Check for updates", "", icRetry, v.checkForUpdates, "Actions"},
+		{"Report a problem", "", icAlert, v.reportProblem, "Actions"},
 	}
 	if tag := v.hub.UpdateReady(); tag != "" {
 		items = append(items, paletteItem{"Restart to update to " + strings.TrimPrefix(tag, "v"), "", icSettings, v.restartToUpdate, "Actions"})

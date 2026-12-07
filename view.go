@@ -234,6 +234,7 @@ func (v *View) menus() []caution.Menu {
 		}},
 		{Title: "Help", Items: []caution.MenuItem{
 			{Title: "Keyboard Shortcuts", OnPick: v.openShortcuts},
+			{Title: "Report a Problem…", OnPick: v.reportProblem},
 		}},
 	}
 }
