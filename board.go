@@ -725,6 +725,12 @@ func (v *View) bindKeys() {
 	on(platform.ModKey+"+t", v.openTerm)
 	on(platform.ModKey+"+k", v.openPalette)
 	on(platform.ModKey+"+l", v.focusInput)
+	on(platform.ModKey+"+d", func() {
+		if v.focus != nil {
+			v.switchTo(v.hub.Dispatcher)
+		}
+		v.focusCommand()
+	})
 	on(platform.ModKey+"+j", v.nextWaiting)
 	on(platform.ModKey+"+.", func() {
 		if a := v.target(); a != nil {
@@ -1216,7 +1222,7 @@ func (v *View) openShortcuts() {
 	rows := caution.Grid([]caution.GridCol{{Px: 120}, {Weight: 1, Align: "stretch"}}).ColGap(14).RowGap(10).
 		Anchor(caution.A{Left: px(24), Right: px(24), Top: px(18)})
 	for _, h := range [][2]string{
-		{platform.ModLabel + "K", "Commands: every action and session"}, {platform.ModLabel + "N", "New session"}, {platform.ModLabel + "L", "Write in the open session, or ask the dispatcher"},
+		{platform.ModLabel + "K", "Commands: every action and session"}, {platform.ModLabel + "N", "New session"}, {platform.ModLabel + "L", "Write in the open session, or ask the dispatcher"}, {platform.ModLabel + "D", "Switch to the dispatcher"},
 		{"J  K", "Move between sessions"}, {"Enter", "Open the selected session, write in the open one, or send the answers to a question"}, {platform.ModLabel + "1 … " + platform.ModLabel + "9", "Open a session by position, or a tab in Settings"},
 		{"A  " + platform.ModLabel + "Y", "Allow what the selected or first waiting session asks"}, {platform.ShiftLabel + "A  " + platform.ShiftLabel + platform.ModLabel + "Y", "Always allow it for that session"},
 		{"D  " + platform.ShiftLabel + platform.ModLabel + "D", "Deny it"}, {platform.ModLabel + "J", "Jump to the next session that needs you"}, {".", "Interrupt the turn"},
