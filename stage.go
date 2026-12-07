@@ -16,7 +16,7 @@ func (a *Agent) changedFiles() map[string]bool {
 		files[p] = true
 	}
 	top := cmp.Or(a.Meta.Worktree, a.Meta.Repo)
-	for p := range a.claims.Files {
+	for p := range a.lineFiles() {
 		if top == "" {
 			files[p] = true
 		} else if rel, ok := relOn(a.Meta.Host, top, p); ok {
@@ -31,6 +31,14 @@ func (a *Agent) lineClaims() repo.Claims {
 	defer a.mu.Unlock()
 	c := repo.Claims{Name: a.Meta.Title, Files: map[string]*repo.Lines{}}
 	for p, l := range a.claims.Files {
+		c.Files[p] = &repo.Lines{Added: maps.Clone(l.Added), Removed: maps.Clone(l.Removed)}
+	}
+	for p, l := range a.Meta.Shell {
+		if have := c.Files[p]; have != nil {
+			maps.Copy(have.Added, l.Added)
+			maps.Copy(have.Removed, l.Removed)
+			continue
+		}
 		c.Files[p] = &repo.Lines{Added: maps.Clone(l.Added), Removed: maps.Clone(l.Removed)}
 	}
 	return c
@@ -61,9 +69,30 @@ func (h *Hub) StageSession(a *Agent) (repo.StageOut, error) {
 	return out, err
 }
 
+func (a *Agent) lineFiles() map[string]bool {
+	files := map[string]bool{}
+	for p := range a.claims.Files {
+		files[p] = true
+	}
+	for p := range a.Meta.Shell {
+		files[p] = true
+	}
+	return files
+}
+
 func stagedText(title string, out repo.StageOut) string {
-	if out.Hunks == 0 {
-		return title + " has no unstaged changes to stage."
+	switch {
+	case out.Hunks > 0:
+	case !out.Edited:
+		return "Switchboard saw no edits by " + title + " in this checkout, so there is nothing to stage."
+	case out.Staged > 0 && out.Committed:
+		return "Nothing left to stage. " + title + "'s changes are already staged or already committed."
+	case out.Staged > 0:
+		return fmt.Sprintf("Nothing left to stage. %s by %s %s already staged.", plural(out.Staged, "change"), title, map[bool]string{true: "is", false: "are"}[out.Staged == 1])
+	case out.Committed:
+		return "Nothing left to stage. " + title + "'s changes are already committed."
+	default:
+		return "Nothing left to stage. " + title + "'s changes are no longer in the files."
 	}
 	return fmt.Sprintf("Staged %s in %s from %s. Changes by other sessions stay unstaged.", plural(out.Hunks, "change"), plural(out.Files, "file"), title)
 }
@@ -84,7 +113,11 @@ func (v *View) stageSession(a *Agent) {
 				v.updateDialog("Could not stage "+title, err.Error())
 				return
 			}
-			v.updateDialog("Staged", stagedText(title, out))
+			head := "Staged"
+			if out.Hunks == 0 {
+				head = "Nothing to stage"
+			}
+			v.updateDialog(head, stagedText(title, out))
 		})
 	}()
 }

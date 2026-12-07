@@ -178,8 +178,78 @@ func unquote(s string) string {
 }
 
 type StageOut struct {
-	Files int `json:"files"`
-	Hunks int `json:"hunks"`
+	Files     int  `json:"files"`
+	Hunks     int  `json:"hunks"`
+	Edited    bool `json:"edited,omitempty"`
+	Staged    int  `json:"staged,omitempty"`
+	Committed bool `json:"committed,omitempty"`
+}
+
+func (d Direct) Snapshot(cwd string) (string, string, error) {
+	top, err := d.Git(cwd, nil, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", "", fmt.Errorf("not in a git repository")
+	}
+	tree, err := d.snapshotTree(top)
+	return top, tree, err
+}
+
+func (d Direct) LinesBetween(top, from, to string) (map[string]*Lines, error) {
+	diff, err := d.raw(top, "-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames",
+		"--src-prefix=a/", "--dst-prefix=b/", from, to)
+	if err != nil {
+		return nil, err
+	}
+	var c Claims
+	for _, f := range parseZeroDiff(diff) {
+		if f.binary || f.path == "" {
+			continue
+		}
+		c.Add(f.path, 0, "")
+		for _, h := range f.hunks {
+			for _, line := range h.Lines {
+				if line != "" && (line[0] == '+' || line[0] == '-') {
+					c.Add(f.path, line[0], ClipBytes(line[1:], LineBytes))
+				}
+			}
+		}
+	}
+	return c.Files, nil
+}
+
+func (d Direct) settled(top string, paths []string, mine map[string]*Lines, theirs map[string]map[string]*Lines) (int, bool) {
+	staged := 0
+	diff, err := d.raw(top, append([]string{"-c", "core.quotePath=false", "diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--no-renames",
+		"--src-prefix=a/", "--dst-prefix=b/", "--"}, paths...)...)
+	if err == nil {
+		for _, f := range parseZeroDiff(diff) {
+			for _, h := range f.hunks {
+				if v, _ := Attribute(h, mine[f.path], theirs[f.path]); v != NotMine {
+					staged++
+				}
+			}
+		}
+	}
+	committed := false
+	for _, p := range paths {
+		r, err := d.run(top, nil, 0, "show", "HEAD:"+p)
+		if err != nil || r.Cut {
+			continue
+		}
+		head := map[string]bool{}
+		if r.Code == 0 {
+			for _, line := range strings.Split(string(r.Out), "\n") {
+				head[ClipBytes(line, LineBytes)] = true
+			}
+		}
+		for text := range mine[p].Added {
+			committed = committed || !trivial(text) && head[text]
+		}
+		for text := range mine[p].Removed {
+			committed = committed || !trivial(text) && !head[text]
+		}
+	}
+	return staged, committed
 }
 
 type StageError struct{ Spots []string }
@@ -222,6 +292,7 @@ func (d Direct) StageSession(cwd string, me Claims, others []Claims) (StageOut, 
 	if len(mine) == 0 {
 		return out, nil
 	}
+	out.Edited = true
 	theirs := map[string]map[string]*Lines{}
 	for _, o := range others {
 		for p, l := range d.resolve(top, cwd, o) {
@@ -286,6 +357,10 @@ func (d Direct) StageSession(cwd string, me Claims, others []Claims) (StageOut, 
 	}
 	if len(spots) > 0 {
 		return StageOut{}, StageError{Spots: spots}
+	}
+	if out.Hunks == 0 {
+		out.Staged, out.Committed = d.settled(top, paths, mine, theirs)
+		return out, nil
 	}
 	if patch.Len() > 0 {
 		r, err := d.H.Run(context.Background(), host.Cmd{Argv: []string{"git", "-C", top, "apply", "--cached", "--unidiff-zero", "--whitespace=nowarn", "-"}, Stdin: []byte(patch.String())})

@@ -177,6 +177,7 @@ type Meta struct {
 	Cost         *float64          `json:"cost,omitempty"`
 	TurnBy       string            `json:"turnBy,omitempty"`
 	Touched      map[string]string `json:"touched,omitempty"`
+	Shell        shellLines        `json:"shell,omitempty"`
 	Tools        map[string]string `json:"tools,omitempty"`
 	Brief        string            `json:"brief,omitempty"`
 	Held         bool              `json:"held,omitempty"`
@@ -996,7 +997,17 @@ func (a *Agent) checkpoint(said []Queued) {
 	if a == a.hub.Dispatcher || len(said) == 0 {
 		return
 	}
+	a.mu.Lock()
+	c := checkoutOf(a.Meta)
+	a.mu.Unlock()
+	seq := 0
+	if c != nil {
+		seq = c.bump()
+	}
 	cp := a.takeCheckpoint()
+	if c != nil {
+		c.settle(seq, cp)
+	}
 	a.mu.Lock()
 	first := firstCheckpoint(a.Meta.Checkpoints) == ""
 	for range said {
@@ -1256,6 +1267,9 @@ func (a *Agent) toolStart(id, name, summary, station string) {
 	}
 	a.toolIdx[id] = a.addEntry(e)
 	a.Activity = strings.TrimSpace(name + " " + summary)
+	if station == "Run" || station == "Test" {
+		a.shellStart(id, summary)
+	}
 	if !a.replaying {
 		a.station = station
 	}
@@ -1277,6 +1291,7 @@ func (a *Agent) toolEnd(id, detail string, failed bool) bool {
 		a.Activity = "Thinking"
 	}
 	if !a.replaying {
+		a.shellEnd(id)
 		a.hub.changesSoon(a)
 	}
 	return true
@@ -1332,6 +1347,7 @@ func (a *Agent) turnEnd(errText string) {
 	if errText != "" {
 		a.addEntry(Entry{Kind: EntryError, Text: errText})
 	}
+	a.shellDrop()
 	compacted := a.compacting
 	a.compacting = false
 	if !compacted {

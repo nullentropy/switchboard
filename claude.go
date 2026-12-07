@@ -223,6 +223,9 @@ func claudeApply(a *Agent, p *proc, m map[string]any) bool {
 				}
 				sum := claudeSummary(name, input)
 				a.toolStart(id, name, sum, claudeStation(name, input))
+				if cmd, _ := input["command"].(string); name == "Bash" {
+					a.shellCommand(id, cmd)
+				}
 				if name == "AskUserQuestion" {
 					a.Entries[a.toolIdx[id]].Questions = claudeQuestions(input)
 				}
