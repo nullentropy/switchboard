@@ -10,6 +10,7 @@ import (
 type railRow struct {
 	node, bg, title, agent, line *caution.Node
 	icon                         *stateMark
+	op                           *opSlot
 	lineFX                       glint
 }
 
@@ -145,6 +146,7 @@ func (v *View) newRow(a *Agent) *railRow {
 		title: caution.Label("").FontSize(13).Weight(600),
 		agent: icon("", 12, "$inkFaint"),
 		line:  caution.Label("").FontSize(12).Color("$inkDim"),
+		op:    newOpSlot(11, 12),
 	}
 	r.lineFX.n = r.line
 	r.bg = caution.Panel().Radius(8).Anchor(fill())
@@ -153,7 +155,7 @@ func (v *View) newRow(a *Agent) *railRow {
 		caution.Glass().HoverFill("$hover").Anchor(fill()).
 			OnPick(func(_, _ float64, _ *caution.Node) { v.switchTo(a) }),
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(12), Right: px(12), Top: px(9)}).
-			Kids(r.icon.box, r.title, r.agent),
+			Kids(r.icon.box, r.op.after(r.title), r.agent),
 		r.line.Anchor(caution.A{Left: px(34), Right: px(12), Top: px(30)}),
 	)
 	if a != v.hub.Dispatcher {
@@ -172,7 +174,12 @@ func (v *View) updateRow(a *Agent, s Snapshot) {
 	if s.Meta.Cloud != nil {
 		title = "cloud: " + title
 	}
-	r.title.SetText(clip(title, 22))
+	n := 22
+	if s.Meta.Operator != "" {
+		n = 14
+	}
+	r.title.SetText(clip(title, n))
+	r.op.show(v, s.Meta.Operator)
 	r.agent.SetText(agentIcon(s.Meta.Provider))
 	if a == v.hub.Dispatcher {
 		r.agent.SetText(icSparkles)
@@ -249,6 +256,9 @@ func (v *View) railFilter() *caution.Node {
 	if v.hostOnly != "" {
 		parts = append(parts, "Host: "+v.hostOnly)
 	}
+	if o, ok := v.set.operator(v.opOnly); ok && v.opOnly != "" {
+		parts = append(parts, "Operator: "+o.Name)
+	}
 	if len(parts) == 0 {
 		return nil
 	}
@@ -262,9 +272,12 @@ func (v *View) railFilter() *caution.Node {
 }
 
 func (v *View) clearFilter() {
-	v.goal, v.project, v.hostOnly = "", "", ""
+	v.goal, v.project, v.hostOnly, v.opOnly = "", "", "", ""
 	if v.projSel != nil {
 		v.projSel.SetSelected(0)
+	}
+	if v.opSel != nil {
+		v.opSel.SetSelected(0)
 	}
 	v.layoutBoard()
 }

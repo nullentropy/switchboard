@@ -219,6 +219,7 @@ func (h *Hub) adopt(a *Agent) {
 		return
 	}
 	h.keepToken(a, info.Note)
+	a.noteMemoryTool(len(info.Note) == 32 && h.mcpServer() != nil)
 	if port := h.mcpPort(); port != 0 {
 		if _, err := hh.Relay(ctx, port); err != nil {
 			log.Printf("tool server for %s on %s: %v", m.Title, m.Host, err)

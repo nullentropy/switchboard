@@ -122,10 +122,11 @@ func (d *geminiDriver) launch(a *Agent) (*proc, error) {
 		session = res.SessionID
 		if a == a.hub.Dispatcher {
 			d.intro = dispatcherPrompt
-		} else if len(servers) > 0 {
-			d.intro = sessionPrompt
+		} else {
+			d.intro = a.hub.sessionInstructions(m, len(servers) > 0)
 		}
 	}
+	a.noteMemoryTool(len(servers) > 0)
 	a.mu.Lock()
 	a.Meta.Thread = session
 	a.mu.Unlock()

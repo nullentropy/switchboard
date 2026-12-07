@@ -619,7 +619,11 @@ func claudeReplayUntil(a *Agent, b []byte, until time.Time) {
 				a.lastAt = at
 			}
 		}
+		n := len(a.Entries)
 		claudeReplayLine(a, m)
+		for i := n; i < len(a.Entries); i++ {
+			a.Entries[i].At = a.lastAt
+		}
 	}
 	a.State = Ended
 	a.Activity = ""

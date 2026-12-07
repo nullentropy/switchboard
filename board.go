@@ -174,7 +174,8 @@ func (v *View) display() []*Agent {
 			if t := v.tiles[a]; t != nil && groupOf(t.state) == g && (v.goal == "" || t.snap.Meta.Goal == v.goal) &&
 				(t.snap.Meta.Goal == v.goal || !v.hub.GoalDone(t.snap.Meta.Goal)) &&
 				(v.project == "" || projectOf(t.snap.Meta) == v.project) &&
-				(v.hostOnly == "" || hostLabel(t.snap.Meta.Host) == v.hostOnly) {
+				(v.hostOnly == "" || hostLabel(t.snap.Meta.Host) == v.hostOnly) &&
+				(v.opOnly == "" || t.snap.Meta.Operator == v.opOnly) {
 				out = append(out, a)
 			}
 		}
@@ -507,11 +508,14 @@ func wrapChips(widths []float64, avail, gap float64) [][2]int {
 func (v *View) markGoalDone(name string) { v.confirmGoalDone(name, false) }
 
 func (v *View) confirmGoalDone(name string, ask bool) {
-	var live []string
+	var live, reflecting []string
 	for _, a := range v.hub.goalSessions(name) {
 		switch s := a.Snapshot(); s.State {
 		case Working, Starting, NeedsYou, Waiting, Background:
 			live = append(live, s.Meta.Title)
+		}
+		if a.reflectsOnEnd() {
+			reflecting = append(reflecting, a.Snapshot().Meta.Title)
 		}
 	}
 	finish := func() {
@@ -520,13 +524,19 @@ func (v *View) confirmGoalDone(name string, ask bool) {
 		}
 		go v.hub.SetGoalDone(name, true, true)
 	}
-	if len(live) == 0 && !ask {
+	if len(live) == 0 && len(reflecting) == 0 && !ask {
 		finish()
 		return
 	}
 	text := "Its sessions stay as they are, and the goal can be reopened."
+	if len(live) == 0 && len(reflecting) > 0 {
+		text = "The goal can be reopened."
+	}
 	if len(live) > 0 {
 		text = fmt.Sprintf("This stops %s, which %s not finished. Their conversations stay, and the goal can be reopened.", strings.Join(live, ", "), map[bool]string{true: "has", false: "have"}[len(live) == 1])
+	}
+	if note := reflectNote(reflecting); note != "" {
+		text += " " + note
 	}
 	v.showDialog(caution.Dialog("Mark "+name+" done?").CardSize(460, 190).Kids(
 		caution.Label(text).
@@ -539,9 +549,12 @@ func (v *View) confirmGoalDone(name string, ask bool) {
 }
 
 func (v *View) confirmRemoveGoal(name string) {
-	var titles []string
+	var titles, reflecting []string
 	for _, a := range v.hub.goalSessions(name) {
 		titles = append(titles, a.Snapshot().Meta.Title)
+		if a.reflectsInBulk() {
+			reflecting = append(reflecting, a.Snapshot().Meta.Title)
+		}
 	}
 	remove := func(keepWork bool) func() {
 		return func() {
@@ -553,6 +566,9 @@ func (v *View) confirmRemoveGoal(name string) {
 		}
 	}
 	text := fmt.Sprintf("This stops and removes %s. Their conversations stay on disk. A worktree goes too when all its work is merged or pushed.", strings.Join(titles, ", "))
+	if note := reflectNote(reflecting); note != "" {
+		text += " " + note
+	}
 	buttons := []*caution.Node{
 		caution.Button("Cancel").OnClick(v.closeDialog),
 		caution.Button("Remove goal").Primary().OnClick(remove(true)),
@@ -796,6 +812,8 @@ func (v *View) bindKeys() {
 			v.filterGoal(v.goal)
 		case v.project != "":
 			v.filterProject(v.project)
+		case v.opOnly != "":
+			v.filterOperator(v.opOnly)
 		case v.sel != nil:
 			v.tiles[v.sel].setSelected(false)
 			v.sel = nil
@@ -821,8 +839,14 @@ func (v *View) filterGoal(name string) {
 
 func (v *View) confirmEnd(a *Agent) {
 	title := a.Snapshot().Meta.Title
+	text := "This stops its process. Its conversation stays, and the next message picks it up again."
+	if a.reflecting() {
+		text = "It is writing what it learned to memory. Ending it now skips that and stops its process."
+	} else if a.reflectsOnEnd() {
+		text = "It first takes up to 2 minutes to write what it learned to memory, then stops. Ending it again skips that. Its conversation stays."
+	}
 	v.showDialog(caution.Dialog("End "+title+"?").CardSize(440, 170).Kids(
-		caution.Label("This stops its process. Its conversation stays, and the next message picks it up again.").
+		caution.Label(text).
 			FontSize(13).Color("$inkDim").Wrap().Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)}),
 		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(20)}).Kids(
 			caution.Button("Cancel").OnClick(v.closeDialog),
@@ -897,6 +921,7 @@ func (v *View) paletteItems() []paletteItem {
 		items = append(items, v.hostItems(a, g)...)
 	}
 	items = append(items, v.hostActions()...)
+	items = append(items, v.operatorPaletteItems()...)
 	for i, a := range v.shown {
 		a := a
 		s := a.Snapshot()
@@ -1026,8 +1051,9 @@ func (v *View) openPalette() {
 			return
 		}
 		if strings.TrimSpace(q) != "" {
+			msg := v.routeOperator(q)
 			v.closeDialog()
-			go v.hub.Dispatcher.Send(q)
+			go v.hub.Dispatcher.Send(msg)
 		}
 	})
 	filter("")
@@ -1056,11 +1082,14 @@ type removeFacts struct {
 	left      string
 	leftErr   error
 	unfetched string
+	heir      string
 }
 
-func (v *View) gatherRemoveFacts(m Meta) removeFacts {
+func (v *View) gatherRemoveFacts(a *Agent, m Meta) removeFacts {
 	var f removeFacts
-	if m.Worktree != "" {
+	if h := v.hub.worktreeHeir(a, m); h != nil {
+		f.heir = h.Snapshot().Meta.Title
+	} else if m.Worktree != "" {
 		f.left, f.leftErr = worktreeLeftovers(m)
 		f.top = worktreeTop(m)
 	}
@@ -1071,7 +1100,7 @@ func (v *View) gatherRemoveFacts(m Meta) removeFacts {
 func (v *View) confirmRemove(a *Agent) {
 	m := a.Snapshot().Meta
 	if m.Host == "" {
-		v.showRemove(a, m, v.gatherRemoveFacts(m))
+		v.showRemove(a, m, v.gatherRemoveFacts(a, m))
 		return
 	}
 	v.showDialog(caution.Dialog("Remove "+m.Title+"?").CardSize(480, 150).Kids(
@@ -1079,7 +1108,7 @@ func (v *View) confirmRemove(a *Agent) {
 		caution.Button("Cancel").Anchor(caution.A{Right: px(20), Bottom: px(20)}).OnClick(v.closeDialog)))
 	d := v.dialog
 	go func() {
-		f := v.gatherRemoveFacts(m)
+		f := v.gatherRemoveFacts(a, m)
 		v.s.Update(func() {
 			if v.dialog == d {
 				v.showRemove(a, m, f)
@@ -1090,6 +1119,9 @@ func (v *View) confirmRemove(a *Agent) {
 
 func (v *View) showRemove(a *Agent, m Meta, f removeFacts) {
 	text := "This ends its process and takes it off the wall. Its conversation stays on disk."
+	if a.reflectsOnEnd() {
+		text = "It first takes up to 2 minutes to write what it learned to memory, then ends and leaves the wall. Its conversation stays on disk."
+	}
 	buttons := []*caution.Node{
 		caution.Button("Cancel").OnClick(v.closeDialog),
 		caution.Button("Remove").Primary().OnClick(func() { v.closeDialog(); go v.hub.Remove(a, m.Worktree != "") }),
@@ -1097,6 +1129,8 @@ func (v *View) showRemove(a *Agent, m Meta, f removeFacts) {
 	if m.Worktree != "" {
 		left, err := f.left, f.leftErr
 		switch {
+		case f.heir != "":
+			text += " Its worktree stays for " + f.heir + ", which works in it."
 		case err == nil && left == "":
 			text += " Its worktree and branch " + m.WorkBranch + " go too, since all their work is merged or pushed."
 		default:

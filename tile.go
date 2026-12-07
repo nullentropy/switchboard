@@ -22,6 +22,7 @@ type tile struct {
 	miniHost                                                             *caution.Node
 	trailRow, miniBadge, diff, files, glass, cardBadge                   *caution.Node
 	statusFX                                                             glint
+	op, miniOp                                                           *opSlot
 	flags                                                                *flagRow
 	targets                                                              []*caution.Node
 	needFX                                                               []*caution.Node
@@ -83,6 +84,9 @@ func (v *View) sessionMenu(a *Agent) []caution.ContextItem {
 		{Title: "Rename…", OnPick: func() { v.openRename(a) }},
 		{Title: "Copy PR summary", OnPick: func() { go v.copySummary(a) }},
 	}
+	if len(v.set.Operators) > 0 && a != v.hub.Dispatcher {
+		items = append(items, caution.ContextItem{Title: "Send to operator…", OnPick: func() { v.openSendTo(a, "") }})
+	}
 	if canStage(a.Snapshot().Meta) {
 		items = append(items, caution.ContextItem{Title: "Stage this session's changes", OnPick: func() { v.stageSession(a) }})
 	}
@@ -101,6 +105,8 @@ func newTile(v *View, a *Agent) *tile {
 	open := func() { v.select_(a); v.openFocus(a) }
 	t.icon = newMark(v.set, v.later(), "", 18, "$stWork")
 	t.title = caution.Label("").FontSize(14).Weight(620)
+	t.op = newOpSlot(12, 14)
+	t.miniOp = newOpSlot(11, 12)
 	t.agent = caution.HStack().Gap(6)
 	t.badge = caution.HStack()
 	t.flags = newFlagRow()
@@ -116,7 +122,7 @@ func newTile(v *View, a *Agent) *tile {
 	t.trailRow = caution.HStack().Align("center").H(18).Clips().Kids(t.trail)
 
 	content := caution.VStack().Gap(8).Pad(14).Align("stretch").Anchor(fill()).Kids(
-		caution.HStack().Gap(8).Align("center").Kids(t.icon.box, t.title, t.agent, t.flags.box, caution.Panel().Fill(1), t.badge),
+		caution.HStack().Gap(8).Align("center").Kids(t.icon.box, t.op.after(t.title), t.agent, t.flags.box, caution.Panel().Fill(1), t.badge),
 		caution.HStack().Align("center").Kids(t.status),
 		t.fix,
 		t.trailRow,
@@ -137,7 +143,7 @@ func newTile(v *View, a *Agent) *tile {
 	t.mini = caution.Panel().H(64).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Clips().Kids(
 		caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { open() }),
 		caution.VStack().Gap(5).Anchor(caution.A{Left: px(12), Right: px(12), CenterY: px(0)}).Align("stretch").Kids(
-			caution.HStack().Gap(7).Align("center").Kids(t.miniIcon.box, t.miniTitle, t.miniAgent, t.miniHost, caution.Panel().Fill(1), t.miniBadge),
+			caution.HStack().Gap(7).Align("center").Kids(t.miniIcon.box, t.miniOp.after(t.miniTitle), t.miniAgent, t.miniHost, caution.Panel().Fill(1), t.miniBadge),
 			caution.HStack().Kids(caution.Panel().W(19), t.miniLine),
 		),
 	).Context(ctx...)
@@ -155,6 +161,8 @@ func (t *tile) update(s Snapshot) {
 	tok := "$" + stateToken(s.State)
 	t.icon.set(t.v.set, stateIcon(s.State), tok)
 	t.title.SetText(clip(s.Meta.Title, 26))
+	t.op.show(t.v, s.Meta.Operator)
+	t.miniOp.show(t.v, s.Meta.Operator)
 	if stateChanged || t.agent.Children() == nil {
 		t.agent.Clear()
 		t.agent.Add(chip(providerName(s.Meta.Provider), agentIcon(s.Meta.Provider)))
@@ -435,7 +443,7 @@ func helperLine(subs []Sub) string {
 
 func plainActivity(act string) string {
 	tool, rest, _ := strings.Cut(act, " ")
-	if tool == "Thinking" || tool == "Writing" || tool == "Starting" {
+	if tool == "Thinking" || tool == "Writing" || tool == "Starting" || tool == "Reflecting" {
 		return act
 	}
 	s := plainTool(tool, rest)

@@ -45,6 +45,7 @@ type headerLayout struct {
 	titleW, bigW, compactW float64
 	limitWs                []float64
 	projW, updateW, chipW  float64
+	opW                    float64
 	cleanW                 float64
 }
 
@@ -81,7 +82,7 @@ func (l headerLayout) fit() headerShow {
 }
 
 func (l headerLayout) folded(s headerShow) bool {
-	return !s.limits && len(l.limitWs) > 0 || !s.projects && l.projW > 0
+	return !s.limits && len(l.limitWs) > 0 || !s.projects && (l.projW > 0 || l.opW > 0)
 }
 
 func (l headerLayout) fits(s headerShow) bool {
@@ -120,6 +121,9 @@ func (l headerLayout) rightW(s headerShow) float64 {
 	ws := []float64{newBtnW}
 	if s.projects && l.projW > 0 {
 		ws = append(ws, l.projW)
+	}
+	if s.projects && l.opW > 0 {
+		ws = append(ws, l.opW)
 	}
 	if s.limits {
 		w := float64(len(l.limitWs)-1) * limitsGap
@@ -170,6 +174,9 @@ func (v *View) headerLayout(width float64) headerLayout {
 	if v.projSel != nil {
 		l.projW = projSelW
 	}
+	if v.opSel != nil {
+		l.opW = opSelW
+	}
 	if v.updateLabel != "" {
 		l.updateW = buttonW(v.updateLabel)
 	}
@@ -208,6 +215,9 @@ func (v *View) showHeader(s headerShow) {
 	}
 	if s.projects && v.projSel != nil {
 		right = append(right, v.projBox)
+	}
+	if s.projects && v.opSel != nil {
+		right = append(right, v.opBox)
 	}
 	if s.chip {
 		right = append(right, v.drawChip())

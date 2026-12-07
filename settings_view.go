@@ -46,6 +46,7 @@ var settingsTabs = []settingsTab{
 	{"Animations", icSparkles},
 	{"Agents", icBot},
 	{"Hosts", icTerminal},
+	{"Operators", icTarget},
 }
 
 func (p *settingsPane) build(tab string) {
@@ -60,6 +61,8 @@ func (p *settingsPane) build(tab string) {
 		p.agents()
 	case "Hosts":
 		p.hosts()
+	case "Operators":
+		p.operators()
 	}
 }
 
@@ -73,6 +76,8 @@ func paneShape(v *View, tab string, set Settings) string {
 		return agentsShape(v, set)
 	case "Hosts":
 		return hostsShape(set)
+	case "Operators":
+		return operatorsShape(set)
 	}
 	return ""
 }

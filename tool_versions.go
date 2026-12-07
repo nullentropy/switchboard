@@ -11,16 +11,20 @@ import (
 const toolsNotePrefix = "mcp__switchboard__"
 
 func dispatcherTools() []map[string]any {
-	return append(append(append(append(append([]map[string]any(nil), toolDefs...), themeToolDefs...), spriteToolDefs...), uiToolDefs...), widgetToolDef)
+	return append(append(append(append(append(append([]map[string]any(nil), toolDefs...), themeToolDefs...), spriteToolDefs...), uiToolDefs...), operatorToolDefs...), workSinceToolDef, widgetToolDef)
 }
 
 func sessionTools() []map[string]any { return []map[string]any{widgetToolDef, annotateToolDef} }
 
 func sessionToolsFor(m Meta) []map[string]any {
+	tools := sessionTools()
 	if browserAllowed(m) {
-		return append(sessionTools(), browserToolDefs...)
+		tools = append(tools, browserToolDefs...)
 	}
-	return sessionTools()
+	if m.Operator != "" {
+		tools = append(tools, memoryToolDef)
+	}
+	return tools
 }
 
 func (a *Agent) switchboardTools() []map[string]any {

@@ -109,6 +109,7 @@ type Entry struct {
 	Diff      []fileDiff
 	Questions []Question
 	From      string
+	At        time.Time
 }
 
 type Option struct {
@@ -179,6 +180,8 @@ type Meta struct {
 	Brief        string            `json:"brief,omitempty"`
 	Held         bool              `json:"held,omitempty"`
 	Origins      map[string]string `json:"origins,omitempty"`
+	Operator     string            `json:"operator,omitempty"`
+	Unreflected  bool              `json:"unreflected,omitempty"`
 }
 
 type driver interface {
@@ -258,6 +261,8 @@ type Agent struct {
 	cloudEcho          []string
 	cloudNext          time.Time
 	cloudTipNext       time.Time
+	refl               *reflection
+	memTool            bool
 }
 
 type Mark struct {
@@ -450,8 +455,12 @@ func (a *Agent) markPhase() {
 func (a *Agent) Snapshot() Snapshot {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	act := a.Activity
+	if a.refl != nil && a.busy() {
+		act = "Reflecting"
+	}
 	return Snapshot{
-		Meta: a.Meta.copied(), State: a.State, Activity: a.Activity, Branch: a.Branch,
+		Meta: a.Meta.copied(), State: a.State, Activity: act, Branch: a.Branch,
 		Entries: append([]Entry(nil), a.Entries...), Pending: append([]*Pending(nil), a.Pending...),
 		Cost: a.Cost, CostUnknown: a.costUnknown, TurnFrom: a.TurnFrom, LastAt: a.lastAt, Err: a.Err, Station: a.station, Subs: a.subList(),
 		Marks: append([]Mark(nil), a.marks...), CtxUsed: a.ctxUsed, CtxWindow: a.ctxWindow,
@@ -489,6 +498,7 @@ func (a *Agent) adoptSession(id string) {
 func (a *Agent) addEntry(e Entry) int {
 	if !a.replaying {
 		a.lastAt = time.Now()
+		e.At = a.lastAt
 	}
 	if e.Kind == EntryUser && e.From == "" {
 		e.From = messageOrigin(a.Meta, e.Text)
@@ -509,7 +519,7 @@ func (a *Agent) fail(err error) {
 
 func (a *Agent) Send(text string) { a.SendFrom(text, "") }
 
-func (a *Agent) busy() bool { return a.State == Working || a.State == Starting }
+func (a *Agent) busy() bool { return a.State.busy() }
 
 type steerer interface{ steersMidTurn() }
 
@@ -549,7 +559,7 @@ func (a *Agent) Queue(text, from string, denyPending bool) (bool, *Pending) {
 	a.wakeHost(a.Snapshot().Meta.Host)
 	a.mu.Lock()
 	waiting := a.blockingPrompt(denyPending)
-	held := text != "" && ((a.busy() && !a.steerable()) || a.editing != 0 || waiting != nil || a.waitsForHost())
+	held := text != "" && (a.refl != nil || (a.busy() && !a.steerable()) || a.editing != 0 || waiting != nil || a.waitsForHost())
 	if held {
 		a.enqueue(text, from)
 	}
@@ -736,7 +746,7 @@ func (a *Agent) SendNowImages(text string, imgs []Image) bool {
 		a.enqueueWith(text, "", imgs)
 	}
 	a.editing = 0
-	live := a.busy() && a.p != nil && !a.compacting
+	live := a.busy() && a.p != nil && !a.compacting && a.refl == nil
 	a.mu.Unlock()
 	a.changed()
 	if live {
@@ -813,6 +823,12 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 	capped, why := a.hub.goalCapped(goal)
 	a.mu.Lock()
 	a.claimed = false
+	if has && a.refl != nil {
+		a.enqueueWith(text, from, imgs)
+		a.mu.Unlock()
+		a.changed()
+		return
+	}
 	stopping := a.p != nil && a.stopAsked
 	steer := a.steerable()
 	if !steer && (a.busy() || a.settingUp || a.editing != 0 || (from == "dispatcher" && a.blockingPrompt(true) != nil) || a.waitsForHost() || stopping) {
@@ -830,7 +846,7 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 	}
 	var msgs, kept []Queued
 	for _, q := range a.queue {
-		if steer && q.From == "widget" {
+		if (steer && q.From == "widget") || (a.refl != nil && q.ID != a.refl.prompt) {
 			kept = append(kept, q)
 		} else {
 			msgs = append(msgs, q)
@@ -906,6 +922,8 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 	a.turnMsgs = nil
 	a.State = Starting
 	a.Meta.TurnBy = turnSource(msgs)
+	a.Meta.Unreflected = a.Meta.Operator != ""
+	reflecting := a.refl != nil
 	declined := a.Pending
 	a.Pending = nil
 	for _, q := range said {
@@ -919,7 +937,9 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 	if toolsMoved {
 		go a.hub.save()
 	}
-	a.hub.reopenGoal(goal)
+	if !reflecting {
+		a.hub.reopenGoal(goal)
+	}
 	if old != nil {
 		old.stop()
 	}
@@ -1058,6 +1078,14 @@ func (a *Agent) Interrupt() {
 }
 
 func (a *Agent) Stop() {
+	if a.hub == nil {
+		a.halt()
+		return
+	}
+	a.hub.wrapUp(a, "stopped", a.halt, true)
+}
+
+func (a *Agent) halt() {
 	a.mu.Lock()
 	p := a.p
 	a.stopped, a.stopAsked = true, true

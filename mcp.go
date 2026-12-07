@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -29,6 +30,7 @@ Each of those messages says whose message started the turn: yours, or the user's
 A goal has its own done state, separate from its sessions finishing. A goal whose tasks have all finished stays on the wall until the user closes it. Call set_goal_done only when the user asks to mark a goal done; that stops its sessions and hides the goal from the wall. The user can also mark a goal done or reopen it, and Switchboard tells you in a [switchboard] message. Starting a session with a done goal's name, or sending a message to a session in it, reopens the goal. When the user says a goal should go, remove it with remove_goal. The user can also remove a goal, and Switchboard tells you in a [switchboard] message.
 A session is named by its id, the start of its id, or its title. Give every session you start a title of a few words naming its task. To change a session's title, use rename_session.
 You cannot approve permission prompts; only the user decides them. When a session needs the user, read_session shows what it asks; say which session and what it is asking. When it is a question and the user gives you their answer, deliver it with answer_question. Never answer a question on your own judgment. A message you send to a session waits until its question or prompt is settled.
+Operators are standing identities the user set up, each with a specialty, an agency level and its own memory across sessions; list_operators shows them. When the user names one, including a message that starts with @Name or [run as Name], start the session with operator set to that name. When a message starts with [run as Name, hand off from <id>], or the user says to send a session to an operator, hand it off: start_session with operator and handoff_from set to that session, and the user's words as prompt, or no prompt when they gave none. Otherwise, when a task fits an operator's specialty, pick among the auto_pick operators and say who you picked. Operators can take swarm tasks, and one operator can take several. Operators cannot start sessions; you start every session. Create or change an operator with create_operator or update_operator only when the user asks; only the user deletes one, in Settings.
 When the user asks to change how Switchboard looks, use get_theme to see the color tokens, then save_theme with a name and the colours. Keep text readable against its background. To share a theme, export_theme gives its file as JSON and import_theme saves one the user hands you.
 When the user asks for a new busy animation, use get_sprite to see the grid, the palette and example frames, then save_sprite with a name and the frames. delete_sprite removes one the user no longer wants. To share one, export_sprite gives its file as JSON and import_sprite saves one the user hands you.
 When the user asks to change how Switchboard's interface is laid out or what it shows, use get_ui to see the format, the slots, the data and the actions, then save_ui with a name and the slots. save_ui returns any errors; fix them and save again. To go back, use use_ui with Default.
@@ -39,6 +41,7 @@ Each machine can have several accounts, each its own login for the agents. list_
 When you start several sessions in one repository, each one after the first gets its own git worktree and branch unless you set worktree.
 When the user asks what a session changed or whether its work is committed or merged, use session_changes. When the user asks to clear finished sessions off the wall, stop each one with stop_session and then remove it with remove_session. remove_session refuses a session whose worktree still has uncommitted changes or commits that are neither merged nor pushed; tell the user which ones and what is left.
 A show_widget widget renders in your conversation, and the strip tells the user it is there. ` + widgetTriggers + `
+When the user asks what they did or worked on in a past period, call work_since and answer as a short standup update they can paste: a few bullets per repo of what got done, what is in progress and anything blocked.
 When the user asks whether Switchboard is up to date or to update it, use check_for_updates; it downloads a newer release and does not restart Switchboard, so tell the user the update is ready and that they restart Switchboard themselves.
 Your replies show in a small strip, so keep them to one to three short sentences.`
 
@@ -291,11 +294,17 @@ func (h *Hub) dispatcherMCPArgs() []string {
 }
 
 func (h *Hub) sessionMCPArgs(a *Agent) []string {
-	url := h.sessionMCPURL(a)
-	if url == "" {
-		return nil
+	var args []string
+	if url := h.sessionMCPURL(a); url != "" {
+		args = h.sessionMCPArgsFor(a, url)
 	}
-	return h.sessionMCPArgsFor(a, url)
+	a.noteMemoryTool(args != nil)
+	if args == nil {
+		if block := h.operatorBlock(a.Snapshot().Meta, false); block != "" {
+			return []string{"--append-system-prompt", block}
+		}
+	}
+	return args
 }
 
 func (h *Hub) sessionMCPArgsFor(a *Agent, url string) []string {
@@ -315,14 +324,19 @@ func (h *Hub) sessionMCPArgsFor(a *Agent, url string) []string {
 	} else if path, err := writeMCPConfig(url); err == nil {
 		cfg = []string{"--mcp-config", path}
 	}
+	meta := a.Snapshot().Meta
 	allowed := widgetToolFull + "," + annotateToolFull
 	prompt := sessionPrompt
-	if browserAllowed(a.Snapshot().Meta) {
+	if browserAllowed(meta) {
 		allowed += "," + browserToolNames()
 		if h.Settings().Chrome {
 			prompt += " " + twoBrowsersPrompt
 		}
 	}
+	if meta.Operator != "" {
+		allowed += "," + toolsNotePrefix + memoryTool
+	}
+	prompt = withOperator(prompt, h.operatorBlock(meta, true))
 	return append(cfg, "--allowedTools", allowed, "--append-system-prompt", prompt)
 }
 
@@ -410,6 +424,8 @@ func (m *mcpServer) dispatch(ctx context.Context, session *Agent, req rpcReq) (a
 			text, err = session.ShowWidget(p.Arguments)
 		case p.Name == annotateTool:
 			text, err = session.Annotate(p.Arguments)
+		case p.Name == memoryTool && session.Snapshot().Meta.Operator != "":
+			text, err = session.Memory(p.Arguments)
 		default:
 			err = fmt.Errorf("unknown tool %s", p.Name)
 		}
@@ -472,7 +488,7 @@ var toolDefs = []map[string]any{
 		"inputSchema": obj(map[string]any{"host": strProp("A host name from list_hosts, or " + here + ". Leave out for " + here + " and every busy connected host.")})},
 	{"name": "list_hosts", "description": "The machines sessions can run on, one JSON row each: name, kind (" + here + ", ssh, docker, devcontainer), state (connected, connecting, offline) and why it is offline, running sessions against its cap, its load when connected, which agents are installed there, its accounts with each agent's usage limits (used percent, reset time and when it was read, or unknown and why) and the Claude login each account resolves to (claude_login: an id and organization, where accounts with the same id share one limit, or not signed in), its repos (folder on " + here + " and on the host), and whether you may place sessions there on your own (placeable). " + hereTitle + " is always listed.",
 		"inputSchema": obj(map[string]any{})},
-	{"name": "list_sessions", "description": "Sessions on the wall, one compact JSON row each: id, title, folder, branch, state, current activity, last reply, anything waiting on the user, how many messages are pending (sent mid-turn, not yet delivered), who sent the message that started its last turn, cost when it is known, and reasoning effort when the agent reported it or Switchboard set it. Empty fields are left out. Sessions in done goals are left out unless include_done is true. from is user, dispatcher (you), user and dispatcher, switchboard, or background (its background work woke it). State is Starting, Working, Needs you, Background work, Done, Failed, Interrupted, Waiting for limit or Ended. Done means its turn finished and it waits for a message; it is not the goal's done state. Background work means its turn ended but subagents or background commands it started are still running; each one wakes it when it finishes, and a message reaches it at once. background lists every subagent and background command running in a session: kind (agent, command or monitor), description and running_seconds. Interrupted means Switchboard quit in the middle of its turn or while it had background work running; a message resumes it. Waiting for limit means a usage limit stopped its turn; resumes_at says when Switchboard sends it a continue message, and a message from you resumes it now. Ended means the user or you stopped it.",
+	{"name": "list_sessions", "description": "Sessions on the wall, one compact JSON row each: id, title, folder, branch, state, current activity, last reply, anything waiting on the user, how many messages are pending (sent mid-turn, not yet delivered), who sent the message that started its last turn, the operator it runs as, cost when it is known, and reasoning effort when the agent reported it or Switchboard set it. Empty fields are left out. Sessions in done goals are left out unless include_done is true. from is user, dispatcher (you), user and dispatcher, switchboard, or background (its background work woke it). State is Starting, Working, Needs you, Background work, Done, Failed, Interrupted, Waiting for limit or Ended. Done means its turn finished and it waits for a message; it is not the goal's done state. Background work means its turn ended but subagents or background commands it started are still running; each one wakes it when it finishes, and a message reaches it at once. background lists every subagent and background command running in a session: kind (agent, command or monitor), description and running_seconds. Interrupted means Switchboard quit in the middle of its turn or while it had background work running; a message resumes it. Waiting for limit means a usage limit stopped its turn; resumes_at says when Switchboard sends it a continue message, and a message from you resumes it now. Ended means the user or you stopped it.",
 		"inputSchema": obj(map[string]any{
 			"goal":         strProp("Only sessions in this goal."),
 			"state":        strProp("Only sessions in this state, such as Needs you or Done."),
@@ -480,23 +496,25 @@ var toolDefs = []map[string]any{
 			"host":         strProp("Only sessions on this host. " + here + " names sessions that run here."),
 			"include_done": map[string]any{"type": "boolean", "description": "Also list sessions in done goals. Leave out to list only open goals and sessions without a goal."},
 		})},
-	{"name": "read_session", "description": "The recent transcript of one session, oldest first, and who sent the message that started its last turn. A question the session asked the user shows each question's header, text, options and multiSelect, and the user's answer once given. A question or permission prompt still waiting on the user is shown at the end with what it asks or the tool and input it wants to run.",
+	{"name": "read_session", "description": "The recent transcript of one session, oldest first, the operator it runs as, and who sent the message that started its last turn. A question the session asked the user shows each question's header, text, options and multiSelect, and the user's answer once given. A question or permission prompt still waiting on the user is shown at the end with what it asks or the tool and input it wants to run.",
 		"inputSchema": obj(map[string]any{"session": idProp, "limit": map[string]any{"type": "integer", "description": "How many entries, default 20."}}, "session")},
 	{"name": "start_session", "description": "Start a new session in a folder and give it its first prompt. Returns its id. When the user's cap on running sessions, or a maxSessions in the repo's .switchboard.json, is reached, the session is created with its first prompt held, the reply says Queued, and it starts by itself when a session finishes its turn. Refused when its goal has reached its dollar cap.",
 		"inputSchema": obj(map[string]any{
-			"folder":          strProp("Absolute path or ~/path of an existing folder on the chosen host. A folder on " + here + " given with a remote host is translated through that host's repos; with no match the start is refused."),
+			"folder":          strProp("Absolute path or ~/path of an existing folder on the chosen host. A folder on " + here + " given with a remote host is translated through that host's repos; with no match the start is refused. Required unless handoff_from is given, which defaults it to the source session's folder."),
 			"host":            strProp("Where the session runs: a host name from list_hosts. Leave out for " + here + ". Do not choose a remote host on your own unless list_hosts marks it placeable; otherwise use one only when the user names it. cloud hands the task to Claude Code on the web (agent claude) or Codex cloud (agent codex), only when the user asks: folder is a repo on " + here + ", and the user approves the first hand off from each repo; you get a [switchboard] message when it needs the user, finishes a turn or pushes a branch."),
 			"account":         strProp("An account name on that host from list_hosts, which picks the agent's login. Leave out for the host's default login."),
 			"title":           strProp("A few words naming the task, shown on the tile. Required."),
 			"goal":            strProp("A short name for the goal this session is part of. Sessions with the same goal are shown together. Using the name of a done goal reopens it."),
-			"prompt":          strProp("The first message. Make it a complete instruction."),
+			"prompt":          strProp("The first message. Make it a complete instruction. Required unless handoff_from is given, where it is the user's instruction and may be left out."),
 			"agent":           strProp("Which coding agent runs it: claude, codex or gemini. Leave out for claude, or for the first of codex and gemini installed when claude is not."),
 			"model":           strProp("A model name the chosen agent accepts. Leave out for its default."),
 			"effort":          strProp("Reasoning effort. claude: low, medium, high, xhigh or max. codex: what the model supports, from none, minimal, low, medium, high, xhigh, max and ultra. gemini has no effort setting and refuses this. Leave out for the agent's default."),
-			"permission_mode": strProp("default, acceptEdits, auto or plan. Leave out for the user's default, lowered to fit the repo's .switchboard.json allowedModes. A mode that file does not allow is refused. A mode above the user's default, or a folder outside the repos of sessions on the wall, waits until the user allows it in the window, and fails if the user declines."),
+			"permission_mode": strProp("default, acceptEdits, auto or plan. Leave out for the user's default, lowered to fit the repo's .switchboard.json allowedModes. A mode that file does not allow is refused. A mode above the user's default, or a folder outside the repos of sessions on the wall, waits until the user allows it in the window, and fails if the user declines. An operator's agency counts as allowed, since the user approved it."),
 			"worktree":        map[string]any{"type": "boolean", "description": "true runs it in its own git worktree on a new branch; false runs it in the folder itself, even when another session already works in that repository. Leave out to get a worktree only when another session already works in the repository."},
 			"base":            strProp("The branch a new worktree starts from, such as origin/feature or a local branch name, or leave out for origin's default branch."),
-		}, "folder", "prompt", "title")},
+			"operator":        strProp("Run it as this operator, by name. The operator's agent, model, effort, account and host fill any of those you leave out, and its agency sets permission_mode when you leave that out."),
+			"handoff_from":    strProp("Hand off from this session: its id, the start of its id, or its title. The first message becomes a brief built from that session, with prompt as the user's instruction. Leave folder, host and worktree out to work where the source did: in its folder when it has finished, or in a new worktree branched from its branch when it is still working. The source session is left as it is."),
+		}, "title")},
 	{"name": "set_goal_done", "description": "Mark a goal done, or reopen it. Only when the user asks: a goal whose tasks have all finished stays open until the user closes it. Done is the goal's own state, separate from its sessions finishing their turns. Marking it done stops every session in it, keeps their conversations, and hides the goal and its sessions from the wall until it is reopened. A goal also reopens when one of its sessions starts a turn or a new session is started with its name.",
 		"inputSchema": obj(map[string]any{
 			"goal": strProp("The goal's name, as given to start_session."),
@@ -527,11 +545,11 @@ var toolDefs = []map[string]any{
 		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
 	{"name": "rename_session", "description": "Give a session a new title. The tile shows it and it is kept across restarts.",
 		"inputSchema": obj(map[string]any{"session": idProp, "title": strProp("The new title: a few words naming the task.")}, "session", "title")},
-	{"name": "stop_session", "description": "End the session's process and mark it Ended. Its conversation is kept and the next message resumes it.",
+	{"name": "stop_session", "description": "End the session's process and mark it Ended. Its conversation is kept and the next message resumes it. An operator session that worked since it last reflected first takes up to 2 minutes to write what it learned to memory, and ends by itself after that; stopping it again skips that.",
 		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
 	{"name": "check_for_updates", "description": "Check for a newer release of Switchboard. If there is one, download it so it is ready, whether or not automatic updates are on. It does not restart Switchboard. Returns the current version and, when one was downloaded, the new version.",
 		"inputSchema": obj(map[string]any{})},
-	{"name": "remove_session", "description": "Take an Ended session off the wall, as removing it in the window does. Its conversation stays on disk and its checkpoints are dropped. If it has its own worktree, the worktree and branch are deleted when every commit on the branch is merged or pushed and nothing is left uncommitted; otherwise it refuses and says what is left.",
+	{"name": "remove_session", "description": "Take an Ended session off the wall, as removing it in the window does. An operator session that is reflecting after stop_session is removed once it finishes. Its conversation stays on disk and its checkpoints are dropped. If it has its own worktree, the worktree and branch are deleted when every commit on the branch is merged or pushed and nothing is left uncommitted; otherwise it refuses and says what is left.",
 		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
 }
 
@@ -585,6 +603,7 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		}
 		var out []map[string]any
 		hidden := 0
+		set := m.hub.Settings()
 		all := m.hub.Agents()
 		for _, a := range all {
 			s := a.Snapshot()
@@ -604,6 +623,9 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 				"id": s.Meta.ID, "title": s.Meta.Title, "agent": providerOf(s.Meta), "goal": s.Meta.Goal, "folder": s.Meta.Cwd, "branch": s.Branch,
 				"state": s.State.String(), "activity": s.Activity, "permission_mode": s.Meta.Mode,
 				"last_reply": oneLine(lastReply(s.Entries)), "from": s.Meta.TurnBy, "host": s.Meta.Host, "account": s.Meta.Account,
+			}
+			if o, ok := set.operator(s.Meta.Operator); ok {
+				row["operator"] = o.Name
 			}
 			if s.Meta.Host != "" {
 				row["host_state"] = hostState(s.Meta.Host).String()
@@ -672,6 +694,9 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		}
 		var b strings.Builder
 		fmt.Fprintf(&b, "%s (%s), %s", s.Meta.Title, s.Meta.ID, s.State)
+		if o, ok := m.hub.Settings().operator(s.Meta.Operator); ok {
+			fmt.Fprintf(&b, ", running as %s", o.Name)
+		}
 		if by := turnByName[s.Meta.TurnBy]; by != "" {
 			fmt.Fprintf(&b, ", last turn from %s", by)
 		}
@@ -719,6 +744,19 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		}
 		return b.String(), nil
 	case "start_session":
+		if ref := str("handoff_from"); ref != "" {
+			src, err := m.find(ref)
+			if err != nil {
+				return "", err
+			}
+			if err := m.handOff(src, args); err != nil {
+				return "", err
+			}
+		}
+		op, err := m.applyOperator(args)
+		if err != nil {
+			return "", err
+		}
 		if str("title") == "" {
 			return "", fmt.Errorf("a title is required: a few words naming the task")
 		}
@@ -727,7 +765,7 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 			on = ""
 		}
 		if on == cloudHost {
-			return m.startCloud(ctx, args, str)
+			return m.startCloud(ctx, args, str, op)
 		}
 		dir, err := m.hub.startFolder(on, str("folder"))
 		if err != nil {
@@ -746,7 +784,7 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 			return "", err
 		}
 		if mode == "" {
-			mode = m.hub.policyMode(on, dir, m.hub.Settings().Mode)
+			mode = m.hub.policyMode(on, dir, cmp.Or(op.mode(), m.hub.Settings().Mode))
 		}
 		if err := m.hub.checkPolicyMode(on, dir, mode); err != nil {
 			return "", err
@@ -769,7 +807,7 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		if err := checkBinOn(m.hub, on, account, prov); err != nil {
 			return "", err
 		}
-		if err := m.hub.approveStart(ctx, prov, on, dir, mode); err != nil {
+		if err := m.hub.approveStart(ctx, prov, on, dir, mode, op); err != nil {
 			return "", err
 		}
 		wt, given := args["worktree"].(bool)
@@ -778,7 +816,7 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		}
 		m.hub.slotMu.Lock()
 		full := m.hub.slotFor(on, repoRoot(on, dir))
-		a, err := m.hub.New(Meta{Provider: prov, Title: str("title"), Cwd: dir, Host: on, Account: account, Model: str("model"), Effort: effort, Mode: mode, Parent: "dispatcher", Goal: goal, Brief: prompt, Base: str("base")}, wt)
+		a, err := m.hub.New(Meta{Provider: prov, Title: str("title"), Cwd: dir, Host: on, Account: account, Model: str("model"), Effort: effort, Mode: mode, Parent: "dispatcher", Goal: goal, Brief: prompt, Base: str("base"), Operator: op.ID}, wt)
 		if err == nil && full == "" {
 			a.mu.Lock()
 			a.claimed = true
@@ -840,6 +878,9 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 			return "", fmt.Errorf("%s was not removed: %s; ask the user what to do with that work", goal, strings.Join(left, "; "))
 		}
 		n := m.hub.RemoveGoal(goal, true, false)
+		if waiting := len(m.hub.goalSessions(goal)); waiting > 0 {
+			return fmt.Sprintf("Removed %d of %s's sessions. %s", n, goal, leaveAfterReflecting(waiting)), nil
+		}
 		return fmt.Sprintf("Removed %s and its %d sessions.", goal, n), nil
 	case "send_message":
 		a, err := m.find(str("session"))
@@ -869,6 +910,9 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 			}
 			if a.SendNow("") {
 				return fmt.Sprintf("Sent: interrupted %s's turn. Your message, with any other pending messages, reaches it now.", title), nil
+			}
+			if a.reflecting() {
+				return fmt.Sprintf("Queued: %s is writing what it learned to memory before it ends, which is not interrupted. Your message resumes it after that.", title), nil
 			}
 			return fmt.Sprintf("Queued: %s's turn cannot be interrupted right now, for example while it compacts its context. Your message reaches it when the turn ends.", title), nil
 		case held:
@@ -969,6 +1013,14 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		return m.spriteCall(name, args)
 	case "get_ui", "save_ui", "use_ui", "delete_ui":
 		return m.uiCall(name, args)
+	case "list_operators", "create_operator", "update_operator":
+		return m.operatorCall(ctx, name, args)
+	case "work_since":
+		from, to, err := workWindow(str("since"), str("until"), time.Now())
+		if err != nil {
+			return "", err
+		}
+		return m.hub.workSince(from, to), nil
 	case "rename_session":
 		a, err := m.find(str("session"))
 		if err != nil {
@@ -988,7 +1040,11 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		if err := reachable(a); err != nil {
 			return "", err
 		}
+		was := a.reflecting()
 		a.Stop()
+		if !was && a.reflecting() {
+			return "Reflecting: it writes what it learned to memory, then ends by itself within 2 minutes.", nil
+		}
 		return "Ended.", nil
 	case "remove_session":
 		a, err := m.find(str("session"))
@@ -999,10 +1055,11 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 			return "", err
 		}
 		s := a.Snapshot()
-		if s.State != Ended {
+		reflecting := a.reflecting()
+		if s.State != Ended && !reflecting {
 			return "", fmt.Errorf("%s is %s; stop it first, only an Ended session can be removed", s.Meta.Title, s.State)
 		}
-		if s.Meta.Worktree != "" {
+		if s.Meta.Worktree != "" && m.hub.worktreeHeir(a, s.Meta) == nil {
 			left, err := worktreeLeftovers(s.Meta)
 			if err != nil {
 				return "", fmt.Errorf("could not check %s's worktree at %s, so it was not removed: %v", s.Meta.Title, shortPathOn(s.Meta.Host, worktreeTop(s.Meta)), err)
@@ -1012,6 +1069,9 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 			}
 		}
 		m.hub.Remove(a, s.Meta.Worktree != "")
+		if a.reflecting() {
+			return "Removing it once its reflection ends.", nil
+		}
 		return "Removed.", nil
 	}
 	return "", fmt.Errorf("unknown tool %s", name)
@@ -1061,12 +1121,18 @@ func writeQuestions(b *strings.Builder, qs []Question) {
 }
 
 func lastReply(es []Entry) string {
+	last := ""
 	for i := len(es) - 1; i >= 0; i-- {
-		if es[i].Kind == EntryAssistant {
-			return es[i].Text
+		switch e := es[i]; {
+		case e.Kind == EntryAssistant && last == "":
+			last = e.Text
+		case e.Kind == EntryUser && strings.HasPrefix(e.Text, reflectLead):
+			last = ""
+		case e.Kind == EntryUser && last != "":
+			return last
 		}
 	}
-	return ""
+	return last
 }
 
 func questionAnswers(qs []Question, raw any) (map[string]string, error) {

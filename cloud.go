@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"switchboard/host"
+	"switchboard/opmem"
 	"switchboard/sys"
 )
 
@@ -205,6 +205,10 @@ func (h *Hub) StartCloud(m Meta, prompt string) (*Agent, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	ref := &CloudRef{Kind: kind, Sent: time.Now()}
+	brief := prompt
+	if block := h.operatorBlock(Meta{Operator: m.Operator, Cwd: top, Cloud: ref}, false); block != "" {
+		brief += "\n\n" + block
+	}
 	switch ref.Kind {
 	case "claude":
 		ref.Want = "claude/switchboard-" + newID()[:8]
@@ -212,7 +216,7 @@ func (h *Hub) StartCloud(m Meta, prompt string) (*Agent, error) {
 		if err != nil {
 			return nil, err
 		}
-		id, err := createClaudeCloud(ctx, h.bin("claude"), top, h.Settings().accountEnv("", m.Account), start, handOffText(prompt, ref.Want))
+		id, err := createClaudeCloud(ctx, h.bin("claude"), top, h.Settings().accountEnv("", m.Account), start, handOffText(brief, ref.Want))
 		if err != nil {
 			return nil, err
 		}
@@ -227,7 +231,7 @@ func (h *Hub) StartCloud(m Meta, prompt string) (*Agent, error) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := host.Output(context.Background(), &host.Local{}, host.Cmd{Dir: top, Argv: []string{h.bin("codex"), "cloud", "exec", "--env", set.CodexEnv, "--", prompt},
+		if _, err := host.Output(context.Background(), &host.Local{}, host.Cmd{Dir: top, Argv: []string{h.bin("codex"), "cloud", "exec", "--env", set.CodexEnv, "--", brief},
 			Env: h.Settings().accountEnv("", m.Account), Timeout: 2 * time.Minute}); err != nil {
 			return nil, fmt.Errorf("codex cloud exec: %w", err)
 		}
@@ -504,7 +508,7 @@ func teleportCommand(m Meta) string {
 	return "cd " + host.Quote(m.Cwd) + " && claude --teleport " + m.Cloud.ID
 }
 
-func (m *mcpServer) startCloud(ctx context.Context, args map[string]any, str func(string) string) (string, error) {
+func (m *mcpServer) startCloud(ctx context.Context, args map[string]any, str func(string) string, op Operator) (string, error) {
 	dir, err := localFolder(str("folder"))
 	if err != nil {
 		return "", err
@@ -546,6 +550,7 @@ func (m *mcpServer) startCloud(ctx context.Context, args map[string]any, str fun
 	if prov == "claude" {
 		meta.Provider = ""
 	}
+	meta.Operator = op.ID
 	a, err := m.hub.StartCloud(meta, prompt)
 	if err != nil {
 		return "", err
@@ -602,16 +607,5 @@ func checkCloudRepo(kind, top string, set CloudSettings) error {
 }
 
 func sameRemote(a, b string) bool {
-	return remoteKey(a) == remoteKey(b) && remoteKey(a) != ""
-}
-
-func remoteKey(raw string) string {
-	s := strings.TrimSpace(raw)
-	if u, err := url.Parse(s); err == nil && u.Scheme != "" && u.Host != "" {
-		s = strings.ToLower(u.Hostname()) + "/" + strings.Trim(u.Path, "/")
-	} else if at := strings.Index(s, "@"); at >= 0 && strings.Contains(s[at:], ":") {
-		hostPart, path, _ := strings.Cut(s[at+1:], ":")
-		s = strings.ToLower(hostPart) + "/" + strings.Trim(path, "/")
-	}
-	return strings.TrimSuffix(s, ".git")
+	return opmem.RemoteKey(a) == opmem.RemoteKey(b) && opmem.RemoteKey(a) != ""
 }

@@ -142,10 +142,10 @@ func TestTheDispatcherAsksBeforePlacingASessionOnAHostNotMarkedPlaceable(t *test
 	placing := func(why []string) bool {
 		return slices.ContainsFunc(why, func(w string) bool { return strings.Contains(w, "may place sessions") })
 	}
-	if !placing(h.startReasons("box", "/srv/app", "default")) {
+	if !placing(h.startReasons("box", "/srv/app", "default", "")) {
 		t.Fatal("no approval asked for a host not marked placeable")
 	}
-	if placing(h.startReasons("open", "/srv/app", "default")) {
+	if placing(h.startReasons("open", "/srv/app", "default", "")) {
 		t.Fatal("approval asked for a placeable host")
 	}
 }

@@ -72,6 +72,26 @@ func codexStartParams(m Meta, mcpURL string) map[string]any {
 	return params
 }
 
+func (a *Agent) codexParams(m Meta, mcpURL string) map[string]any {
+	params := codexStartParams(m, mcpURL)
+	cfg, ok := params["config"].(map[string]any)
+	if a == a.hub.Dispatcher {
+		if ok {
+			cfg["developer_instructions"] = dispatcherPrompt
+		}
+		return params
+	}
+	a.noteMemoryTool(mcpURL != "")
+	if instr := a.hub.sessionInstructions(m, mcpURL != ""); instr != "" {
+		if !ok {
+			cfg = map[string]any{}
+			params["config"] = cfg
+		}
+		cfg["developer_instructions"] = instr
+	}
+	return params
+}
+
 func (d *codexDriver) launch(a *Agent) (*proc, error) {
 	a.mu.Lock()
 	m := a.Meta
@@ -111,10 +131,7 @@ func (d *codexDriver) launch(a *Agent) (*proc, error) {
 			codexLimits(a.hub, accountKey(m), raw)
 		}
 	}()
-	params := codexStartParams(m, mcpURL)
-	if cfg, ok := params["config"].(map[string]any); ok && a == a.hub.Dispatcher {
-		cfg["developer_instructions"] = dispatcherPrompt
-	}
+	params := a.codexParams(m, mcpURL)
 	method := "thread/start"
 	if m.Thread != "" {
 		method = "thread/resume"

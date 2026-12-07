@@ -114,7 +114,7 @@ func (h *Hub) moveAccount(a *Agent, to string) error {
 	a.addEntry(Entry{Kind: EntryNote, Text: "Moved to the " + accountLabel(to) + " account"})
 	a.mu.Unlock()
 	h.save()
-	a.Stop()
+	a.halt()
 	a.SendFrom("[switchboard] The session moved to another account that has room. Carry on where you left off.", "switchboard")
 	return nil
 }

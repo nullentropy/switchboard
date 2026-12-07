@@ -390,6 +390,11 @@ func (v *View) openUsage() {
 		box.Add(sel.W(240))
 		h += 72
 	}
+	if len(v.set.Operators) > 0 {
+		box.Add(caution.Label("Operator").FontSize(12).Weight(600).Color("$ink"))
+		box.Add(v.operatorSelect().W(240))
+		h += 72
+	}
 	v.showDialog(caution.Dialog("Usage and projects").CardSize(380, h).Kids(box,
 		caution.Button("Done").Primary().Anchor(caution.A{Right: px(20), Bottom: px(16)}).OnClick(v.closeDialog)))
 }

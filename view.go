@@ -84,6 +84,10 @@ type View struct {
 	hostOnly                   string
 	projNames                  []string
 	projBox, projSel           *caution.Node
+	opOnly, opSelKey           string
+	opBox, opSel               *caution.Node
+	opMenus                    bool
+	barPick                    *barPicker
 	limitsBox                  *caution.Node
 	updateBox                  *caution.Node
 	upd                        updateRun
@@ -248,6 +252,8 @@ func (v *View) build() *caution.Node {
 
 	v.stats = map[string]*caution.Node{}
 	v.projBox = caution.HStack()
+	v.opBox = caution.HStack()
+	v.opMenus = len(v.set.Operators) > 0
 	v.limitsBox = caution.HStack().Gap(limitsGap).Align("center")
 	v.updateBox = caution.HStack().Align("center")
 	v.drawUpdate()
@@ -291,7 +297,7 @@ func (v *View) build() *caution.Node {
 	v.console = v.buildConsole()
 	v.cmdTray = newTray(v, "$titlebar")
 	v.restoreBarDraft()
-	v.area = caution.DockPanel().Anchor(fill()).Kids(v.console, v.cmdTray.box, v.dMsg, v.field)
+	v.area = caution.DockPanel().Anchor(fill()).Kids(v.console, v.barPick.panel, v.cmdTray.box, v.dMsg, v.field)
 	s.OnFileDrop(v.dropFiles)
 	v.backdrop = caution.Panel().Anchor(fill())
 	v.overlay = caution.Panel().Anchor(fill())
@@ -403,8 +409,12 @@ func (v *View) buildConsole() *caution.Node {
 		v.fitConsole(v.s.Viewport())
 	}
 	v.cmd = caution.Textarea("").Rows(1).EnterSends().Placeholder("Ask the dispatcher to start, steer or report on sessions, or to run a goal as a swarm")
-	v.cmd.OnInput(func(string) { v.keepBarDraft() })
+	v.cmd.OnInput(func(s string) {
+		v.barPick.input(s)
+		v.keepBarDraft()
+	})
 	v.cmd.OnSubmit(v.submitBar)
+	v.barPick = newBarPicker(v)
 	return caution.Panel().Dock("bottom").H(consoleH).Bg("$titlebar").Clips().Kids(
 		caution.Panel().H(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}),
 		caution.HStack().Gap(10).Align("center").Anchor(caution.A{Left: px(16), Right: px(16), CenterY: px(0)}).Kids(
@@ -435,10 +445,14 @@ func (v *View) submitBar(text string) {
 		v.cleanUp()
 		return
 	}
+	if v.barPick.open(text) && v.barPick.tab(false, text, -1) {
+		return
+	}
 	v.cmd.ClearValue()
+	v.barPick.show(nil)
 	imgs := v.cmdTray.take()
 	v.keepBarDraft()
-	go v.hub.Dispatcher.SendImages(text, imgs)
+	go v.hub.Dispatcher.SendImages(v.routeOperator(text), imgs)
 }
 
 func (v *View) keepBarDraft() {
@@ -693,6 +707,7 @@ func (v *View) settingsChanged() {
 		themeChanged := set.Theme != v.set.Theme || !maps.Equal(themeTokens(set, set.Theme), themeTokens(v.set, set.Theme))
 		v.set = set
 		v.drawUpdate()
+		v.syncOperatorUI()
 		v.syncMenuBar()
 		if themeChanged {
 			v.applyTheme(set)
@@ -747,6 +762,7 @@ func (v *View) refreshSummary() {
 	v.s.SetTitle(v.winTitle)
 	v.syncMenuBar()
 	v.syncProjects()
+	v.syncOperators()
 	v.fitHeader()
 }
 

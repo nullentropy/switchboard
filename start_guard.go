@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -54,14 +55,15 @@ func (h *Hub) knownFolder(on, dir string) bool {
 	return slices.ContainsFunc(roots, func(r string) bool { return r != "" && within(r, dir) })
 }
 
-func (h *Hub) startReasons(on, dir, mode string) []string {
+func (h *Hub) startReasons(on, dir, mode, granted string) []string {
 	var why []string
-	def := h.Settings().Mode
-	if def == "" {
-		def = "default"
+	def := cmp.Or(h.Settings().Mode, "default")
+	allowed, what := def, "your default mode, "+def
+	if modeRank[granted] > modeRank[def] {
+		allowed, what = granted, "the operator's agency, "+granted
 	}
-	if modeRank[mode] > modeRank[def] || mode == "bypassPermissions" {
-		why = append(why, fmt.Sprintf("%s is above your default mode, %s", mode, def))
+	if modeRank[mode] > modeRank[allowed] || mode == "bypassPermissions" {
+		why = append(why, fmt.Sprintf("%s is above %s", mode, what))
 	}
 	if c, ok := h.Settings().host(on); on != "" && on != cloudHost && (!ok || !c.Placeable) {
 		why = append(why, on+" is not marked as a host the dispatcher may place sessions on")
@@ -76,8 +78,8 @@ func (h *Hub) startReasons(on, dir, mode string) []string {
 	return why
 }
 
-func (h *Hub) approveStart(ctx context.Context, provider, on, dir, mode string) error {
-	why := h.startReasons(on, dir, mode)
+func (h *Hub) approveStart(ctx context.Context, provider, on, dir, mode string, op Operator) error {
+	why := h.startReasons(on, dir, mode, op.mode())
 	if len(why) == 0 {
 		return nil
 	}
@@ -85,10 +87,17 @@ func (h *Hub) approveStart(ctx context.Context, provider, on, dir, mode string) 
 	if on != "" {
 		where = dir + " on " + on
 	}
-	summary := fmt.Sprintf("%s in %s, mode %s: %s", providerName(provider), where, mode, strings.Join(why, "; "))
+	who := providerName(provider)
+	if op.ID != "" {
+		who += " as " + op.Name
+	}
+	summary := fmt.Sprintf("%s in %s, mode %s: %s", who, where, mode, strings.Join(why, "; "))
 	input := map[string]any{"agent": providerName(provider), "folder": dir, "permission_mode": mode}
 	if on != "" {
 		input["host"] = on
+	}
+	if op.ID != "" {
+		input["operator"] = op.Name
 	}
 	allowed, err := h.Dispatcher.askUser(ctx, "start_session", summary, input)
 	if err != nil {

@@ -55,6 +55,25 @@ type Settings struct {
 	Accounts          []Account                    `json:"accounts,omitempty"`
 	DispatcherAccount string                       `json:"dispatcherAccount,omitempty"`
 	Cloud             CloudSettings                `json:"cloud,omitzero"`
+	Operators         []Operator                   `json:"operators,omitempty"`
+}
+
+type Operator struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Color       string    `json:"color,omitempty"`
+	Sprite      string    `json:"sprite,omitempty"`
+	Specialty   string    `json:"specialty,omitempty"`
+	Personality string    `json:"personality,omitempty"`
+	Biases      string    `json:"biases,omitempty"`
+	Agency      string    `json:"agency,omitempty"`
+	AutoPick    bool      `json:"autoPick,omitempty"`
+	Provider    string    `json:"provider,omitempty"`
+	Model       string    `json:"model,omitempty"`
+	Effort      string    `json:"effort,omitempty"`
+	Account     string    `json:"account,omitempty"`
+	Host        string    `json:"host,omitempty"`
+	Created     time.Time `json:"created"`
 }
 
 type saved struct {
@@ -319,6 +338,9 @@ func (h *Hub) New(m Meta, worktree bool) (*Agent, error) {
 	}
 	h.mu.Unlock()
 	h.reopenGoal(m.Goal)
+	if r, ok := h.operatorRunFor(a.Snapshot().Meta); ok {
+		r.logStart()
+	}
 	go a.refreshBranch()
 	h.save()
 	h.each(func(v *View) { v.agentAdded(a) })
@@ -406,9 +428,37 @@ func titleFrom(prompt, dir string) string {
 }
 
 func (h *Hub) Remove(a *Agent, dropWorktree bool) {
+	if dropWorktree && h.worktreeHeir(a, a.Snapshot().Meta) != nil {
+		dropWorktree = false
+	}
+	h.wrapUp(a, "removed", func() { h.remove(a, dropWorktree) }, false)
+}
+
+func (h *Hub) worktreeHeir(a *Agent, m Meta) *Agent {
+	if m.Worktree == "" {
+		return nil
+	}
+	for _, o := range h.Agents() {
+		if om := o.Snapshot().Meta; o != a && om.Host == m.Host && withinOn(m.Host, m.Worktree, om.Cwd) {
+			return o
+		}
+	}
+	return nil
+}
+
+func (h *Hub) remove(a *Agent, dropWorktree bool) {
 	proc := a.Snapshot().Meta.HostProc
-	a.Stop()
+	a.halt()
 	meta := a.Snapshot().Meta
+	if heir := h.worktreeHeir(a, meta); heir != nil {
+		dropWorktree = false
+		heir.mu.Lock()
+		if heir.Meta.Worktree == "" {
+			heir.Meta.Worktree, heir.Meta.WorkBranch, heir.Meta.SetupIgnored = meta.Worktree, meta.WorkBranch, slices.Clone(meta.SetupIgnored)
+		}
+		heir.mu.Unlock()
+		heir.changed()
+	}
 	if meta.Host != "" && hostState(meta.Host) != host.Connected {
 		h.queueCleanup(pendingCleanup{Meta: meta, Proc: proc, Remove: true, Worktree: dropWorktree})
 		dropWorktree = false
@@ -498,7 +548,7 @@ func (h *Hub) SetGoalDone(name string, done bool, byUser bool) bool {
 	list := h.goalSessions(name)
 	if done {
 		for _, a := range list {
-			a.Stop()
+			h.wrapUp(a, "goal done", a.halt, false)
 		}
 	}
 	h.save()
@@ -540,6 +590,7 @@ func (h *Hub) RemoveGoal(name string, keepWork bool, byUser bool) int {
 	}
 	list := h.goalSessions(name)
 	dispatched := slices.ContainsFunc(list, func(a *Agent) bool { return a.Snapshot().Meta.Parent == "dispatcher" })
+	gone := 0
 	for _, a := range list {
 		m := a.Snapshot().Meta
 		drop := m.Worktree != ""
@@ -547,11 +598,16 @@ func (h *Hub) RemoveGoal(name string, keepWork bool, byUser bool) int {
 			left, err := worktreeLeftovers(m)
 			drop = err == nil && left == ""
 		}
-		h.Remove(a, drop)
+		if h.removeInBulk(a, drop) {
+			gone++
+		}
 	}
-	h.mu.Lock()
-	delete(h.doneGoals, name)
-	h.mu.Unlock()
+	noneLeftReflecting := gone == len(list)
+	if noneLeftReflecting {
+		h.mu.Lock()
+		delete(h.doneGoals, name)
+		h.mu.Unlock()
+	}
 	h.save()
 	h.each(func(v *View) { v.goalsChanged() })
 	if byUser && dispatched {
@@ -560,7 +616,27 @@ func (h *Hub) RemoveGoal(name string, keepWork bool, byUser bool) int {
 		h.mu.Unlock()
 		h.flushReports()
 	}
-	return len(list)
+	return gone
+}
+
+func (h *Hub) removeInBulk(a *Agent, dropWorktree bool) bool {
+	a.mu.Lock()
+	if a.p == nil && a.refl == nil {
+		a.Meta.Unreflected = false
+	}
+	a.mu.Unlock()
+	h.Remove(a, dropWorktree)
+	return !slices.Contains(h.Agents(), a)
+}
+
+func leaveAfterReflecting(n int) string {
+	switch {
+	case n == 1:
+		return "1 operator session leaves once it reflects."
+	case n > 1:
+		return fmt.Sprintf("%d operator sessions leave once they reflect.", n)
+	}
+	return ""
 }
 
 func (h *Hub) reopenGoal(name string) {
@@ -581,12 +657,29 @@ func (h *Hub) StopAll() {
 	h.procMu.Lock()
 	h.quitting.Store(true)
 	h.procMu.Unlock()
+	for _, a := range h.Agents() {
+		a.mu.Lock()
+		r := a.refl
+		a.mu.Unlock()
+		if r == nil {
+			continue
+		}
+		r.mu.Lock()
+		r.ending = true
+		thens := r.thens
+		r.thens = nil
+		r.mu.Unlock()
+		r.cancel()
+		for _, then := range thens {
+			then()
+		}
+	}
 	kept := map[string]bool{}
 	var remote []*proc
 	all := append(h.Agents(), h.Dispatcher)
 	for _, a := range all {
 		a.mu.Lock()
-		if !a.stopAsked && h.keepsRunning(a.Meta) {
+		if !a.stopAsked && a.refl == nil && h.keepsRunning(a.Meta) {
 			kept[a.Meta.Host] = true
 		} else if a.Meta.HostProc != "" {
 			h.mu.Lock()
@@ -784,6 +877,9 @@ func (h *Hub) alert(a *Agent) {
 }
 
 func (h *Hub) done(a *Agent) {
+	if a.reflecting() {
+		return
+	}
 	h.each(func(v *View) { v.cue(a, cueDone) })
 	if a == h.Dispatcher {
 		h.flushReports()

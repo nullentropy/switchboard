@@ -8,6 +8,7 @@ import (
 
 	caution "github.com/nullentropy/caution"
 
+	"switchboard/opmem"
 	"switchboard/platform"
 	"switchboard/widget"
 )
@@ -43,6 +44,8 @@ type focusView struct {
 	pend                                                                                    *caution.Node
 	icon                                                                                    *stateMark
 	modeSel, agentChip, effortBox                                                           *caution.Node
+	head, mem                                                                               *caution.Node
+	op                                                                                      *opSlot
 	tray                                                                                    *tray
 	flags                                                                                   *flagRow
 	chg                                                                                     *changesPane
@@ -76,6 +79,11 @@ type focusView struct {
 	workSteps  []*caution.Node
 	cmdCut     bool
 	expanded   string
+	memGen     int64
+	memOp      string
+	memLoaded  bool
+	memOpen    bool
+	memList    []opmem.Entry
 }
 
 type workTimer struct {
@@ -219,13 +227,16 @@ func (f *focusView) build() {
 	f.term = newTermPane(f)
 	f.web = newBrowserPane(f)
 	f.flags = newFlagRow()
+	f.op = newOpSlot(12, 20)
+	f.mem = caution.Panel().Dock("top").H(0).Bg("$panelAlt").Clips()
+	f.head = caution.VStack().Gap(3).Anchor(caution.A{Left: px(58), Right: px(600 + f.term.w + f.web.w), CenterY: px(0)}).Context(f.v.sessionMenu(a)...).Kids(
+		caution.HStack().Gap(9).Align("center").Kids(f.icon.box, f.op.after(f.title), f.agentChip, f.stateL, f.flags.box),
+		f.sub,
+	)
 	top := caution.Panel().Dock("top").H(56).Bg("$titlebar").Kids(
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(14), CenterY: px(0)}).Kids(
 			iconButton(icBack, "All sessions (Esc)", f.v.closeFocus)),
-		caution.VStack().Gap(3).Anchor(caution.A{Left: px(58), Right: px(600 + f.term.w + f.web.w), CenterY: px(0)}).Context(f.v.sessionMenu(a)...).Kids(
-			caution.HStack().Gap(9).Align("center").Kids(f.icon.box, f.title, f.agentChip, f.stateL, f.flags.box),
-			f.sub,
-		),
+		f.head,
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Right: px(14), CenterY: px(0)}).Kids(
 			append(f.talkHeader(snap),
 				f.chg.chip,
@@ -283,6 +294,7 @@ func (f *focusView) build() {
 	dock := caution.DockPanel().Anchor(fill()).Kids(
 		top,
 		caution.Panel().Dock("top").H(1).Bg("$edgeSoft"),
+		f.mem,
 		compose,
 		f.tray.box,
 		f.mention.panel,
@@ -492,6 +504,10 @@ func (f *focusView) update(s Snapshot) {
 		where = s.Meta.Goal + "  ·  " + where
 	}
 	f.sub.SetText(where)
+	if f.a != f.v.hub.Dispatcher {
+		f.op.show(f.v, s.Meta.Operator)
+		f.loadMemory(s)
+	}
 	f.flags.set(f.v.hub.sessionFlags(f.a, s, false))
 	f.showAgent(s)
 	f.turnFrom, f.cost = s.TurnFrom, shownCost(s)

@@ -193,9 +193,10 @@ func (h *Hub) cleanupPlan() cleanPlan {
 
 func (h *Hub) cleanWall() string {
 	p := h.cleanupPlan()
-	n := 0
+	n, waiting := 0, 0
 	for _, g := range p.goals {
 		n += h.RemoveGoal(g, true, true)
+		waiting += len(h.goalSessions(g))
 	}
 	for _, s := range p.sessions {
 		m := s.a.Snapshot().Meta
@@ -204,23 +205,41 @@ func (h *Hub) cleanWall() string {
 			left, err := worktreeLeftovers(m)
 			drop = err == nil && left == ""
 		}
-		h.Remove(s.a, drop)
-		n++
+		if h.removeInBulk(s.a, drop) {
+			n++
+		} else {
+			waiting++
+		}
 	}
-	return p.result(n)
+	return p.result(n, waiting)
 }
 
 const keptListMax = 6
 
-func (p cleanPlan) result(removed int) string {
+func (p cleanPlan) result(removed, reflecting int) string {
+	kept := len(p.kept)
+	leaves := func(more string) string {
+		if reflecting == 1 {
+			return "1" + more + " leaves once it reflects"
+		}
+		return strconv.Itoa(reflecting) + more + " leave once they reflect"
+	}
 	var head string
 	switch {
-	case removed > 0 && len(p.kept) > 0:
-		head = "Cleared " + plural(removed, "session") + ", " + strconv.Itoa(len(p.kept)) + " kept."
+	case removed > 0 && kept > 0 && reflecting > 0:
+		head = "Cleared " + plural(removed, "session") + ", kept " + strconv.Itoa(kept) + ", and " + leaves(" more") + "."
+	case removed > 0 && kept > 0:
+		head = "Cleared " + plural(removed, "session") + " and kept " + strconv.Itoa(kept) + "."
+	case removed > 0 && reflecting > 0:
+		head = "Cleared " + plural(removed, "session") + ", and " + leaves(" more") + "."
 	case removed > 0:
 		head = "Cleared " + plural(removed, "session") + "."
-	case len(p.kept) > 0:
-		head = "Nothing cleared, " + strconv.Itoa(len(p.kept)) + " kept."
+	case kept > 0 && reflecting > 0:
+		head = "Kept " + plural(kept, "session") + ", and " + leaves("") + "."
+	case kept > 0:
+		head = "Kept " + plural(kept, "session") + " and cleared none."
+	case reflecting > 0:
+		head = leaveAfterReflecting(reflecting)
 	default:
 		head = "Nothing to clean up."
 	}
