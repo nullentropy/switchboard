@@ -1,7 +1,10 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"slices"
 	"strconv"
@@ -88,7 +91,7 @@ func keptReason(open string) string {
 		return "could not be checked"
 	}
 	var reasons []string
-	for _, k := range [][2]string{{"uncommitted", "uncommitted changes"}, {"unpushed", "unpushed commits"}, {"not merged", "unmerged commits"}, {"git-ignored", "ignored files"}} {
+	for _, k := range [][2]string{{"uncommitted", "uncommitted changes"}, {"not merged", "unmerged commits"}, {"git-ignored", "ignored files"}} {
 		if strings.Contains(open, k[0]) {
 			reasons = append(reasons, k[1])
 		}
@@ -119,14 +122,17 @@ func finished(s State) bool {
 }
 
 func (h *Hub) openWork(a *Agent) string {
-	if a.Snapshot().Meta.Repo == "" {
+	m := a.Snapshot().Meta
+	if m.Repo == "" {
 		return ""
 	}
 	w := h.work(a)
 	if w.Err != "" {
+		if m.Worktree == "" && folderGone(m) {
+			return ""
+		}
 		return "work Switchboard could not check"
 	}
-	m := a.Snapshot().Meta
 	files := w.Files
 	if m.Worktree == "" {
 		files = ownFiles(files, a.changedFiles())
@@ -134,7 +140,7 @@ func (h *Hub) openWork(a *Agent) string {
 	var parts []string
 	n := 0
 	for _, f := range files {
-		if f.Status != "committed" {
+		if f.Status == "uncommitted" {
 			n++
 		}
 	}
@@ -144,12 +150,14 @@ func (h *Hub) openWork(a *Agent) string {
 	if w.Left != "" {
 		parts = append(parts, w.Left)
 	}
-	if m.Worktree == "" && len(files) > 0 {
-		if c := unpushed(m, files); c > 0 {
-			parts = append(parts, plural(c, "unpushed commit"))
-		}
-	}
 	return strings.Join(parts, " and ")
+}
+
+func folderGone(m Meta) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, err := hosts.get(m.Host).Stat(ctx, m.Cwd)
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // A shared checkout's work list includes every change since the session began,
@@ -162,28 +170,6 @@ func ownFiles(files []fileWork, mine map[string]bool) []fileWork {
 		}
 	}
 	return out
-}
-
-func unpushed(m Meta, files []fileWork) int {
-	base := firstCheckpoint(m.Checkpoints)
-	if base == "" {
-		return 0
-	}
-	args := []string{"rev-list", "--count", "HEAD", "^" + base, "--not", "--remotes", "--"}
-	for _, f := range files {
-		args = append(args, f.Path)
-	}
-	top, err := metaOps(m).Top(m.Cwd)
-	if err != nil {
-		return 0
-	}
-	out, err := metaOps(m).Git(top, nil, args...)
-	if err != nil {
-		return 0
-	}
-	var c int
-	fmt.Sscan(out, &c)
-	return c
 }
 
 func (h *Hub) cleanupPlan() cleanPlan {
@@ -306,7 +292,8 @@ func (v *View) checkCleanup(timed bool) {
 	go func() {
 		p := v.hub.cleanupPlan()
 		v.s.Update(func() {
-			v.cleaning = false
+			// timed from the end, so a pass longer than cleanRecheck does not start the next one at once
+			v.cleaning, v.cleanAt = false, time.Now()
 			v.clean, v.cleanable = p, p.any()
 			v.drawClean()
 			v.fitHeader()

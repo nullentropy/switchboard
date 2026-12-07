@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"switchboard/host"
 )
 
 type WorkIn struct {
@@ -34,12 +36,59 @@ type WorkOut struct {
 	Err       string     `json:"err,omitempty"`
 }
 
-func (d Direct) workBlob(top, path string) string {
-	if st, err := d.H.Stat(context.Background(), filepath.Join(top, path)); err != nil || st.Dir {
-		return ""
+func (d Direct) gitLines(dir, stdin string, args ...string) []string {
+	c := host.Cmd{Argv: append([]string{"git", "-C", dir}, args...), Stdin: []byte(stdin)}
+	if !d.H.IsLocal() {
+		c.Timeout = remoteGitTimeout
 	}
-	sha, _ := d.Git(top, nil, "hash-object", "--", path)
-	return sha
+	r, err := d.H.Run(context.Background(), c)
+	if err != nil || r.Code != 0 || r.Cut {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(string(r.Out), "\n"), "\n")
+}
+
+func (d Direct) workBlobs(top string, paths []string) map[string]string {
+	var files []string
+	for _, p := range paths {
+		if st, err := d.H.Stat(context.Background(), filepath.Join(top, p)); err == nil && !st.Dir {
+			files = append(files, p)
+		}
+	}
+	blobs := map[string]string{}
+	if len(files) == 0 {
+		return blobs
+	}
+	lines := d.gitLines(top, strings.Join(files, "\n")+"\n", "hash-object", "--stdin-paths")
+	if len(lines) != len(files) {
+		return blobs
+	}
+	for i, p := range files {
+		blobs[p] = lines[i]
+	}
+	return blobs
+}
+
+func (d Direct) blobsAt(top, rev string, paths []string) map[string]string {
+	blobs := map[string]string{}
+	if len(paths) == 0 {
+		return blobs
+	}
+	var in strings.Builder
+	for _, p := range paths {
+		in.WriteString(rev + ":" + p + "\n")
+	}
+	lines := d.gitLines(top, in.String(), "cat-file", "--batch-check=%(objectname)")
+	if len(lines) != len(paths) {
+		return blobs
+	}
+	for i, p := range paths {
+		// a missing or ambiguous name comes back as the name and a word, never a bare id
+		if !strings.Contains(lines[i], " ") {
+			blobs[p] = lines[i]
+		}
+	}
+	return blobs
 }
 
 func (d Direct) blobAt(top, rev, path string) string {
@@ -68,11 +117,16 @@ func (d Direct) HashEdits(cwd string, paths []string) map[string]string {
 	if err != nil {
 		return nil
 	}
-	blobs := map[string]string{}
+	var rs []string
 	for _, p := range paths {
 		if r := d.repoPath(top, cwd, p); r != "" {
-			blobs[r] = d.workBlob(top, r)
+			rs = append(rs, r)
 		}
+	}
+	now := d.workBlobs(top, rs)
+	blobs := map[string]string{}
+	for _, r := range rs {
+		blobs[r] = now[r]
 	}
 	return blobs
 }
@@ -127,23 +181,32 @@ func (d Direct) Work(in WorkIn) WorkOut {
 		landed = top
 	}
 	merged := true
-	for _, p := range slices.Sorted(maps.Keys(paths)) {
-		now := d.workBlob(top, p)
+	sorted := slices.Sorted(maps.Keys(paths))
+	now, head := d.workBlobs(top, sorted), d.blobsAt(top, "HEAD", sorted)
+	landedHead := head
+	if landed != top {
+		landedHead = d.blobsAt(landed, "HEAD", sorted)
+	}
+	var atFrom map[string]string
+	if from != "" {
+		atFrom = d.blobsAt(top, from, sorted)
+	}
+	for _, p := range sorted {
 		mine, ok := in.Touched[p]
 		if !ok {
-			mine = now
+			mine = now[p]
 		}
-		if from != "" && mine == d.blobAt(top, from, p) {
+		if from != "" && mine == atFrom[p] {
 			continue
 		}
 		status := "changed_since"
 		switch {
-		case mine == d.blobAt(top, "HEAD", p) || mine == d.blobAt(landed, "HEAD", p) || d.committedSince(top, base, p, mine):
+		case mine == head[p] || mine == landedHead[p] || d.committedSince(top, base, p, mine):
 			status = "committed"
-		case mine == now:
+		case mine == now[p]:
 			status = "uncommitted"
 		}
-		merged = merged && status == "committed"
+		merged = merged && status != "uncommitted"
 		w.Files = append(w.Files, FileWork{Path: p, Status: status})
 	}
 	if in.Worktree != "" {

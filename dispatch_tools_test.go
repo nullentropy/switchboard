@@ -315,6 +315,9 @@ func TestSessionChangesSaysWhichOfItsFilesAreCommittedOnASharedCheckout(t *testi
 
 	os.WriteFile(filepath.Join(dir, "guide.txt"), []byte("Mostly harmless, revised by Ford"), 0o644)
 	commitAll(t, dir, "guide.txt", "towel.txt", "magrathea/a.txt")
+	if w = sessionChanges(t, m, "Deep Thought"); !w.Merged {
+		t.Fatalf("only a file changed after the session is left but session_changes = %+v", w)
+	}
 	os.WriteFile(filepath.Join(dir, "babel.txt"), []byte("Put the fish in your ear"), 0o644)
 	commitAll(t, dir, "babel.txt")
 	if w = sessionChanges(t, m, "Deep Thought"); !w.Merged {
