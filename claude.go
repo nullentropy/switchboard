@@ -397,8 +397,13 @@ func claudeTask(a *Agent, sub string, m map[string]any) bool {
 		return true
 	case "task_notification":
 		id := str("tool_use_id")
-		if s := a.subs[id]; s != nil && !s.BG {
+		s := a.subs[id]
+		if s != nil && !s.BG {
 			a.dropSub(id)
+			return true
+		}
+		if s != nil && !a.replaying && a.State == Background {
+			a.wake()
 			return true
 		}
 		return false
