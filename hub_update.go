@@ -186,3 +186,17 @@ func (h *Hub) RestartToUpdate() error {
 	}
 	return h.restart()
 }
+
+func (h *Hub) setLaunchUpdateFailure(msg string) {
+	h.mu.Lock()
+	h.launchUpdateFailure = msg
+	h.mu.Unlock()
+}
+
+func (h *Hub) takeLaunchUpdateFailure() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	msg := h.launchUpdateFailure
+	h.launchUpdateFailure = ""
+	return msg
+}

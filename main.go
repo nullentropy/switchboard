@@ -47,11 +47,13 @@ func main() {
 		bins = map[string]string{"claude": "true", "codex": "true", "gemini": "true"}
 	}
 	link := linkArg(flag.Args())
+	var lock *os.File
 	if *statePath != "" {
 		if link != "" && sendLink(*statePath, link) {
 			return
 		}
-		defer lockState(*statePath).Close()
+		lock = lockState(*statePath)
+		defer lock.Close()
 	}
 	if !*demo {
 		go host.EndOrphanMasters()
@@ -59,7 +61,7 @@ func main() {
 	hub := newHub(bins, *statePath)
 	var flushWindow func()
 	if !*demo {
-		startUpdates(hub, &flushWindow)
+		startUpdates(hub, &flushWindow, lock)
 	}
 	hub.bootUI(*defaultUI || platform.ShiftHeld())
 	go hub.loadCodexModels()
@@ -130,11 +132,11 @@ func main() {
 		log.Fatalf("-addr %s: %v", *addr, err)
 	}
 	log.Printf("switchboard listening; open %s", b.url())
+	platform.ReportStarted()
+	waitForPortHeldByTheOldCopy(b.addr)
 	log.Fatal(b.serve(mountView(hub, false)))
 }
 
-// platform.Relaunch starts the new process just before this one exits, so
-// the old one can still hold the lock.
 const lockWait = 2 * time.Second
 
 func lockState(statePath string) *os.File {
@@ -163,7 +165,32 @@ func defaultStatePath() string {
 	return filepath.Join(dir, "switchboard", "state.json")
 }
 
-func startUpdates(hub *Hub, flushWindow *func()) {
+func relaunchArgs(args []string) []string {
+	var kept []string
+	for _, a := range args {
+		if linkArg([]string{a}) == "" {
+			kept = append(kept, a)
+		}
+	}
+	return kept
+}
+
+type installedButNotStarted struct {
+	tag string
+	err error
+}
+
+func (e installedButNotStarted) Error() string {
+	where := ""
+	if p := platform.LogPath(); p != "" {
+		where = " Its log is at " + p + "."
+	}
+	return fmt.Sprintf("Switchboard %s is installed, but %v.%s Quit Switchboard and open it again", strings.TrimPrefix(e.tag, "v"), e.err, where)
+}
+
+func (e installedButNotStarted) Unwrap() error { return e.err }
+
+func startUpdates(hub *Hub, flushWindow *func(), lock *os.File) {
 	u := update.New(version, filepath.Join(filepath.Dir(defaultStatePath()), "update"))
 	u.Progress = hub.updateProgress
 	if _, ok := update.ParseTag(u.Version); !ok {
@@ -174,18 +201,24 @@ func startUpdates(hub *Hub, flushWindow *func()) {
 		log.Printf("update: find the install: %v", err)
 		return
 	}
+	stagedTag := u.ReadyTag()
 	if ok, err := u.AtLaunch(hub.Settings().UpdatesOff, root); err != nil {
-		log.Printf("update: %v", err)
+		log.Printf("update: install %s at launch: %v", stagedTag, err)
+		hub.setLaunchUpdateFailure(fmt.Sprintf("Switchboard could not install %s: %v. It is still running %s", strings.TrimPrefix(stagedTag, "v"), err, strings.TrimPrefix(version, "v")))
 	} else if ok {
-		log.Printf("update: installed, relaunching")
-		if err := platform.Relaunch(exe); err != nil {
-			log.Printf("update: relaunch: %v", err)
+		log.Printf("update: installed %s at launch, relaunching %s", stagedTag, exe)
+		if err := platform.Relaunch(exe, relaunchArgs(os.Args[1:]), lock); err != nil {
+			log.Printf("update: relaunch %s: %v", exe, err)
+			hub.setLaunchUpdateFailure(installedButNotStarted{stagedTag, err}.Error())
 		}
 	}
 	hub.updater = &u
 	hub.restart = func() error {
+		tag := u.ReadyTag()
+		log.Printf("update: installing %s into %s", tag, root)
 		ok, err := u.InstallStaged(root)
 		if err != nil {
+			log.Printf("update: install %s: %v", tag, err)
 			return err
 		}
 		if !ok {
@@ -195,7 +228,12 @@ func startUpdates(hub *Hub, flushWindow *func()) {
 			(*flushWindow)()
 		}
 		hub.StopAll()
-		return platform.Relaunch(exe)
+		log.Printf("update: installed %s, relaunching %s", tag, exe)
+		if err := platform.Relaunch(exe, relaunchArgs(os.Args[1:]), lock); err != nil {
+			log.Printf("update: relaunch %s: %v", exe, err)
+			return installedButNotStarted{tag, err}
+		}
+		return nil
 	}
 	go hub.watchUpdates(u)
 }

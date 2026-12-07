@@ -100,6 +100,8 @@ type Hub struct {
 	views     map[*View]struct{}
 	saveMu    sync.Mutex
 
+	launchUpdateFailure string
+
 	Dispatcher    *Agent
 	reports       []string
 	reportTimer   *time.Timer

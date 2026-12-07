@@ -156,9 +156,13 @@ func mountView(hub *Hub, native bool) func(s *caution.Session) *caution.Node {
 		}
 		root := v.build()
 		hub.attach(v)
+		platform.ReportStarted()
 		go s.Update(func() { caretToEnd(v.cmd) })
 		if list := hub.takeInterrupted(); len(list) > 0 {
 			v.confirmResume(list)
+		}
+		if msg := hub.takeLaunchUpdateFailure(); msg != "" {
+			v.updateDialog("Could not update", msg+".")
 		}
 		go func() {
 			t := time.NewTicker(time.Second)
@@ -1599,12 +1603,19 @@ func (v *View) restartNow() {
 
 func (v *View) restartFailed(err error) {
 	v.s.Update(func() {
-		v.showDialog(caution.Dialog("Could not update").CardSize(460, 160).Kids(
-			caution.Label(err.Error()+". Switchboard is still running the current version.").FontSize(13).Color("$inkDim").Wrap().
+		v.showDialog(caution.Dialog("Could not update").CardSize(460, 190).Kids(
+			caution.Label(restartFailureText(err)).FontSize(13).Color("$inkDim").Wrap().
 				Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)}),
 			caution.Button("OK").Primary().Anchor(caution.A{Right: px(20), Bottom: px(20)}).OnClick(v.closeDialog),
 		))
 	})
+}
+
+func restartFailureText(err error) string {
+	if errors.As(err, new(installedButNotStarted)) {
+		return err.Error() + "."
+	}
+	return err.Error() + ". Switchboard is still running the current version."
 }
 
 func (v *View) hostsChanged() {

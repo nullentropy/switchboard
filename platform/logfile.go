@@ -22,3 +22,5 @@ func openLog(p string, ownDir bool) *os.File {
 	_ = f.Chmod(0o600)
 	return f
 }
+
+func LogPath() string { return logPath() }

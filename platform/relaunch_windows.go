@@ -1,16 +1,21 @@
 package platform
 
 import (
-	"os"
 	"os/exec"
+	"syscall"
+
+	"golang.org/x/sys/windows"
 )
 
-var exitProcess = os.Exit
-
-func Relaunch(exe string) error {
-	if err := exec.Command(exe, os.Args[1:]...).Start(); err != nil {
-		return err
+func startNewCopy(exe string, args, env []string) (*exec.Cmd, error) {
+	outsideJob := exec.Command(exe, args...)
+	outsideJob.Env = env
+	outsideJob.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_BREAKAWAY_FROM_JOB}
+	if err := outsideJob.Start(); err == nil {
+		return outsideJob, nil
 	}
-	exitProcess(0)
-	return nil
+	inJob := exec.Command(exe, args...)
+	inJob.Env = env
+	inJob.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
+	return inJob, inJob.Start()
 }

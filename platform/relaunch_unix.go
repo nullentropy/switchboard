@@ -3,19 +3,13 @@
 package platform
 
 import (
-	"os"
 	"os/exec"
 	"syscall"
 )
 
-var exitProcess = os.Exit
-
-func Relaunch(exe string) error {
-	cmd := exec.Command(exe, os.Args[1:]...)
+func startNewCopy(exe string, args, env []string) (*exec.Cmd, error) {
+	cmd := exec.Command(exe, args...)
+	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	exitProcess(0)
-	return nil
+	return cmd, cmd.Start()
 }

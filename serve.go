@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"time"
 
 	caution "github.com/nullentropy/caution"
 )
@@ -71,4 +72,21 @@ func (b *browserServer) serve(mount caution.MountFunc) error {
 	caution.ServeTerminal()
 	http.HandleFunc("/", b.page)
 	return caution.ServeOpts(b.addr, mount, b.opts)
+}
+
+const oldCopyExitWait = 5 * time.Second
+
+func waitForPortHeldByTheOldCopy(addr string) {
+	deadline := time.Now().Add(oldCopyExitWait)
+	for {
+		l, err := net.Listen("tcp", addr)
+		if err == nil {
+			l.Close()
+			return
+		}
+		if time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
