@@ -115,6 +115,17 @@ func TestParseUIRefusals(t *testing.T) {
 		{"action takes nothing", uiWith("board", `{"type":"button","onClick":{"action":"open_palette","session":"x"}}`), "open_palette takes no session"},
 		{"action wrong arg", uiWith("board", `{"type":"button","onClick":{"action":"open_session","session":"x","goal":"g"}}`), "open_session takes no goal"},
 		{"action bad path", uiWith("board", `{"type":"button","onClick":{"action":"open_session","session":"{{s.id}}"}}`), "unknown path s.id"},
+		{"table no columns", uiWith("board", `{"type":"table","kids":[{"type":"label"}]}`), "a table needs columns"},
+		{"table columns not list", uiWith("board", `{"type":"table","props":{"columns":3}}`), "must be a list of columns"},
+		{"table kids mismatch", uiWith("board", `{"type":"table","props":{"columns":[{"title":"A"},{"title":"B"}]},"kids":[{"type":"label"}]}`), "2 columns and 1 kids"},
+		{"table column key", uiWith("board", `{"type":"table","props":{"columns":[{"name":"A"}]},"kids":[{"type":"label"}]}`), `props.columns[0].name: a column has no "name"`},
+		{"table width and weight", uiWith("board", `{"type":"table","props":{"columns":[{"width":20,"weight":1}]},"kids":[{"type":"label"}]}`), "width or weight, not both"},
+		{"table zero weight", uiWith("board", `{"type":"table","props":{"columns":[{"weight":0}]},"kids":[{"type":"label"}]}`), "columns[0].weight: must be a number above 0"},
+		{"table bad align", uiWith("board", `{"type":"table","props":{"columns":[{"align":"left"}]},"kids":[{"type":"label"}]}`), "columns[0].align: must be start"},
+		{"table title row var", uiWith("board", `{"type":"table","each":"sessions","as":"s","props":{"columns":[{"title":"{{s.title}}"}]},"kids":[{"type":"label"}]}`), "unknown path s.title"},
+		{"table cell each", uiWith("board", `{"type":"table","props":{"columns":[{}]},"kids":[{"type":"label","each":"sessions","as":"x"}]}`), "kids[0].each: a table cell cannot repeat"},
+		{"table header not bool", uiWith("board", `{"type":"table","props":{"columns":[{}],"header":"no"},"kids":[{"type":"label"}]}`), "true or false"},
+		{"table text", uiWith("board", `{"type":"table","text":"x","props":{"columns":[{}]},"kids":[{"type":"label"}]}`), "table has no text"},
 		{"too big", `{"name":"T","slots":{},"pad":"` + strings.Repeat("x", MaxBytes) + `"}`, "the limit is 65536"},
 	}
 	for _, c := range cases {
@@ -149,6 +160,8 @@ func TestParseUIAccepts(t *testing.T) {
 		uiWith("empty", `{"type":"label","if":"totals.spent > 0.5 || load.overloaded","text":"{{totals.spent}} {{update.version}}"}`),
 		uiWith("railRow", `{"type":"label","if":"s.key != 0","text":"{{s.key}}"}`),
 		uiWith("board", `{"type":"sb.limits","props":{"width":200}}`),
+		uiWith("board", `{"type":"table","each":"groups.work","as":"s","if":"s.cost > 1","props":{"columns":[{"width":24,"align":"center"},{"title":"{{totals.work}} working","weight":2}],"header":false,"rowHeight":40,"gap":8,"align":"end","bg":"$panel"},"onClick":{"action":"open_session","session":"{{s.id}}"},"kids":[{"type":"sb.stateDot","props":{"session":"{{s.id}}"}},{"type":"hstack","if":"s.title","kids":[{"type":"button","text":"Stop","onClick":{"action":"stop_session","session":"{{s.id}}"}}]}]}`),
+		uiWith("tile", `{"type":"table","props":{"columns":[{"title":"Cost"}]},"kids":[{"type":"label","text":"{{s.cost}}"}]}`),
 	} {
 		if _, errs := Parse([]byte(src)); len(errs) > 0 {
 			t.Errorf("%s: %v", src, errs)
@@ -351,5 +364,24 @@ func TestUIExpandEachAndIf(t *testing.T) {
 	}
 	if got, _ := inner[0].Interp("{{g.name}}:{{t.title}}:{{t.cost}}"); got != "ship:Beta:0.25" {
 		t.Fatalf("nested scope: %q", got)
+	}
+}
+
+func TestParseTable(t *testing.T) {
+	ui, errs := Parse([]byte(uiWith("board", `{"type":"table","each":"sessions","as":"s","props":{"columns":[{"title":"State","width":24,"align":"center"},{"title":"Title","weight":3}]},"onClick":{"action":"open_session","session":"{{s.id}}"},"kids":[{"type":"sb.stateDot","props":{"session":"{{s.id}}"}},{"type":"label","text":"{{s.title}}"}]}`)))
+	if len(errs) > 0 {
+		t.Fatalf("errors: %v", errs)
+	}
+	n := ui.Slots["board"]
+	cols, err := Columns(n.Props["columns"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Column{{Title: "State", Width: 24, Align: "center"}, {Title: "Title", Weight: 3}}
+	if len(cols) != 2 || cols[0] != want[0] || cols[1] != want[1] {
+		t.Fatalf("columns %+v", cols)
+	}
+	if n.Each != "sessions" || n.As != "s" || len(n.Kids) != 2 || n.OnClick.Session != "{{s.id}}" {
+		t.Fatalf("table parsed wrong: %+v", n)
 	}
 }

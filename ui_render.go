@@ -13,7 +13,10 @@ import (
 	"switchboard/uiscript"
 )
 
-const uiMaxNodes = 2000
+const (
+	uiMaxNodes    = 2000
+	uiTableWeight = 120
+)
 
 type uiActor interface {
 	uiOpenSession(a *Agent)
@@ -141,6 +144,13 @@ func (r *uiRenderer) expand(n *uiscript.Node, sc *uiscript.Scope) ([]*caution.No
 	if n == nil {
 		return nil, fmt.Errorf("null node")
 	}
+	if n.Type == "table" {
+		node, err := r.table(n, sc)
+		if err != nil {
+			return nil, err
+		}
+		return []*caution.Node{node}, nil
+	}
 	scopes, err := sc.Expand(n)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %v", n.Type, err)
@@ -255,6 +265,131 @@ func (r *uiRenderer) node(n *uiscript.Node, sc *uiscript.Scope) (*caution.Node, 
 		return r.clickable(node, n.Type, a)
 	}
 	return node, nil
+}
+
+func (r *uiRenderer) table(n *uiscript.Node, sc *uiscript.Scope) (*caution.Node, error) {
+	cols, err := uiscript.Columns(n.Props["columns"])
+	if err != nil {
+		return nil, fmt.Errorf("table: %v", err)
+	}
+	if len(cols) != len(n.Kids) {
+		return nil, fmt.Errorf("table: %d columns and %d kids", len(cols), len(n.Kids))
+	}
+	gap, ok, err := r.num(sc, n.Props["gap"])
+	if err != nil {
+		return nil, fmt.Errorf("table gap: %v", err)
+	} else if !ok {
+		gap = 12
+	}
+	rowH, ok, err := r.num(sc, n.Props["rowHeight"])
+	if err != nil {
+		return nil, fmt.Errorf("table rowHeight: %v", err)
+	} else if !ok {
+		rowH = 32
+	}
+	head := true
+	if v, err := r.value(sc, n.Props["header"]); err != nil {
+		return nil, fmt.Errorf("table header: %v", err)
+	} else if b, isBool := v.(bool); isBool {
+		head = b
+	}
+	align, err := r.str(sc, n.Props["align"])
+	if err != nil {
+		return nil, fmt.Errorf("table align: %v", err)
+	}
+	pad, _, err := r.num(sc, n.Props["pad"])
+	if err != nil {
+		return nil, fmt.Errorf("table pad: %v", err)
+	}
+	natural := 16 + 2*pad + gap*float64(len(cols)-1)
+	specs := make([]caution.GridCol, len(cols))
+	for i, c := range cols {
+		a := c.Align
+		if a == "" {
+			a = align
+		}
+		if a == "" {
+			a = "start"
+		}
+		if !uiscript.Aligns[a] {
+			return nil, fmt.Errorf("table column %d align %q is not start, center, end or stretch", i+1, a)
+		}
+		specs[i] = caution.GridCol{Px: c.Width, Weight: c.Weight, Align: caution.Align(a)}
+		if c.Width <= 0 && c.Weight <= 0 {
+			specs[i].Weight = 1
+		}
+		natural += specs[i].Px + specs[i].Weight*uiTableWeight
+	}
+	box := caution.VStack().Gap(0).Align("stretch").Anchor(fill())
+	frame := caution.Panel().W(natural).Kids(box)
+	if n.Props["width"] == nil {
+		frame.Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
+	}
+	if err := r.add(2); err != nil {
+		return nil, err
+	}
+	if err := r.props(frame, box, n, sc); err != nil {
+		return nil, fmt.Errorf("table: %v", err)
+	}
+	inset := caution.A{Left: px(8), Right: px(8), CenterY: px(0)}
+	line := func() *caution.Node { return caution.Panel().H(1).Bg("$edgeSoft") }
+	if head {
+		grid := caution.Grid(specs).ColGap(gap)
+		for i, c := range cols {
+			title, err := sc.Interp(c.Title)
+			if err != nil {
+				return nil, fmt.Errorf("table column %d title: %v", i+1, err)
+			}
+			grid.Add(caution.Label(title).FontSize(11).Weight(650).Color("$inkDim").Clips())
+		}
+		box.Add(caution.Panel().H(28).Kids(grid.Anchor(inset)))
+		box.Add(line())
+		if err := r.add(3 + len(cols)); err != nil {
+			return nil, err
+		}
+	}
+	rows, err := sc.Expand(n)
+	if err != nil {
+		return nil, fmt.Errorf("table: %v", err)
+	}
+	for i, rs := range rows {
+		grid := caution.Grid(specs).ColGap(gap)
+		for _, k := range n.Kids {
+			cells, err := r.expand(k, rs)
+			if err != nil {
+				return nil, err
+			}
+			switch len(cells) {
+			case 0:
+				grid.Add(caution.Panel())
+			case 1:
+				grid.Add(cells[0])
+			default:
+				grid.Add(caution.HStack().Gap(6).Align("center").Kids(cells...))
+			}
+		}
+		row := caution.Panel().H(math.Max(rowH, uiNaturalH(grid)+8)).Clips()
+		if n.OnClick != nil {
+			a, err := rs.Action(n.OnClick)
+			if err != nil {
+				return nil, fmt.Errorf("table onClick: %v", err)
+			}
+			h, act := r.v.hub, r.act
+			row.Add(caution.Glass().HoverFill("$hover").Radius(6).Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { uiDo(act, h, a) }))
+		}
+		if i > 0 {
+			box.Add(line())
+		}
+		row.Add(grid.Anchor(inset))
+		box.Add(row)
+		if err := r.add(4); err != nil {
+			return nil, err
+		}
+	}
+	if n.Props["height"] == nil {
+		frame.H(uiNaturalH(box))
+	}
+	return frame, nil
 }
 
 func (r *uiRenderer) clickable(node *caution.Node, typ string, a uiscript.Action) (*caution.Node, error) {
@@ -441,9 +576,11 @@ func (r *uiRenderer) props(node, holder *caution.Node, n *uiscript.Node, sc *uis
 		case "pad":
 			inner.Pad(v)
 		case "gap":
-			if n.Type == "grid" {
+			switch n.Type {
+			case "grid":
 				node.ColGap(v).RowGap(v)
-			} else {
+			case "table":
+			default:
 				inner.Gap(v)
 			}
 		case "radius":
@@ -466,7 +603,9 @@ func (r *uiRenderer) props(node, holder *caution.Node, n *uiscript.Node, sc *uis
 		if !uiscript.Aligns[s] {
 			return fmt.Errorf("align %q is not start, center, end or stretch", s)
 		}
-		inner.Align(caution.Align(s))
+		if n.Type != "table" {
+			inner.Align(caution.Align(s))
+		}
 	}
 	for _, k := range []string{"bg", "color", "border"} {
 		if s := strs[k]; s != "" && !uiscript.Hex.MatchString(s) && !uiscript.TokRef.MatchString(s) {

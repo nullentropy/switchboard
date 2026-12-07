@@ -97,13 +97,13 @@ var (
 	})
 )
 
-var Containers = map[string]bool{"panel": true, "vstack": true, "hstack": true, "grid": true, "scroll": true, "glass": true}
+var Containers = map[string]bool{"panel": true, "vstack": true, "hstack": true, "grid": true, "scroll": true, "glass": true, "table": true}
 
 var TextTypes = map[string]bool{"label": true, "richtext": true, "button": true}
 
 var NativeTypes = map[string]bool{
 	"panel": true, "vstack": true, "hstack": true, "grid": true, "scroll": true, "label": true,
-	"richtext": true, "progress": true, "button": true, "glass": true, "image": true,
+	"richtext": true, "progress": true, "button": true, "glass": true, "image": true, "table": true,
 }
 
 var Components = map[string]bool{
@@ -124,6 +124,7 @@ const (
 	PropColumns
 	PropFraction
 	PropDataURI
+	PropTableColumns
 )
 
 var CommonProps = map[string]PropKind{
@@ -138,6 +139,14 @@ var TypeProps = map[string]map[string]PropKind{
 	"grid":     {"columns": PropColumns},
 	"progress": {"value": PropFraction},
 	"image":    {"src": PropDataURI},
+	"table":    {"columns": PropTableColumns, "header": PropBool, "rowHeight": PropNum},
+}
+
+type Column struct {
+	Title  string
+	Width  float64
+	Weight float64
+	Align  string
 }
 
 var Aligns = map[string]bool{"start": true, "center": true, "end": true, "stretch": true}
@@ -243,6 +252,7 @@ func (c *uiChecker) node(at string, n *Node, vars map[string]*Field) {
 		c.fail(at+".type", fmt.Sprintf("unknown node type %q", n.Type))
 		return
 	}
+	outer := vars
 	if n.Each != "" {
 		f, err := uiResolve(n.Each, vars)
 		switch {
@@ -284,7 +294,12 @@ func (c *uiChecker) node(at string, n *Node, vars map[string]*Field) {
 	if len(n.Kids) > 0 && !Containers[n.Type] {
 		c.fail(at+".kids", fmt.Sprintf("%s cannot hold kids", n.Type))
 	}
-	c.props(at+".props", n, vars)
+	if n.Type == "table" {
+		c.props(at+".props", n, outer)
+		c.table(at, n)
+	} else {
+		c.props(at+".props", n, vars)
+	}
 	if n.OnClick != nil {
 		c.action(at+".onClick", n.OnClick, vars)
 	}
@@ -316,6 +331,10 @@ func (c *uiChecker) props(at string, n *Node, vars map[string]*Field) {
 			c.fail(at+"."+k, fmt.Sprintf("%s has no prop %q", n.Type, k))
 			continue
 		}
+		if kind == PropTableColumns {
+			c.columns(at+"."+k, v, vars)
+			continue
+		}
 		if err := uiCheckProp(kind, v, vars); err != nil {
 			c.fail(at+"."+k, err.Error())
 		}
@@ -325,6 +344,95 @@ func (c *uiChecker) props(at string, n *Node, vars map[string]*Field) {
 			c.fail(at+".session", fmt.Sprintf("%s needs a session", n.Type))
 		}
 	}
+}
+
+func (c *uiChecker) table(at string, n *Node) {
+	raw, ok := n.Props["columns"]
+	if !ok {
+		c.fail(at+".props.columns", "a table needs columns")
+		return
+	}
+	if cols, err := Columns(raw); err == nil && len(cols) != len(n.Kids) {
+		c.fail(at+".kids", fmt.Sprintf("the table has %d columns and %d kids; give one kid per column", len(cols), len(n.Kids)))
+	}
+	for i, k := range n.Kids {
+		if k != nil && k.Each != "" {
+			c.fail(fmt.Sprintf("%s.kids[%d].each", at, i), "a table cell cannot repeat; put the each on a stack inside the cell")
+		}
+	}
+}
+
+var columnKeys = map[string]bool{"title": true, "width": true, "weight": true, "align": true}
+
+func (c *uiChecker) columns(at string, v any, vars map[string]*Field) {
+	list, ok := v.([]any)
+	if !ok || len(list) == 0 {
+		c.fail(at, `must be a list of columns such as [{"title": "State", "width": 24}, {"title": "Title", "weight": 2}]`)
+		return
+	}
+	for i, item := range list {
+		ca := fmt.Sprintf("%s[%d]", at, i)
+		m, ok := item.(map[string]any)
+		if !ok {
+			c.fail(ca, `must be an object such as {"title": "Title", "weight": 2}`)
+			continue
+		}
+		keys := make([]string, 0, len(m))
+		for k := range m {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			if !columnKeys[k] {
+				c.fail(ca+"."+k, fmt.Sprintf("a column has no %q; columns take title, width, weight and align", k))
+			}
+		}
+		if t, ok := m["title"]; ok {
+			if s, isStr := t.(string); !isStr {
+				c.fail(ca+".title", "must be a string")
+			} else if err := uiCheckText(s, vars); err != nil {
+				c.fail(ca+".title", err.Error())
+			}
+		}
+		for _, k := range []string{"width", "weight"} {
+			if x, ok := m[k]; ok {
+				if f, isNum := x.(float64); !isNum || f <= 0 {
+					c.fail(ca+"."+k, "must be a number above 0")
+				}
+			}
+		}
+		_, hasW := m["width"]
+		_, hasWt := m["weight"]
+		if hasW && hasWt {
+			c.fail(ca, "a column takes width or weight, not both")
+		}
+		if a, ok := m["align"]; ok {
+			if s, _ := a.(string); !Aligns[s] {
+				c.fail(ca+".align", "must be start, center, end or stretch")
+			}
+		}
+	}
+}
+
+func Columns(v any) ([]Column, error) {
+	list, ok := v.([]any)
+	if !ok || len(list) == 0 {
+		return nil, fmt.Errorf("columns must be a list")
+	}
+	out := make([]Column, 0, len(list))
+	for i, item := range list {
+		m, ok := item.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("column %d is not an object", i+1)
+		}
+		var col Column
+		col.Title, _ = m["title"].(string)
+		col.Width, _ = m["width"].(float64)
+		col.Weight, _ = m["weight"].(float64)
+		col.Align, _ = m["align"].(string)
+		out = append(out, col)
+	}
+	return out, nil
 }
 
 func uiCheckProp(kind PropKind, v any, vars map[string]*Field) error {
