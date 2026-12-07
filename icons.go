@@ -378,6 +378,7 @@ func (m *stateMark) uniforms(from, to [3]float64, kind, prog float64) map[string
 	u["phase"] = m.phase
 	u["u_rate"] = m.rate
 	u["u_rateEase"] = paceEase
+	u["u_fps"] = motionFPS
 	return u
 }
 
@@ -433,7 +434,7 @@ func (g *glint) set(set Settings, text string, size float64, mono, on bool) {
 		if !g.on || w != g.w || tint != g.tint {
 			g.w, g.tint = w, tint
 			g.n.Effect(caution.FX{Frag: shimmerFrag, Animate: true,
-				Uniforms: map[string]float64{"u_w": w, "u_r": tint[0], "u_g": tint[1], "u_b": tint[2]}})
+				Uniforms: map[string]float64{"u_w": w, "u_r": tint[0], "u_g": tint[1], "u_b": tint[2], "u_fps": motionFPS}})
 		}
 	} else if g.on {
 		g.n.Effect(caution.FX{Frag: stillFrag})
@@ -448,7 +449,7 @@ func (g *glint) retint(set Settings) {
 		if tint != g.tint {
 			g.tint = tint
 			g.n.Effect(caution.FX{Frag: shimmerFrag, Animate: true,
-				Uniforms: map[string]float64{"u_w": g.w, "u_r": tint[0], "u_g": tint[1], "u_b": tint[2]}})
+				Uniforms: map[string]float64{"u_w": g.w, "u_r": tint[0], "u_g": tint[1], "u_b": tint[2], "u_fps": motionFPS}})
 		}
 	}
 }

@@ -150,6 +150,11 @@ func hexRGB(h string) [3]float64 {
 	return v
 }
 
+const (
+	pulseFPS  = 12
+	motionFPS = 30
+)
+
 const barFrag = `
 vec4 effect(vec2 uv) {
   float x = 0.5 - 0.5 * cos(u_time * 1.884956);

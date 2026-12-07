@@ -926,7 +926,7 @@ func (t *tile) restyle() {
 		r, g, b := tokenRGB(t.v.set, "stWork")
 		wr, wg, wb := tokenRGB(t.v.set, "workBg")
 		t.pulse.Add(caution.Shader(caution.FX{Frag: pulseFrag, Animate: true, Uniforms: map[string]float64{
-			"tintR": r, "tintG": g, "tintB": b, "baseR": wr, "baseG": wg, "baseB": wb, "rad": tileRadius - bw, "amp": 0.07}}).Anchor(fill()))
+			"tintR": r, "tintG": g, "tintB": b, "baseR": wr, "baseG": wg, "baseB": wb, "rad": tileRadius - bw, "amp": 0.07, "u_fps": pulseFPS}}).Anchor(fill()))
 	}
 }
 

@@ -701,7 +701,7 @@ func (r *uiRenderer) sprite(a *Agent, s Snapshot) *caution.Node {
 		}
 		sess.Preload(urls...)
 		anim := &uiSpriteAnim{s: sess, img: img, set: set, name: p.name, frames: sp.frames, frame: frame}
-		anim.after(busyFrame)
+		anim.after(nextBeat(time.Now()))
 	}
 	return img
 }
@@ -734,7 +734,7 @@ func (an *uiSpriteAnim) step() {
 	}
 	an.frame = (an.frame + 1) % an.frames
 	an.img.SetSrc(spriteFrame(an.set, an.name, an.frame))
-	an.after(busyFrame)
+	an.after(nextBeat(time.Now()))
 }
 
 func (r *uiRenderer) activity(a *Agent, s Snapshot) *caution.Node {

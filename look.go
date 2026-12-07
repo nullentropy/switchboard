@@ -255,7 +255,7 @@ func (t *tile) needLook() {
 			nr, ng, nb := tokenRGB(t.v.lookSet, "needBg")
 			fx.Anchor(caution.A{Left: px(bw), Top: px(bw), Right: px(bw), Bottom: px(bw)})
 			fx.Add(caution.Shader(caution.FX{Frag: pulseFrag, Animate: true, Uniforms: map[string]float64{
-				"tintR": r, "tintG": g, "tintB": b, "baseR": nr, "baseG": ng, "baseB": nb, "rad": rad - bw, "amp": 0.15}}).Anchor(fill()))
+				"tintR": r, "tintG": g, "tintB": b, "baseR": nr, "baseG": ng, "baseB": nb, "rad": rad - bw, "amp": 0.15, "u_fps": pulseFPS}}).Anchor(fill()))
 		default:
 			n.Shadow(0, 0, 0, "#00000000")
 		}

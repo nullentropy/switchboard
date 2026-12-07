@@ -1407,7 +1407,7 @@ func (f *focusView) restyle() {
 		return
 	}
 	r, g, b := tokenRGB(f.v.set, stateToken(f.state))
-	tint := map[string]float64{"tintR": r, "tintG": g, "tintB": b}
+	tint := map[string]float64{"tintR": r, "tintG": g, "tintB": b, "u_fps": motionFPS}
 	f.bar = caution.Shader(caution.FX{Frag: barFrag, Animate: true, Uniforms: tint}).H(2).
 		Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
 	f.statusBar.Add(f.bar)

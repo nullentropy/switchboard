@@ -110,8 +110,12 @@ func (b *busyAnim) restart() {
 		b.timer = nil
 	}
 	if !b.pick.still && b.f.v.s != nil {
-		b.after(busyFrame)
+		b.after(nextBeat(time.Now()))
 	}
+}
+
+func nextBeat(now time.Time) time.Duration {
+	return busyFrame - time.Duration(now.UnixNano())%busyFrame
 }
 
 func (b *busyAnim) after(d time.Duration) {
@@ -134,7 +138,7 @@ func (b *busyAnim) step(gen int) {
 	sp, _ := spriteNamed(b.f.v.set, b.pick.name)
 	b.frame = (b.frame + 1) % sp.frames
 	b.show()
-	b.after(busyFrame)
+	b.after(nextBeat(time.Now()))
 }
 
 func (b *busyAnim) stop() {
