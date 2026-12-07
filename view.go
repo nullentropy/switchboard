@@ -329,6 +329,9 @@ func (v *View) build() *caution.Node {
 
 	s.OnResize(func(w, h float64) {
 		v.fitHeader()
+		if v.bar != nil && v.bar.open() {
+			v.bar.refit()
+		}
 		if v.settings != nil {
 			v.settings.fit()
 		}

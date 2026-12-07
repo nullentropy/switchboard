@@ -45,7 +45,7 @@ type newBar struct {
 	set Settings
 
 	d, wrap, top, divider, list, foot, chips, errL, startBtn, prompt, field *caution.Node
-	menu, menuList                                                          *caution.Node
+	menu, menuList, menuScroll                                              *caution.Node
 	topKey, listKey, menuKey, chipKey, menuAt                               string
 	chipX                                                                   map[string]float64
 
@@ -145,11 +145,11 @@ func (v *View) openNew() {
 }
 
 func (b *newBar) newMenu() {
-	b.menuList = caution.VStack().Gap(0).Align("stretch").NoFade().Anchor(caution.A{Left: px(4), Right: px(4), Top: px(0)})
-	b.menu = caution.Panel().W(barMenuW).Bg("$panel").Border("$edge", 1).Radius(8).Kids(
-		caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) {}),
-		b.menuList,
-	)
+	b.menuList = caution.VStack().Gap(0).Align("stretch").NoFade().W(barMenuW - 10)
+	b.menuScroll = caution.Scroll().NoFade().Anchor(caution.A{Left: px(4), Right: px(4), Top: px(2), Bottom: px(2)}).Kids(b.menuList)
+	b.menu = caution.Dialog("")
+	b.menu.SetKids(b.menuScroll)
+	b.menu.OnDismiss(b.dismiss)
 	b.menuKey = ""
 }
 
@@ -589,8 +589,20 @@ func (b *newBar) size() {
 		return
 	}
 	left := (b.bodyW-barW)/2 + b.menuX()
-	b.menu.H(listH(b.items, barMenuW-8) + 4).Anchor(caution.A{Left: px(left), Top: px(barTop + h + 6)})
+	top, mh := menuSpot(listH(b.items, barMenuW-8)+4, b.bodyH, h)
+	b.menu.CardSize(barMenuW, mh).Anchor(caution.A{Left: px(left), Top: px(top), Right: px(b.bodyW - left - barMenuW), Bottom: px(b.bodyH - top - mh)})
 	b.wrap.SetKids(b.d, b.menu)
+}
+
+func menuSpot(want, bodyH, barH float64) (top, h float64) {
+	const gap, edge = 6.0, 8.0
+	below := bodyH - (barTop + barH + gap) - edge
+	above := barTop - gap - edge
+	if want <= below || below >= above {
+		return barTop + barH + gap, max(min(want, below), 0)
+	}
+	h = min(want, above)
+	return barTop - gap - h, h
 }
 
 func (b *newBar) place(show func()) {
@@ -613,6 +625,16 @@ func (b *newBar) place(show func()) {
 			show()
 		} else if (w != b.bodyW || h != b.bodyH) && b.open() {
 			at(w, h)
+		}
+	})
+}
+
+func (b *newBar) refit() {
+	b.v.body.Bounds(func(_, _, w, h float64) {
+		b.v.barBodyW, b.v.barBodyH = w, h
+		if b.open() {
+			b.bodyW, b.bodyH = w, h
+			b.size()
 		}
 	})
 }
@@ -710,6 +732,9 @@ func (b *newBar) openChip(key string) {
 	}
 	b.hi = max(b.hi, 0)
 	b.render()
+	if b.hi < len(b.rows) && b.rows[b.hi] != nil {
+		b.rows[b.hi].Reveal()
+	}
 	b.prompt.Focus()
 }
 
