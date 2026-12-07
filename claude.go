@@ -262,6 +262,12 @@ func claudeApply(a *Agent, p *proc, m map[string]any) bool {
 				if async, _ := tur["isAsync"].(bool); async {
 					s.BG = true
 				}
+				if id, _ := tur["agentId"].(string); id != "" {
+					s.Agent = id
+				}
+				if _, out, ok := strings.Cut(text, "Output is being written to: "); ok && strings.TrimSpace(out) != "" {
+					s.Out = strings.TrimSuffix(strings.Fields(out)[0], ".")
+				}
 				if !s.BG {
 					a.dropSub(id)
 				}
@@ -379,6 +385,9 @@ func claudeTask(a *Agent, sub string, m map[string]any) bool {
 				kind = "monitor"
 			}
 			s = &Sub{ID: id, Kind: kind, Desc: oneLine(str("description")), Start: time.Now()}
+			if i, ok := a.toolIdx[id]; ok {
+				s.Cmd = a.Entries[i].Text
+			}
 		default:
 			return false
 		}

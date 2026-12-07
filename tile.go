@@ -37,6 +37,8 @@ type tile struct {
 	rowCut   bool
 	expanded string
 	pace     workPace
+	statBox  *caution.Node
+	statHit  bool
 }
 
 func icon(glyph string, size float64, color string) *caution.Node {
@@ -112,6 +114,7 @@ func newTile(v *View, a *Agent) *tile {
 	t.flags = newFlagRow()
 	t.status = caution.Label("").FontSize(13).Clips().Fill(1)
 	t.statusFX.n = t.status
+	t.statBox = caution.Panel().H(18).Kids(caution.HStack().Align("center").Anchor(fill()).Kids(t.status))
 	t.trail = caution.Label("").FontSize(12).Mono().Color("$inkFaint").Clips().Fill(1)
 	t.where = caution.Label("").FontSize(11).Color("$inkFaint").Clips().Fill(1)
 	t.meta = caution.Label("").FontSize(11).Mono().Color("$inkFaint")
@@ -123,7 +126,7 @@ func newTile(v *View, a *Agent) *tile {
 
 	content := caution.VStack().Gap(8).Pad(14).Align("stretch").Anchor(fill()).Kids(
 		caution.HStack().Gap(8).Align("center").Kids(t.icon.box, t.op.after(t.title), t.agent, t.flags.box, caution.Panel().Fill(1), t.badge),
-		caution.HStack().Align("center").Kids(t.status),
+		t.statBox,
 		t.fix,
 		t.trailRow,
 		caution.HStack().Gap(10).Align("center").H(28).Kids(t.where, t.diff, t.files, t.meta, t.action),
@@ -173,6 +176,7 @@ func (t *tile) update(s Snapshot) {
 	text, color := statusLine(s)
 	t.status.SetText(clip(text, 58)).SetColor(color)
 	t.statusFX.set(t.v.set, clip(text, 58), 13, false, thinking(s))
+	t.showStatusHit(s)
 	where := filepath.Base(s.Meta.Cwd)
 	if s.Branch != "" {
 		where += " / " + s.Branch
@@ -225,6 +229,24 @@ func (t *tile) update(s Snapshot) {
 		t.restyle()
 	}
 	t.tickClock()
+}
+
+func (t *tile) showStatusHit(s Snapshot) {
+	hit := subsViewable(s.Meta) && len(s.Subs) > 0 && (s.State == Background || s.State == Working && helperLine(s.Subs) != "")
+	if hit == t.statHit {
+		return
+	}
+	t.statHit = hit
+	kids := t.statBox.Children()
+	if hit {
+		a := t.a
+		t.statBox.Add(caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Show what it is doing").
+			OnPick(func(_, _ float64, _ *caution.Node) { t.v.select_(a); t.v.openFocus(a); t.v.openSubs(a, "") }))
+		return
+	}
+	for _, k := range kids[1:] {
+		k.Remove()
+	}
 }
 
 func fixCommand(err string) (string, bool) {

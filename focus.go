@@ -77,6 +77,9 @@ type focusView struct {
 	workKey    string
 	workTimers []workTimer
 	workSteps  []*caution.Node
+	stateBox   *caution.Node
+	stateHit   bool
+	subsOK     bool
 	cmdCut     bool
 	expanded   string
 	memGen     int64
@@ -214,7 +217,8 @@ func (f *focusView) build() {
 	a := f.a
 	snap := a.Snapshot()
 	f.title = caution.Label("").FontSize(15).Weight(650)
-	f.stateL = caution.Label("").FontSize(12).Weight(550)
+	f.stateL = caution.Label("").FontSize(12).Weight(550).Anchor(caution.A{Left: px(0), CenterY: px(0)})
+	f.stateBox = caution.Panel().H(18).Kids(f.stateL)
 	f.sub = caution.Label("").FontSize(12).Color("$inkFaint")
 	f.modeSel = caution.Select(modeLabels, indexOf(modes, snap.Meta.Mode)).Tip("Permission mode").
 		OnSelect(func(i int) { f.pickMode(modes[i]) })
@@ -230,7 +234,7 @@ func (f *focusView) build() {
 	f.op = newOpSlot(12, 20)
 	f.mem = caution.Panel().Dock("top").H(0).Bg("$panelAlt").Clips()
 	f.head = caution.VStack().Gap(3).Anchor(caution.A{Left: px(58), Right: px(600 + f.term.w + f.web.w), CenterY: px(0)}).Context(f.v.sessionMenu(a)...).Kids(
-		caution.HStack().Gap(9).Align("center").Kids(f.icon.box, f.op.after(f.title), f.agentChip, f.stateL, f.flags.box),
+		caution.HStack().Gap(9).Align("center").Kids(f.icon.box, f.op.after(f.title), f.agentChip, f.stateBox, f.flags.box),
 		f.sub,
 	)
 	top := caution.Panel().Dock("top").H(56).Bg("$titlebar").Kids(
@@ -492,6 +496,8 @@ func (f *focusView) update(s Snapshot) {
 	if s.State == Background {
 		f.stateL.SetText(waitingOn(s.Subs))
 	}
+	f.subsOK = subsViewable(s.Meta)
+	f.showStateHit(s)
 	f.icon.set(f.v.set, stateIcon(s.State), tok)
 	where := shortPathOn(s.Meta.Host, s.Meta.Cwd)
 	if h := tileHost(s.Meta); h != "" {
@@ -689,15 +695,41 @@ func (f *focusView) showWork(subs []Sub) {
 		f.workSteps = append(f.workSteps, step)
 		timer := caution.Label(elapsed(time.Since(s.Start))).FontSize(12).Color("$inkFaint")
 		f.workTimers = append(f.workTimers, workTimer{s.Start, timer})
-		rows.Add(caution.HStack().Gap(10).Align("center").H(20).Kids(
+		line := caution.HStack().Gap(10).Align("center").H(20).Anchor(fill()).Kids(
 			caution.Label(kind).FontSize(11).Weight(650).Color(color).W(64),
 			caution.Label(clip(s.Desc, 60)).FontSize(12).Color("$ink"),
 			caution.Panel().Fill(1).H(20).Clips().Kids(step),
 			timer,
-		))
+		)
+		row := caution.Panel().H(20).Kids(line)
+		if f.subsOK {
+			id := s.ID
+			row.Add(caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Show its recent steps").
+				OnPick(func(_, _ float64, _ *caution.Node) { f.v.openSubs(f.a, id) }))
+		}
+		rows.Add(row)
 	}
 	f.work.Kids(caution.Panel().H(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}), rows)
 	f.work.H(16 + 24*float64(len(subs)))
+}
+
+func (f *focusView) showStateHit(s Snapshot) {
+	text := s.State.String()
+	if s.State == Background {
+		text = waitingOn(s.Subs)
+	}
+	f.stateBox.W(textW(text, 12, false) + 4)
+	hit := s.State == Background && len(s.Subs) > 0 && f.subsOK
+	if hit == f.stateHit {
+		return
+	}
+	f.stateHit = hit
+	f.stateBox.Clear()
+	f.stateBox.Add(f.stateL)
+	if hit {
+		f.stateBox.Add(caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Show what it is doing").
+			OnPick(func(_, _ float64, _ *caution.Node) { f.v.openSubs(f.a, "") }))
+	}
 }
 
 func workStep(s Sub) string {

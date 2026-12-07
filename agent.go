@@ -278,6 +278,9 @@ type Sub struct {
 	Activity string
 	Start    time.Time
 	BG       bool
+	Agent    string
+	Out      string
+	Cmd      string
 }
 
 func background(subs []Sub) []Sub {
