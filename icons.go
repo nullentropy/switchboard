@@ -57,6 +57,12 @@ const (
 	icRetry    = "\ue148"
 	icKeys     = "\ue284"
 	icBroom    = "\ue666"
+	icSliders  = "\ue29a"
+	icPalette  = "\ue1dd"
+	icClapper  = "\ue29b"
+	icBrain    = "\ue3c6"
+	icServer   = "\ue153"
+	icHeadset  = "\ue5bd"
 )
 
 func stateIcon(s State) string {

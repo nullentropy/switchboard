@@ -41,12 +41,12 @@ const (
 type settingsTab struct{ name, icon string }
 
 var settingsTabs = []settingsTab{
-	{"General", icSettings},
-	{"Appearance", icLayers},
-	{"Animations", icSparkles},
-	{"Agents", icBot},
-	{"Hosts", icTerminal},
-	{"Operators", icTarget},
+	{"General", icSliders},
+	{"Appearance", icPalette},
+	{"Animations", icClapper},
+	{"Agents", icBrain},
+	{"Hosts", icServer},
+	{"Operators", icHeadset},
 }
 
 func (p *settingsPane) build(tab string) {
