@@ -134,6 +134,7 @@ type Pending struct {
 	CanAlways   bool
 	raw         any
 	decide      func(allow bool)
+	concerns    []*Pending
 }
 
 type Queued struct {
@@ -1155,6 +1156,14 @@ func (a *Agent) SetMode(mode string) error {
 }
 
 func (a *Agent) Answer(reqID string, allow, always bool, answers map[string]string) bool {
+	return a.resolve(reqID, allow, always, answers, "")
+}
+
+func (a *Agent) Withdraw(reqID string) bool {
+	return a.resolve(reqID, false, false, nil, withdrawnAskReason)
+}
+
+func (a *Agent) resolve(reqID string, allow, always bool, answers map[string]string, reason string) bool {
 	a.mu.Lock()
 	if a.Meta.Cloud != nil {
 		a.mu.Unlock()
@@ -1188,9 +1197,12 @@ func (a *Agent) Answer(reqID string, allow, always bool, answers map[string]stri
 	if p.decide != nil {
 		p.decide(allow)
 	} else {
-		a.drv.answer(a, p, allow, always, answers, "")
+		a.drv.answer(a, p, allow, always, answers, reason)
 	}
 	a.flush()
+	if a.hub != nil && len(p.Questions) > 0 {
+		a.hub.withdrawAsksAbout(p)
+	}
 	return true
 }
 
@@ -1310,6 +1322,9 @@ func (a *Agent) ask(p *Pending) {
 	a.Pending = append(a.Pending, p)
 	if !a.replaying {
 		go a.hub.alert(a)
+		if a == a.hub.Dispatcher && len(p.Questions) > 0 {
+			go a.hub.linkDispatcherAsk(p)
+		}
 	}
 }
 
