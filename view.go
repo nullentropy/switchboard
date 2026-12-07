@@ -116,7 +116,8 @@ type View struct {
 	winTitle                   string
 	headTitle, newBtn          *caution.Node
 	cleanBtn, cleanPick        *caution.Node
-	cleanIcon, toastBox        *caution.Node
+	toastBox                   *caution.Node
+	cleanIcon                  *stateMark
 	cleanable, cleanBusy       bool
 	look                       themeLook
 	lookSet                    Settings
@@ -720,6 +721,9 @@ func (v *View) applyTheme(set Settings) {
 	for _, r := range v.rows {
 		r.lineFX.retint(set)
 		r.icon.retint(set)
+	}
+	if v.cleanIcon != nil {
+		v.cleanIcon.retint(set)
 	}
 	if f := v.focus; f != nil {
 		f.restyle()

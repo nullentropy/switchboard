@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,7 +21,7 @@ type cleanSession struct {
 type cleanPlan struct {
 	goals    []string
 	sessions []cleanSession
-	held     []string
+	kept     []cleanSession
 }
 
 func (p cleanPlan) any() bool { return len(p.goals)+len(p.sessions) > 0 }
@@ -32,29 +33,31 @@ func planCleanup(list []cleanSession) cleanPlan {
 		if s.goal != "" {
 			byGoal[s.goal] = append(byGoal[s.goal], s)
 		} else if s.finished && s.open != "" {
-			p.held = append(p.held, s.title+" has "+s.open)
+			p.kept = append(p.kept, s)
 		} else if s.finished {
 			p.sessions = append(p.sessions, s)
 		}
 	}
 	for _, g := range slices.Sorted(maps.Keys(byGoal)) {
-		var open []string
+		var unsaved []cleanSession
 		done := true
 		for _, s := range byGoal[g] {
 			done = done && s.finished
 			if s.open != "" {
-				open = append(open, s.title+" has "+s.open)
+				unsaved = append(unsaved, s)
 			}
 		}
 		switch {
 		case !done:
-		case len(open) > 0:
-			p.held = append(p.held, g+": "+strings.Join(open, ", "))
+		case len(unsaved) > 0:
+			p.kept = append(p.kept, unsaved...)
 		default:
 			p.goals = append(p.goals, g)
 		}
 	}
-	slices.SortFunc(p.sessions, func(a, b cleanSession) int { return strings.Compare(a.title, b.title) })
+	byTitle := func(a, b cleanSession) int { return strings.Compare(a.title, b.title) }
+	slices.SortFunc(p.sessions, byTitle)
+	slices.SortFunc(p.kept, byTitle)
 	return p
 }
 
@@ -70,10 +73,30 @@ func (p cleanPlan) tip() string {
 		}
 		lines = append(lines, "Remove "+andList(titles)+".")
 	}
-	if len(p.held) > 0 {
-		lines = append(lines, "Left alone because of unsaved work: "+strings.Join(p.held, "; ")+".")
+	if len(p.kept) > 0 {
+		var details []string
+		for _, s := range p.kept {
+			details = append(details, s.title+" has "+s.open)
+		}
+		lines = append(lines, "Left alone because of unsaved work: "+strings.Join(details, "; ")+".")
 	}
 	return strings.Join(lines, " ")
+}
+
+func keptReason(open string) string {
+	if strings.Contains(open, "could not check") {
+		return "could not be checked"
+	}
+	var reasons []string
+	for _, k := range [][2]string{{"uncommitted", "uncommitted changes"}, {"unpushed", "unpushed commits"}, {"not merged", "unmerged commits"}, {"git-ignored", "ignored files"}} {
+		if strings.Contains(open, k[0]) {
+			reasons = append(reasons, k[1])
+		}
+	}
+	if len(reasons) == 0 {
+		return "unsaved work"
+	}
+	return andList(reasons)
 }
 
 func andList(xs []string) string {
@@ -201,20 +224,29 @@ func (h *Hub) cleanWall() string {
 	return p.result(n)
 }
 
+const keptListMax = 6
+
 func (p cleanPlan) result(removed int) string {
-	var lines []string
+	var head string
 	switch {
-	case len(p.goals) > 0:
-		lines = append(lines, "Removed "+plural(len(p.goals), "goal")+" and "+plural(removed, "session")+".")
+	case removed > 0 && len(p.kept) > 0:
+		head = "Cleared " + plural(removed, "session") + ", " + strconv.Itoa(len(p.kept)) + " kept."
 	case removed > 0:
-		lines = append(lines, "Removed "+plural(removed, "session")+".")
+		head = "Cleared " + plural(removed, "session") + "."
+	case len(p.kept) > 0:
+		head = "Nothing cleared, " + strconv.Itoa(len(p.kept)) + " kept."
 	default:
-		lines = append(lines, "Nothing to clean up.")
+		head = "Nothing to clean up."
 	}
-	if len(p.held) > 0 {
-		lines = append(lines, "Left alone because of unsaved work: "+strings.Join(p.held, "; ")+".")
+	lines := []string{head}
+	for i, s := range p.kept {
+		if i == keptListMax {
+			lines = append(lines, "and "+strconv.Itoa(len(p.kept)-i)+" more")
+			break
+		}
+		lines = append(lines, s.title+": "+keptReason(s.open))
 	}
-	return strings.Join(lines, " ")
+	return strings.Join(lines, "\n")
 }
 
 func (v *View) cleanUp() {
@@ -237,9 +269,10 @@ func (v *View) cleanUp() {
 const cleanIconW = 28.0
 
 func (v *View) buildClean() {
-	v.cleanIcon = icon(icBroom, 14, "$inkDim").Anchor(caution.A{CenterX: px(0), CenterY: px(0)})
+	v.cleanIcon = newMark(v.set, nil, icBroom, 14, "$inkDim")
+	v.cleanIcon.box.Anchor(caution.A{CenterX: px(0), CenterY: px(0)})
 	v.cleanPick = caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { v.cleanUp() })
-	v.cleanBtn = caution.Panel().W(cleanIconW).H(cleanIconW).Radius(7).Bg("$panelAlt").Border("$edgeSoft", 1).Kids(v.cleanIcon, v.cleanPick)
+	v.cleanBtn = caution.Panel().W(cleanIconW).H(cleanIconW).Radius(7).Bg("$panelAlt").Border("$edgeSoft", 1).Kids(v.cleanIcon.box, v.cleanPick)
 	v.drawClean()
 }
 
@@ -248,10 +281,10 @@ func (v *View) drawClean() {
 		return
 	}
 	if v.cleanBusy {
-		v.cleanIcon.Color("$edge")
+		v.cleanIcon.set(v.set, icLoader, "$stWork")
 		v.cleanPick.Tip("Cleaning up…")
 	} else {
-		v.cleanIcon.Color("$inkDim")
+		v.cleanIcon.set(v.set, icBroom, "$inkDim")
 		v.cleanPick.Tip(v.clean.tip())
 	}
 }
