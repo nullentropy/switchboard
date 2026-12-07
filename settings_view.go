@@ -96,6 +96,7 @@ type settingsView struct {
 	pane          *settingsPane
 	rows          []*caution.Node
 	paneBox       *caution.Node
+	scroll        *caution.Node
 	side          *caution.Node
 	shape         string
 	animGen       int
@@ -110,10 +111,11 @@ type settingsView struct {
 }
 
 type settingsPane struct {
-	s     *settingsView
-	set   Settings
-	body  *caution.Node
-	syncs []func(Settings)
+	s        *settingsView
+	set      Settings
+	body     *caution.Node
+	syncs    []func(Settings)
+	previews []func()
 }
 
 func settingsSize(vw, vh float64) (w, h float64) {
@@ -201,6 +203,7 @@ func (s *settingsView) layout() {
 		s.side.Add(row)
 	}
 	s.paneBox = caution.Panel().NoFade().Anchor(caution.A{Left: px(side + 1), Right: px(0), Top: px(0), Bottom: px(setFootH)})
+	s.scroll = nil
 	s.dialog.Kids(
 		caution.Panel().W(side).Bg("$panelAlt").RadiusCorners(0, 0, 0, 8).Anchor(caution.A{Left: px(0), Top: px(0), Bottom: px(0)}).Kids(s.side),
 		caution.Panel().W(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(side), Top: px(0), Bottom: px(0)}),
@@ -250,6 +253,8 @@ func (s *settingsView) pick(i int) {
 		s.rows = append(s.rows, row)
 		s.side.Add(row)
 	}
+	s.paneBox.Clear()
+	s.scroll = nil
 	s.show()
 }
 
@@ -267,8 +272,10 @@ func (s *settingsView) show() {
 	p.build(t.name)
 	p.body.Add(caution.Panel().H(24))
 	s.pane = p
-	s.paneBox.Clear()
-	s.paneBox.Add(caution.Scroll().Anchor(fill()).Kids(p.body))
+	if s.scroll == nil {
+		s.scroll = s.paneBox.Add(caution.Scroll().Anchor(fill()))
+	}
+	s.scroll.SetKids(p.body)
 	s.animate()
 }
 
@@ -820,6 +827,7 @@ func (s *settingsView) endPreview() {
 	if s.preview != "" {
 		s.preview = ""
 		s.v.applyTheme(s.v.set)
+		s.markPreview()
 	}
 }
 
@@ -843,6 +851,16 @@ func (s *settingsView) togglePreview(t galleryTheme) {
 	set.ThemeLooks[key] = t.Look
 	set.Theme = key
 	s.v.applyTheme(set)
+	s.markPreview()
+}
+
+func (s *settingsView) markPreview() {
+	if s.pane == nil {
+		return
+	}
+	for _, mark := range s.pane.previews {
+		mark()
+	}
 }
 
 func (s *settingsView) galleryLoaded() {
@@ -906,14 +924,18 @@ func (p *settingsPane) galleryThemes() {
 	}
 	var cells []*caution.Node
 	for _, t := range g.Themes {
-		on := s.preview == t.ID
-		frame := caution.Panel().H(themeCardH).Radius(8).Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).
-			Border(map[bool]string{true: "$accent", false: "$edge"}[on], map[bool]float64{true: 2, false: 1}[on])
+		frame := caution.Panel().H(themeCardH).Radius(8).Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
+		mark := func() {
+			on := s.preview == t.ID
+			frame.Border(map[bool]string{true: "$accent", false: "$edge"}[on], map[bool]float64{true: 2, false: 1}[on])
+		}
+		mark()
+		p.previews = append(p.previews, mark)
 		cells = append(cells, caution.Panel().H(themeCardH+galleryTextH+8).Kids(
 			themePreview(t.Tokens).Anchor(caution.A{Left: px(3), Right: px(3), Top: px(3)}),
 			frame,
 			caution.Glass().HoverFill("$hover").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0), Bottom: px(galleryTextH + 8)}).Tip(t.Name).
-				OnPick(func(_, _ float64, _ *caution.Node) { s.togglePreview(t); s.show() }),
+				OnPick(func(_, _ float64, _ *caution.Node) { s.togglePreview(t) }),
 			galleryByline(t.Name, t.Author, 2, 0, themeInstalled(p.set, t), func() {
 				s.preview = ""
 				saveTheme(v.hub, t.themeDef)
