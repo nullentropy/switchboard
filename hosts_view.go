@@ -77,13 +77,18 @@ func (h *Hub) noteRecent(on, dir string) {
 	})
 }
 
-func (v *View) startRemote(on, account, folder, provider, model, effort, mode, goal, prompt, base string, wt bool, errL *caution.Node, busy *bool) {
+func (v *View) startSession(on, account, folder, provider, model, effort, mode, goal, prompt, base string, wt bool, errL, btn *caution.Node, busy *bool) {
 	if *busy {
 		return
 	}
 	*busy = true
 	d := v.dialog
-	errL.SetText("Checking " + hostLabel(on) + "…")
+	btn.SetDisabled(true).SetLabel("Starting…")
+	if on == "" {
+		errL.SetText("")
+	} else {
+		errL.SetText("Checking " + hostLabel(on) + "…")
+	}
 	open := func() bool {
 		ok := make(chan bool, 1)
 		v.s.Update(func() { ok <- v.dialog == d })
@@ -98,6 +103,7 @@ func (v *View) startRemote(on, account, folder, provider, model, effort, mode, g
 		fail := func(err error) {
 			v.s.Update(func() {
 				*busy = false
+				btn.SetDisabled(false).SetLabel("Start")
 				errL.SetText(err.Error())
 			})
 		}
@@ -141,7 +147,9 @@ func (v *View) startRemote(on, account, folder, provider, model, effort, mode, g
 			fail(err)
 			return
 		}
-		v.hub.noteRecent(on, dir)
+		if on != "" {
+			v.hub.noteRecent(on, dir)
+		}
 		v.s.Update(func() {
 			if v.dialog == d {
 				v.closeDialog()

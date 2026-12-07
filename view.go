@@ -1193,32 +1193,9 @@ func (v *View) openNew() {
 		pickFolder(valueOf(folder))
 	})
 	starting := false
+	var startBtn *caution.Node
 	start := func() {
-		if on != "" {
-			v.startRemote(on, account, valueOf(folder), provider, model, effort, mode, strings.TrimSpace(valueOf(goalF)), valueOf(prompt), base, wt, errL, &starting)
-			return
-		}
-		dir := expandHome(strings.TrimSpace(valueOf(folder)))
-		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-			errL.SetText("That folder does not exist.")
-			return
-		}
-		if err := checkBin(v.hub, provider); err != nil {
-			errL.SetText(err.Error())
-			return
-		}
-		v.hub.UpdateSettings(func(s *Settings) { s.Model, s.Effort, s.Mode, s.Provider = model, effort, mode, provider })
-		a, err := v.hub.New(Meta{Provider: provider, Title: titleFrom(valueOf(prompt), dir), Cwd: dir, Account: account, Model: model, Effort: effort, Mode: mode, Goal: strings.TrimSpace(valueOf(goalF)), Base: base}, wt)
-		if err != nil {
-			errL.SetText(err.Error())
-			return
-		}
-		v.closeDialog()
-		if p := strings.TrimSpace(valueOf(prompt)); p != "" {
-			go a.Send(p)
-		} else {
-			v.openFocus(a)
-		}
+		v.startSession(on, account, strings.TrimSpace(valueOf(folder)), provider, model, effort, mode, strings.TrimSpace(valueOf(goalF)), valueOf(prompt), base, wt, errL, startBtn, &starting)
 	}
 	for _, f := range []*caution.Node{prompt, folder, goalF} {
 		f.OnSubmit(func(string) { start() })
@@ -1241,6 +1218,7 @@ func (v *View) openNew() {
 		})
 		folderRow.Add(browse)
 	}
+	startBtn = caution.Button("Start").Primary().Tip("Press Enter in any field to start. Shift+Enter adds a line to the prompt").OnClick(start)
 	lbl := func(s string) *caution.Node { return caution.Label(s).FontSize(13).Color("$inkDim") }
 	form := caution.Grid([]caution.GridCol{{Px: 90}, {Weight: 1, Align: "stretch"}}).ColGap(12).RowGap(10).
 		Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)})
@@ -1294,7 +1272,7 @@ func (v *View) openNew() {
 		errL.Anchor(caution.A{Left: px(20), Bottom: px(26)}),
 		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(20)}).Kids(
 			caution.Button("Cancel").OnClick(v.closeDialog),
-			caution.Button("Start").Primary().Tip("Press Enter in any field to start. Shift+Enter adds a line to the prompt").OnClick(start),
+			startBtn,
 		),
 	)
 	v.showDialog(d)
