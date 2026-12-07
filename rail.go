@@ -164,6 +164,14 @@ func (v *View) newRow(a *Agent) *railRow {
 	return r
 }
 
+func (r *railRow) showAgent(v *View, a *Agent, s Snapshot) {
+	glyph, ink := sessionGlyph(v.set, s.Meta, "$inkFaint")
+	if a == v.hub.Dispatcher {
+		glyph, ink = icSparkles, "$inkFaint"
+	}
+	r.agent.SetText(glyph).SetColor(ink)
+}
+
 func (v *View) updateRow(a *Agent, s Snapshot) {
 	r := v.rows[a]
 	if r == nil || v.focus == nil {
@@ -180,10 +188,7 @@ func (v *View) updateRow(a *Agent, s Snapshot) {
 	}
 	r.title.SetText(clip(title, n))
 	r.op.show(v, s.Meta.Operator)
-	r.agent.SetText(agentIcon(s.Meta.Provider))
-	if a == v.hub.Dispatcher {
-		r.agent.SetText(icSparkles)
-	}
+	r.showAgent(v, a, s)
 	status, color := statusSpans(s)
 	shown := clipSpans(status, 32)
 	r.line.SetSpans(shown...).SetColor(color)

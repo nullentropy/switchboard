@@ -21,8 +21,8 @@ var operatorFields = map[string]any{
 	"effort":      strProp("Default effort. Empty clears it."),
 	"account":     strProp("Default account. Empty clears it."),
 	"host":        strProp("Default host. Empty clears it."),
-	"color":       strProp("Badge color as #rrggbb."),
-	"sprite":      strProp("Badge sprite, by name of a busy animation."),
+	"color":       strProp("Icon color as #rrggbb."),
+	"icon":        strProp("Icon shown for its sessions, one of: " + strings.Join(operatorIconNames(), ", ") + "."),
 }
 
 func operatorProps(extra map[string]any) map[string]any {
@@ -56,7 +56,7 @@ func (m *mcpServer) operatorCall(ctx context.Context, name string, args map[stri
 		return m.listOperators()
 	case "create_operator":
 		o := Operator{AutoPick: true}
-		if err := setOperatorFields(&o, args, m.hub.Settings()); err != nil {
+		if err := setOperatorFields(&o, args); err != nil {
 			return "", err
 		}
 		if err := m.approveAgency(ctx, name, o, ""); err != nil {
@@ -74,7 +74,7 @@ func (m *mcpServer) operatorCall(ctx context.Context, name string, args map[stri
 			return "", fmt.Errorf("no operator named %q; list_operators shows them", ref)
 		}
 		was := agencyModes[o.agency()]
-		if err := setOperatorFields(&o, args, m.hub.Settings()); err != nil {
+		if err := setOperatorFields(&o, args); err != nil {
 			return "", err
 		}
 		if err := m.approveAgency(ctx, name, o, was); err != nil {
@@ -116,10 +116,10 @@ func (m *mcpServer) listOperators() (string, error) {
 	return string(b), nil
 }
 
-func setOperatorFields(o *Operator, args map[string]any, set Settings) error {
+func setOperatorFields(o *Operator, args map[string]any) error {
 	for k, dst := range map[string]*string{"name": &o.Name, "specialty": &o.Specialty, "personality": &o.Personality, "biases": &o.Biases,
 		"agency": &o.Agency, "agent": &o.Provider, "model": &o.Model, "effort": &o.Effort, "account": &o.Account, "host": &o.Host,
-		"color": &o.Color, "sprite": &o.Sprite} {
+		"color": &o.Color, "icon": &o.Icon} {
 		if v, ok := args[k].(string); ok {
 			*dst = strings.TrimSpace(v)
 		}
@@ -128,6 +128,7 @@ func setOperatorFields(o *Operator, args map[string]any, set Settings) error {
 		o.AutoPick = v
 	}
 	o.Agency = strings.ToLower(o.Agency)
+	o.Icon = strings.ToLower(o.Icon)
 	o.Provider = strings.ToLower(o.Provider)
 	if o.Provider == "claude" {
 		o.Provider = ""
@@ -137,8 +138,8 @@ func setOperatorFields(o *Operator, args map[string]any, set Settings) error {
 		return fmt.Errorf("unknown agent %q; use claude, codex or gemini", o.Provider)
 	case args["color"] != nil && o.Color != "" && !hexColor.MatchString(o.Color):
 		return fmt.Errorf("color %q is not #rrggbb", o.Color)
-	case args["sprite"] != nil && o.Sprite != "" && !slices.Contains(spriteNames(set), o.Sprite):
-		return fmt.Errorf("no busy animation named %q", o.Sprite)
+	case args["icon"] != nil && o.Icon != "" && !slices.Contains(operatorIconNames(), o.Icon):
+		return fmt.Errorf("no icon named %q; use one of %s", o.Icon, strings.Join(operatorIconNames(), ", "))
 	}
 	return nil
 }

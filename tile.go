@@ -30,6 +30,7 @@ type tile struct {
 	snap     Snapshot
 	state    State
 	pendKey  string
+	agentKey string
 	selected bool
 	turnFrom time.Time
 	key      int
@@ -60,9 +61,11 @@ func kbd(keys string) *caution.Node {
 		caution.Label(keys).FontSize(10).Mono().Color("$inkDim").Anchor(caution.A{CenterX: px(0), CenterY: px(0)}))
 }
 
-func chip(text, glyph string) *caution.Node {
+func chip(text, glyph string) *caution.Node { return inkChip(text, glyph, "$inkFaint") }
+
+func inkChip(text, glyph, ink string) *caution.Node {
 	return caution.Panel().W(textW(text, 11, false)+30).H(20).Bg("$panelAlt").Radius(5).Kids(
-		icon(glyph, 11, "$inkFaint").Anchor(caution.A{Left: px(7), CenterY: px(0)}),
+		icon(glyph, 11, ink).Anchor(caution.A{Left: px(7), CenterY: px(0)}),
 		caution.Label(text).FontSize(11).Weight(550).Color("$inkDim").Anchor(caution.A{Left: px(22), CenterY: px(0)}))
 }
 
@@ -166,13 +169,7 @@ func (t *tile) update(s Snapshot) {
 	t.title.SetText(clip(s.Meta.Title, 26))
 	t.op.show(t.v, s.Meta.Operator)
 	t.miniOp.show(t.v, s.Meta.Operator)
-	if stateChanged || t.agent.Children() == nil {
-		t.agent.Clear()
-		t.agent.Add(chip(providerName(s.Meta.Provider), agentIcon(s.Meta.Provider)))
-		if where := tileHost(s.Meta); where != "" {
-			t.agent.Add(chip(where, icTerminal))
-		}
-	}
+	t.showAgent(s)
 	status, color := statusSpans(s)
 	shown := clipSpans(status, 58)
 	t.status.SetSpans(shown...).SetColor(color)
@@ -202,7 +199,6 @@ func (t *tile) update(s Snapshot) {
 
 	t.miniIcon.set(t.v.set, stateIcon(s.State), tok)
 	t.miniTitle.SetText(clip(s.Meta.Title, 24))
-	t.miniAgent.SetText(agentIcon(s.Meta.Provider))
 	t.miniLine.SetSpans(clipSpans(status, 54)...)
 	if color == "$stFail" {
 		t.miniLine.SetColor(color)
@@ -277,6 +273,32 @@ func (t *tile) buildFix(s Snapshot) {
 				Anchor(caution.A{Left: px(8), CenterY: px(0)})),
 		caution.Label("then retry").FontSize(12).Color("$inkDim"),
 	)
+}
+
+func (t *tile) agentChip(m Meta) *caution.Node {
+	glyph, ink := sessionGlyph(t.v.set, m, "$inkFaint")
+	return inkChip(providerName(m.Provider), glyph, ink)
+}
+
+func (t *tile) agentMark(m Meta, size float64) *caution.Node {
+	glyph, ink := sessionGlyph(t.v.set, m, "$inkFaint")
+	return icon(glyph, size, ink)
+}
+
+func (t *tile) showAgent(s Snapshot) {
+	glyph, ink := sessionGlyph(t.v.set, s.Meta, "$inkFaint")
+	where := tileHost(s.Meta)
+	key := strings.Join([]string{s.Meta.Provider, glyph, ink, where}, "|")
+	t.miniAgent.SetText(glyph).SetColor(ink)
+	if key == t.agentKey {
+		return
+	}
+	t.agentKey = key
+	t.agent.Clear()
+	t.agent.Add(t.agentChip(s.Meta))
+	if where != "" {
+		t.agent.Add(chip(where, icTerminal))
+	}
 }
 
 func (t *tile) setBadge(n int) {
@@ -599,7 +621,7 @@ func (t *tile) inboxCard(s Snapshot) *caution.Node {
 			caution.VStack().Gap(6).Fill(1).Kids(
 				caution.HStack().Gap(8).Align("center").Kids(
 					caution.Label(clip(s.Meta.Title, 28)).FontSize(14).Weight(620),
-					chip(providerName(s.Meta.Provider), agentIcon(s.Meta.Provider)),
+					t.agentChip(s.Meta),
 					caution.Label(clip(filepath.Base(s.Meta.Cwd), 24)).FontSize(11).Color("$inkFaint"),
 					caution.Label(waited).FontSize(11).Mono().Color("$inkFaint"),
 					caution.Panel().Fill(1),
@@ -787,7 +809,7 @@ func (t *tile) inboxRow(s Snapshot) *caution.Node {
 		caution.HStack().Gap(12).Align("center").Anchor(caution.A{Left: px(16), Right: px(12), Top: px(0), Bottom: px(0)}).Kids(
 			icon(icHand, 16, "$stNeed"),
 			caution.Label(clip(s.Meta.Title, 22)).FontSize(13).Weight(620),
-			icon(agentIcon(s.Meta.Provider), 12, "$inkFaint"),
+			t.agentMark(s.Meta, 12),
 			rowAsk(p, t.v.openLink),
 			caution.Panel().Fill(1),
 			caution.Label(age).FontSize(11).Mono().Color("$inkFaint"),

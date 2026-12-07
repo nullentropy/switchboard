@@ -27,7 +27,7 @@ func operatorInk(o Operator) string { return cmp.Or(o.Color, operatorColors[0]) 
 func operatorsShape(set Settings) string {
 	var b strings.Builder
 	for _, o := range set.Operators {
-		fmt.Fprint(&b, o.ID, o.Name, o.Color, o.Sprite, o.Specialty, o.Agency, ";")
+		fmt.Fprint(&b, o.ID, o.Name, o.Color, o.Icon, o.Specialty, o.Agency, ";")
 	}
 	return b.String()
 }
@@ -42,7 +42,7 @@ func (p *settingsPane) operators() {
 		desc := cmp.Or(strings.TrimSpace(o.Specialty), "No specialty") + " · " + agencyNames[o.agency()] +
 			" · " + entriesLabel(len(entries)) + " · " + plural(len(runs), "run")
 		title := caution.HStack().Gap(10).Align("center").Kids(
-			v.operatorBadge(o, 14),
+			operatorMark(o, 14),
 			caution.Label(o.Name).FontSize(13).Color("$ink"))
 		p.body.Add(caution.Panel().H(1).Bg("$edgeSoft"))
 		p.body.Add(caution.VStack().Pad(12).Gap(4).Align("stretch").Kids(
@@ -107,7 +107,7 @@ func (v *View) operatorForm(o Operator) (*caution.Node, func() Operator) {
 		palette = append(slices.Clip(palette), o.Color)
 	}
 	colors := caution.HStack().Gap(8).Align("center")
-	var paintColors, paintSprites func()
+	var paintColors, paintIcons func()
 	paintColors = func() {
 		colors.Clear()
 		for _, tok := range palette {
@@ -120,40 +120,29 @@ func (v *View) operatorForm(o Operator) (*caution.Node, func() Operator) {
 				caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) {
 					o.Color = tok
 					paintColors()
-					paintSprites()
+					paintIcons()
 				})))
 		}
 	}
 
-	pool := spritePool(set)
 	if o.ID == "" {
-		o.Sprite = cmp.Or(o.Sprite, pool[0])
+		o.Icon = cmp.Or(o.Icon, operatorIcons[0].name)
 	}
-	if o.Sprite != "" && !slices.Contains(pool, o.Sprite) {
-		pool = append(pool, o.Sprite)
-	}
-	spriteCols := make([]caution.GridCol, 4)
-	for i := range spriteCols {
-		spriteCols[i] = caution.GridCol{Weight: 1, Align: "stretch"}
-	}
-	sprites := caution.Grid(spriteCols).ColGap(8).RowGap(8)
-	paintSprites = func() {
-		sprites.Clear()
-		col := operatorRGB(set, o)
-		for _, n := range pool {
-			on := n == o.Sprite
-			card := caution.Panel().H(40).Radius(6).Bg("$panelInset").Border(map[bool]string{true: "$accent", false: "$edgeSoft"}[on], map[bool]float64{true: 2, false: 1}[on])
-			b := spriteBadge(set, n, col)
-			card.Add(caution.Image(b.url).Fit(caution.FitContain).W(min(float64(b.w)*2, 88)).H(min(float64(b.h)*2, 24)).Anchor(caution.A{CenterX: px(0), CenterY: px(0)}))
-			sprites.Add(card.Kids(caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(n).
-				OnPick(func(_, _ float64, _ *caution.Node) {
-					o.Sprite = n
-					paintSprites()
+	icons := caution.HStack().Gap(4).Align("center")
+	paintIcons = func() {
+		icons.Clear()
+		for _, c := range operatorIcons {
+			on := c.name == o.Icon || o.Icon == "" && c.name == operatorIcons[0].name
+			icons.Add(caution.Panel().W(24).H(24).Radius(6).Bg("$panelInset").Border(map[bool]string{true: "$accent", false: "$edgeSoft"}[on], map[bool]float64{true: 2, false: 1}[on]).Kids(
+				icon(c.glyph, 14, o.Color).Anchor(caution.A{CenterX: px(0), CenterY: px(0)}),
+				caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(c.name).OnPick(func(_, _ float64, _ *caution.Node) {
+					o.Icon = c.name
+					paintIcons()
 				})))
 		}
 	}
 	paintColors()
-	paintSprites()
+	paintIcons()
 
 	o.Agency = o.agency()
 	agencyCols := make([]caution.GridCol, len(agencyLevels))
@@ -256,7 +245,7 @@ func (v *View) operatorForm(o Operator) (*caution.Node, func() Operator) {
 	form := caution.Grid([]caution.GridCol{{Px: labelW}, {Weight: 1, Align: "stretch"}}).W(hostFormW).ColGap(12).RowGap(8).Kids(
 		lbl("Name"), name,
 		lbl("Color"), colors,
-		topRow("Badge", sprites),
+		lbl("Icon"), icons,
 		lbl("Specialty"), specialty,
 		topRow("Personality", personality),
 		topRow("Biases", biases),
@@ -348,7 +337,7 @@ func (v *View) operatorPage(id string, back func()) {
 	body := caution.VStack().Gap(0).Align("stretch").Anchor(caution.A{Left: px(setPad), Right: px(setPad), Top: px(18)})
 	body.Kids(
 		caution.HStack().Gap(10).Align("center").Kids(
-			v.operatorBadge(o, 20),
+			operatorMark(o, 20),
 			caution.Label(o.Name).FontSize(18).Weight(650)),
 		caution.Panel().H(8),
 		caution.Label("Profile").FontSize(13).Weight(600).Color("$ink"),

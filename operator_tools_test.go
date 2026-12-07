@@ -101,3 +101,16 @@ func TestOperatorNames(t *testing.T) {
 		t.Fatalf("updated %+v", o)
 	}
 }
+
+func TestOperatorIcon(t *testing.T) {
+	var o Operator
+	if err := setOperatorFields(&o, map[string]any{"icon": " Rocket "}); err != nil || o.Icon != "rocket" {
+		t.Fatalf("rocket: %v %q", err, o.Icon)
+	}
+	if err := setOperatorFields(&o, map[string]any{"icon": "dragon"}); err == nil {
+		t.Fatal("dragon accepted")
+	}
+	if got := operatorGlyph(Operator{}); got != operatorIcons[0].glyph {
+		t.Fatalf("default %q", got)
+	}
+}

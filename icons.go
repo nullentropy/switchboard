@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"math"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -93,6 +94,32 @@ func agentIcon(provider string) string {
 		return icZap
 	}
 	return icSparkles
+}
+
+var operatorIcons = []struct{ name, glyph string }{
+	{"rocket", "\ue286"}, {"ghost", "\ue20e"}, {"cat", "\ue38c"}, {"bird", "\ue3c5"},
+	{"fish", "\ue3a6"}, {"rabbit", "\ue4f6"}, {"turtle", "\ue4f9"}, {"flame", "\ue0d2"},
+	{"leaf", "\ue2de"}, {"anchor", "\ue03f"}, {"crown", "\ue1d6"}, {"star", "\ue176"},
+	{"heart", "\ue0f2"}, {"moon", "\ue11e"}, {"gem", "\ue242"}, {"compass", "\ue09b"},
+}
+
+func operatorIconNames() []string {
+	names := make([]string, len(operatorIcons))
+	for i, c := range operatorIcons {
+		names[i] = c.name
+	}
+	return names
+}
+
+func operatorGlyph(o Operator) string {
+	return operatorIcons[max(slices.Index(operatorIconNames(), o.Icon), 0)].glyph
+}
+
+func sessionGlyph(set Settings, m Meta, ink string) (string, string) {
+	if o, ok := set.operator(m.Operator); ok {
+		return operatorGlyph(o), operatorInk(o)
+	}
+	return agentIcon(m.Provider), ink
 }
 
 const orbitFrag = `

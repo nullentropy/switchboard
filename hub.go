@@ -62,7 +62,7 @@ type Operator struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
 	Color       string    `json:"color,omitempty"`
-	Sprite      string    `json:"sprite,omitempty"`
+	Icon        string    `json:"icon,omitempty"`
 	Specialty   string    `json:"specialty,omitempty"`
 	Personality string    `json:"personality,omitempty"`
 	Biases      string    `json:"biases,omitempty"`

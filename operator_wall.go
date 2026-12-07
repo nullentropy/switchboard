@@ -1,16 +1,10 @@
 package main
 
 import (
-	"bytes"
-	"encoding/base64"
 	"fmt"
-	"image"
-	"image/color"
-	"image/png"
 	"log"
 	"slices"
 	"strings"
-	"sync"
 	"unicode"
 
 	caution "github.com/nullentropy/caution"
@@ -18,108 +12,31 @@ import (
 	"switchboard/opmem"
 )
 
-const (
-	badgeMaxW = 30.0
-	opSelW    = 150.0
-)
-
-type badgeImg struct {
-	url  string
-	w, h int
-}
-
-var badgeCache = struct {
-	sync.Mutex
-	m map[[2]any]badgeImg
-}{m: map[[2]any]badgeImg{}}
-
-func operatorRGB(set Settings, o Operator) color.NRGBA {
-	ink := operatorInk(o)
-	v := hexRGB(ink)
-	if tok, ok := strings.CutPrefix(ink, "$"); ok {
-		v = hexRGB(themeTokens(set, set.Theme)[tok])
-	}
-	return color.NRGBA{uint8(v[0]*255 + 0.5), uint8(v[1]*255 + 0.5), uint8(v[2]*255 + 0.5), 255}
-}
-
-func spriteBadge(set Settings, name string, col color.NRGBA) badgeImg {
-	sp, _ := spriteNamed(set, name)
-	var c canvas
-	sp.paint(&c, sp.still)
-	key := [2]any{c, col}
-	badgeCache.Lock()
-	defer badgeCache.Unlock()
-	if b, ok := badgeCache.m[key]; ok {
-		return b
-	}
-	x0, y0, x1, y1 := spriteW, spriteH, -1, -1
-	for y := range spriteH {
-		for x := range spriteW {
-			if c[y][x] != 0 {
-				x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
-			}
-		}
-	}
-	if x1 < 0 {
-		x0, y0, x1, y1 = 0, 0, spriteH-1, spriteH-1
-		for y := range spriteH {
-			for x := range spriteH {
-				c[y][x] = '#'
-			}
-		}
-	}
-	w, h := x1-x0+1, y1-y0+1
-	img := image.NewNRGBA(image.Rect(0, 0, w*spriteScale, h*spriteScale))
-	for y := range h {
-		for x := range w {
-			if c[y0+y][x0+x] == 0 {
-				continue
-			}
-			for dy := range spriteScale {
-				for dx := range spriteScale {
-					img.SetNRGBA(x*spriteScale+dx, y*spriteScale+dy, col)
-				}
-			}
-		}
-	}
-	var buf bytes.Buffer
-	png.Encode(&buf, img)
-	b := badgeImg{"data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes()), w, h}
-	badgeCache.m[key] = b
-	return b
-}
+const opSelW = 150.0
 
 func operatorKey(set Settings, id string) (Operator, string) {
 	o, ok := set.operator(id)
 	if !ok {
 		return Operator{}, ""
 	}
-	return o, fmt.Sprintf("%s|%s|%s|%v", o.ID, o.Name, o.Sprite, operatorRGB(set, o))
+	return o, fmt.Sprintf("%s|%s|%s|%s", o.ID, o.Name, o.Icon, operatorInk(o))
 }
 
-func (v *View) operatorBadge(o Operator, h float64) *caution.Node {
-	id := o.ID
-	var mark *caution.Node
-	w := h
-	if o.Sprite == "" {
-		d := h * 0.6
-		mark = caution.Panel().W(d).H(d).Radius(d / 2).Bg(operatorInk(o)).Anchor(caution.A{CenterX: px(0), CenterY: px(0)})
-	} else {
-		b := spriteBadge(v.set, o.Sprite, operatorRGB(v.set, o))
-		w = min(h*float64(b.w)/float64(b.h), badgeMaxW)
-		mark = caution.Image(b.url).Fit(caution.FitContain).Anchor(fill())
-	}
-	return caution.Panel().W(w).H(h).Kids(
-		mark,
+func operatorMark(o Operator, size float64) *caution.Node {
+	return icon(operatorGlyph(o), size, operatorInk(o))
+}
+
+func (v *View) operatorName(o Operator, size float64, clipAt int) *caution.Node {
+	id, name := o.ID, clip(o.Name, clipAt)
+	w, _ := v.s.MeasureText(name, size, caution.TextOpts{Weight: 600})
+	return caution.Panel().W(w+1).H(size + 6).Kids(
+		caution.Label(name).FontSize(size).Weight(600).Color(operatorInk(o)).Anchor(caution.A{Left: px(0), CenterY: px(0)}),
 		caution.Glass().Anchor(fill()).Tip("Open "+o.Name+"'s page").OnPick(func(_, _ float64, _ *caution.Node) { v.openOperator(id) }),
 	)
 }
 
 func (v *View) operatorTag(o Operator, size float64, clipAt int) *caution.Node {
-	return caution.HStack().Gap(5).Align("center").Kids(
-		v.operatorBadge(o, size),
-		caution.Label(clip(o.Name, clipAt)).FontSize(size).Weight(600).Color(operatorInk(o)),
-	)
+	return caution.HStack().Gap(5).Align("center").Kids(operatorMark(o, size), v.operatorName(o, size, clipAt))
 }
 
 type opSlot struct {
@@ -141,7 +58,7 @@ func (s *opSlot) show(v *View, id string) {
 	s.key = key
 	s.box.Clear()
 	if key != "" {
-		s.box.Kids(caution.Panel().W(s.size/2), v.operatorTag(o, s.size, s.clip))
+		s.box.Kids(caution.Panel().W(s.size/2), v.operatorName(o, s.size, s.clip))
 	}
 }
 
@@ -153,12 +70,16 @@ func (v *View) syncOperatorUI() {
 	for a, t := range v.tiles {
 		t.op.show(v, t.snap.Meta.Operator)
 		t.miniOp.show(v, t.snap.Meta.Operator)
+		t.showAgent(t.snap)
 		if r := v.rows[a]; r != nil {
 			r.op.show(v, t.snap.Meta.Operator)
+			r.showAgent(v, a, t.snap)
 		}
 	}
 	if f := v.focus; f != nil && f.a != v.hub.Dispatcher {
-		f.op.show(v, f.a.Snapshot().Meta.Operator)
+		s := f.a.Snapshot()
+		f.op.show(v, s.Meta.Operator)
+		f.showAgent(s)
 	}
 	if on := len(v.set.Operators) > 0; on != v.opMenus {
 		v.opMenus = on

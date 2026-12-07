@@ -70,7 +70,7 @@ type focusView struct {
 	activityFX glint
 	busy       *busyAnim
 	cleared    int
-	agentLine  string
+	agentKey   string
 	queued     string
 	editing    int
 	work       *caution.Node
@@ -183,11 +183,13 @@ func (f *focusView) showAgent(s Snapshot) {
 	if effort != "" {
 		line += " · " + effort + " effort"
 	}
-	if line == f.agentLine {
+	glyph, ink := sessionGlyph(f.v.set, s.Meta, "$inkFaint")
+	key := line + "|" + glyph + "|" + ink
+	if key == f.agentKey {
 		return
 	}
-	f.agentLine = line
-	c := chip(line, agentIcon(s.Meta.Provider))
+	f.agentKey = key
+	c := inkChip(line, glyph, ink)
 	f.agentChip.Clear()
 	f.agentChip.W(textW(line, 11, false) + 30).Add(c)
 
