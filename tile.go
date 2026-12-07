@@ -112,7 +112,7 @@ func newTile(v *View, a *Agent) *tile {
 	t.agent = caution.HStack().Gap(6)
 	t.badge = caution.HStack()
 	t.flags = newFlagRow()
-	t.status = caution.Label("").FontSize(13).Clips().Fill(1)
+	t.status = previewText(nil, v.openLink).FontSize(13).Fill(1)
 	t.statusFX.n = t.status
 	t.statBox = caution.Panel().H(18).Kids(caution.HStack().Align("center").Anchor(fill()).Kids(t.status))
 	t.trail = caution.Label("").FontSize(12).Mono().Color("$inkFaint").Clips().Fill(1)
@@ -139,7 +139,7 @@ func newTile(v *View, a *Agent) *tile {
 	t.miniIcon = newMark(v.set, v.later(), "", 15, "$stReady")
 	t.miniTitle = caution.Label("").FontSize(13).Weight(600)
 	t.miniAgent = icon(icSparkles, 11, "$inkFaint")
-	t.miniLine = caution.Label("").FontSize(12).Color("$inkDim").Clips().Fill(1)
+	t.miniLine = previewText(nil, v.openLink).FontSize(12).Color("$inkDim").Fill(1)
 	t.miniHost = caution.Label("").FontSize(11).Weight(550).Color("$inkFaint")
 	t.miniBadge = caution.HStack()
 	t.cardBadge = caution.HStack()
@@ -173,9 +173,10 @@ func (t *tile) update(s Snapshot) {
 			t.agent.Add(chip(where, icTerminal))
 		}
 	}
-	text, color := statusLine(s)
-	t.status.SetText(clip(text, 58)).SetColor(color)
-	t.statusFX.set(t.v.set, clip(text, 58), 13, false, thinking(s))
+	status, color := statusSpans(s)
+	shown := clipSpans(status, 58)
+	t.status.SetSpans(shown...).SetColor(color)
+	t.statusFX.set(t.v.set, spanText(shown), 13, false, thinking(s))
 	t.showStatusHit(s)
 	where := filepath.Base(s.Meta.Cwd)
 	if s.Branch != "" {
@@ -202,7 +203,7 @@ func (t *tile) update(s Snapshot) {
 	t.miniIcon.set(t.v.set, stateIcon(s.State), tok)
 	t.miniTitle.SetText(clip(s.Meta.Title, 24))
 	t.miniAgent.SetText(agentIcon(s.Meta.Provider))
-	t.miniLine.SetText(clip(text, 54))
+	t.miniLine.SetSpans(clipSpans(status, 54)...)
 	if color == "$stFail" {
 		t.miniLine.SetColor(color)
 	} else {
@@ -374,84 +375,89 @@ func (t *tile) updateTrail(s Snapshot) {
 }
 
 func statusLine(s Snapshot) (string, string) {
-	text, color := statusText(s)
+	spans, color := statusSpans(s)
+	return spanText(spans), color
+}
+
+func statusSpans(s Snapshot) ([]caution.Span, string) {
+	spans, color := statusText(s)
 	if c := s.Meta.Cloud; c != nil && c.Kind == "codex" {
-		text, color = "In "+cloudName(c.Kind), "$stWork"
+		spans, color = plainSpans("In "+cloudName(c.Kind)), "$stWork"
 		switch {
 		case c.Done:
-			text, color = "Finished in "+cloudName(c.Kind)+"; bring it back from Commands", "$stReady"
+			spans, color = plainSpans("Finished in "+cloudName(c.Kind)+"; bring it back from Commands"), "$stReady"
 		case c.Status != "":
-			text += ", " + c.Status
+			spans = append(spans, caution.Span{Text: ", " + c.Status})
 		}
 	} else if c != nil {
 		switch {
 		case c.Unread != "":
-			text, color = "Cannot read the cloud session: "+oneLine(c.Unread), "$stFail"
+			spans, color = plainSpans("Cannot read the cloud session: "+oneLine(c.Unread)), "$stFail"
 		case s.State == NeedsYou && len(s.Pending) > 0 && s.Pending[0].Tool == "":
-			text = strings.TrimSuffix("Needs you on claude.ai: "+s.Pending[0].Summary, ": ")
+			spans = plainSpans(strings.TrimSuffix("Needs you on claude.ai: "+s.Pending[0].Summary, ": "))
 		case s.State == NeedsYou:
-			text += " on claude.ai"
+			spans = append(spans, caution.Span{Text: " on claude.ai"})
 		case c.Status == "archived":
-			text, color = "Archived on claude.ai", "$inkFaint"
+			spans, color = plainSpans("Archived on claude.ai"), "$inkFaint"
 		case s.State == Done && c.Branch != "":
-			text, color = "Pushed "+c.Branch+"; bring it back from Commands", "$stReady"
+			spans, color = plainSpans("Pushed "+c.Branch+"; bring it back from Commands"), "$stReady"
 		}
 	} else if s.Meta.Host != "" && hostState(s.Meta.Host) != host.Connected {
-		text, color = "Offline: "+s.Meta.Host+" is unreachable  ·  "+text, "$stFail"
+		spans, color = append(plainSpans("Offline: "+s.Meta.Host+" is unreachable  ·  "), spans...), "$stFail"
 	}
 	if n := len(s.Queued); n > 0 {
-		text = map[bool]string{true: "1 message pending", false: fmt.Sprintf("%d messages pending", n)}[n == 1] + "  ·  " + text
+		spans = append(plainSpans(map[bool]string{true: "1 message pending", false: fmt.Sprintf("%d messages pending", n)}[n == 1]+"  ·  "), spans...)
 	}
-	return text, color
+	return spans, color
 }
 
-func statusText(s Snapshot) (string, string) {
+func statusText(s Snapshot) ([]caution.Span, string) {
 	if s.State == NeedsYou && len(s.Pending) > 0 {
 		p := s.Pending[0]
 		switch {
 		case len(p.Questions) > 0:
-			return "Asks: " + oneLine(p.Questions[0].Question), "$stNeed"
+			return append(plainSpans("Asks: "), oneLineSpans(textSpans(p.Questions[0].Question))...), "$stNeed"
 		case p.Tool == "ExitPlanMode":
-			return "Has a plan for you to review", "$stNeed"
+			return plainSpans("Has a plan for you to review"), "$stNeed"
 		}
-		return "Wants to " + plainTool(p.Tool, p.Summary), "$stNeed"
+		return plainSpans("Wants to " + plainTool(p.Tool, p.Summary)), "$stNeed"
 	}
 	switch s.State {
 	case Failed:
 		if _, ok := fixCommand(s.Err); ok {
 			first, _, _ := strings.Cut(s.Err, ". ")
-			return strings.TrimSuffix(first, ".") + ".", "$stFail"
+			return plainSpans(strings.TrimSuffix(first, ".") + "."), "$stFail"
 		}
-		return oneLine(s.Err), "$stFail"
+		return plainSpans(oneLine(s.Err)), "$stFail"
 	case Waiting:
-		return stateWords["wait"] + ", resumes " + resumeLabel(s.Meta.ResumeAt, clock()), "$stNeed"
+		return plainSpans(stateWords["wait"] + ", resumes " + resumeLabel(s.Meta.ResumeAt, clock())), "$stNeed"
 	case Working, Starting:
 		if h := helperLine(s.Subs); h != "" {
-			return h, "$ink"
+			return plainSpans(h), "$ink"
 		}
 		if s.Activity == "" {
-			return "Starting", "$inkDim"
+			return plainSpans("Starting"), "$inkDim"
 		}
-		return plainActivity(s.Activity), "$ink"
+		return plainSpans(plainActivity(s.Activity)), "$ink"
 	case Background:
-		return waitingOn(s.Subs), "$stBg"
+		return plainSpans(waitingOn(s.Subs)), "$stBg"
 	}
 	if s.Meta.Held {
-		return "Waiting for a free session slot", "$inkDim"
+		return plainSpans("Waiting for a free session slot"), "$inkDim"
 	}
 	if s.State == Interrupted {
 		if s.Meta.Last == "background" {
-			return "Its background work stopped when Switchboard quit. A message picks it up again.", "$stNeed"
+			return plainSpans("Its background work stopped when Switchboard quit. A message picks it up again."), "$stNeed"
 		}
-		return "Switchboard quit in the middle of its turn. A message picks it up again.", "$stNeed"
+		return plainSpans("Switchboard quit in the middle of its turn. A message picks it up again."), "$stNeed"
 	}
 	if r := lastReply(s.Entries); r != "" {
-		return oneLine(plain(r)), "$inkDim"
+		return oneLineSpans(markdownSpans(r)), "$inkDim"
 	}
 	if s.State == Ended {
-		return stateWords["ended"] + ". A message picks it up again.", "$inkFaint"
+		return plainSpans(stateWords["ended"] + ". A message picks it up again."), "$inkFaint"
 	}
-	return "Waiting for your first message", "$inkFaint"
+	return plainSpans("Waiting for your first message"), "$inkFaint"
 }
 
 func helperLine(subs []Sub) string {
@@ -532,8 +538,8 @@ func (t *tile) inboxCard(s Snapshot) *caution.Node {
 			caution.Button("Open on claude.ai").Primary().Tip("Only claude.ai can answer a cloud session's prompt").OnClick(func() { openURL(url) }),
 		}
 	case len(p.Questions) > 0 || p.Tool == "ExitPlanMode":
-		text, _ := statusLine(s)
-		ask = caution.Label(clip(text, 90)).FontSize(13).Color("$ink")
+		status, _ := statusSpans(s)
+		ask = previewText(clipSpans(status, 90), t.v.openLink).FontSize(13).Color("$ink")
 		buttons = []*caution.Node{
 			caution.Button("Answer  Enter").Primary().OnClick(func() { t.v.openFocus(a) }),
 		}
@@ -744,9 +750,9 @@ func alwaysRule(provider string, p *Pending) string {
 
 const rowCmdMax = 60
 
-func rowAsk(p *Pending) *caution.Node {
+func rowAsk(p *Pending, open func(string)) *caution.Node {
 	if len(p.Questions) > 0 {
-		return caution.Label("asks: " + clip(p.Questions[0].Question, 60)).FontSize(13).Color("$inkDim")
+		return previewText(append(plainSpans("asks: "), clipSpans(textSpans(p.Questions[0].Question), 60)...), open).FontSize(13).Color("$inkDim")
 	}
 	if p.Tool == "ExitPlanMode" {
 		return caution.Label("has a plan to review").FontSize(13).Color("$inkDim")
@@ -782,7 +788,7 @@ func (t *tile) inboxRow(s Snapshot) *caution.Node {
 			icon(icHand, 16, "$stNeed"),
 			caution.Label(clip(s.Meta.Title, 22)).FontSize(13).Weight(620),
 			icon(agentIcon(s.Meta.Provider), 12, "$inkFaint"),
-			rowAsk(p),
+			rowAsk(p, t.v.openLink),
 			caution.Panel().Fill(1),
 			caution.Label(age).FontSize(11).Mono().Color("$inkFaint"),
 			caution.HStack().Gap(6).Align("center").Kids(right...),

@@ -9,7 +9,8 @@ import (
 )
 
 var (
-	inlineRE  = regexp.MustCompile("`[^`]+`|\\*\\*[^*]+\\*\\*|\\[[^\\]]+\\]\\([^)]+\\)")
+	inlineRE  = regexp.MustCompile("`[^`]+`|\\*\\*[^*]+\\*\\*|" + mdLinkRE.String())
+	mdLinkRE  = regexp.MustCompile(`\[([^\]]+)\]\(((?:[^()\n]|\([^()\n]*\))+)\)`)
 	bulletRE  = regexp.MustCompile(`^(\s*)[-*+] `)
 	orderedRE = regexp.MustCompile(`^\s*\d+[.)] `)
 	ruleRE    = regexp.MustCompile(`^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$`)
@@ -33,7 +34,7 @@ func markdownSpans(md string) []caution.Span {
 				inCode = true
 			}
 			if inCode {
-				out = append(out, caution.Span{Text: unindent(ln) + nl, Mono: true, Color: "$inkDim"})
+				out = append(out, linkSpans(caution.Span{Text: unindent(ln) + nl, Mono: true, Color: "$inkDim"})...)
 				continue
 			}
 		}
@@ -42,7 +43,7 @@ func markdownSpans(md string) []caution.Span {
 			continue
 		}
 		if inFence {
-			out = append(out, caution.Span{Text: ln + nl, Mono: true, Color: "$inkDim"})
+			out = append(out, linkSpans(caution.Span{Text: ln + nl, Mono: true, Color: "$inkDim"})...)
 			continue
 		}
 		if !blank(ln) && !indented(ln) {
@@ -61,7 +62,7 @@ func markdownSpans(md string) []caution.Span {
 			continue
 		}
 		if h := strings.TrimLeft(ln, "#"); len(h) < len(ln) && strings.HasPrefix(h, " ") {
-			out = append(out, caution.Span{Text: strings.TrimSpace(h) + nl, Bold: true})
+			out = append(out, linkSpans(caution.Span{Text: strings.TrimSpace(h) + nl, Bold: true})...)
 			continue
 		}
 		if m := bulletRE.FindStringSubmatch(ln); m != nil {
@@ -201,24 +202,36 @@ func inline(s string) []caution.Span {
 	last := 0
 	for _, loc := range inlineRE.FindAllStringIndex(s, -1) {
 		if loc[0] > last {
-			out = append(out, caution.Span{Text: s[last:loc[0]]})
+			out = append(out, textSpans(s[last:loc[0]])...)
 		}
 		tok := s[loc[0]:loc[1]]
 		switch {
 		case strings.HasPrefix(tok, "`"):
-			out = append(out, caution.Span{Text: tok[1 : len(tok)-1], Mono: true, Bg: "$codeBg"})
+			out = append(out, linkSpans(caution.Span{Text: tok[1 : len(tok)-1], Mono: true, Bg: "$codeBg"})...)
 		case strings.HasPrefix(tok, "**"):
-			out = append(out, caution.Span{Text: tok[2 : len(tok)-2], Bold: true})
+			out = append(out, linkSpans(caution.Span{Text: tok[2 : len(tok)-2], Bold: true})...)
 		default:
-			text := tok[1:strings.Index(tok, "](")]
-			out = append(out, caution.Span{Text: text, Color: "$accent"})
+			out = append(out, mdLink(tok))
 		}
 		last = loc[1]
 	}
 	if last < len(s) {
-		out = append(out, caution.Span{Text: s[last:]})
+		out = append(out, textSpans(s[last:])...)
 	}
 	return out
+}
+
+func mdLink(tok string) caution.Span {
+	m := mdLinkRE.FindStringSubmatch(tok)
+	label, target := m[1], strings.TrimSpace(m[2])
+	if bare, _, titled := strings.Cut(target, " "); titled {
+		target = bare
+	}
+	target = strings.TrimSuffix(strings.TrimPrefix(target, "<"), ">")
+	if !openableURL(target) {
+		return caution.Span{Text: label}
+	}
+	return asLink(caution.Span{}, label, target)
 }
 
 func plain(md string) string {

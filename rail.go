@@ -145,7 +145,7 @@ func (v *View) newRow(a *Agent) *railRow {
 		icon:  newMark(v.set, v.later(), "", 14, "$inkDim"),
 		title: caution.Label("").FontSize(13).Weight(600),
 		agent: icon("", 12, "$inkFaint"),
-		line:  caution.Label("").FontSize(12).Color("$inkDim"),
+		line:  previewText(nil, v.openLink).FontSize(12).Color("$inkDim"),
 		op:    newOpSlot(11, 12),
 	}
 	r.lineFX.n = r.line
@@ -184,9 +184,10 @@ func (v *View) updateRow(a *Agent, s Snapshot) {
 	if a == v.hub.Dispatcher {
 		r.agent.SetText(icSparkles)
 	}
-	text, color := statusLine(s)
-	r.line.SetText(clip(text, 32)).SetColor(color)
-	r.lineFX.set(v.set, clip(text, 32), 12, false, thinking(s))
+	status, color := statusSpans(s)
+	shown := clipSpans(status, 32)
+	r.line.SetSpans(shown...).SetColor(color)
+	r.lineFX.set(v.set, spanText(shown), 12, false, thinking(s))
 	if a == v.focus.a {
 		r.bg.Bg("$userBg")
 	} else {

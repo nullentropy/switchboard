@@ -841,7 +841,7 @@ func (f *focusView) addEntry(es []Entry, i int) shown {
 	case EntryAssistant:
 		gutter.SetText(f.name()).SetColor("$ink")
 		spans := markdownSpans(e.Text)
-		body.Add(caution.RichText(spans...).FontSize(14).Selectable())
+		body.Add(linkText(spans, f.v.openLink).FontSize(14).Selectable())
 		f.list.Add(f.copyMenus(caution.HStack().Gap(12).Kids(gutter, body), e.Text, spans))
 		return shown{rev: e.Rev, gutter: gutter, body: body}
 	case EntryError:
@@ -1211,7 +1211,7 @@ func (f *focusView) ask(p *Pending) {
 		plan, _ := p.Input["plan"].(string)
 		d := caution.Dialog("Review the plan").CardSize(720, 560).Kids(
 			caution.Scroll().Anchor(caution.A{Left: px(20), Right: px(20), Top: px(12), Bottom: px(64)}).Kids(
-				caution.VStack().Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).Kids(caution.RichText(markdownSpans(plan)...).FontSize(14).Selectable()),
+				caution.VStack().Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).Kids(linkText(markdownSpans(plan), v.openLink).FontSize(14).Selectable()),
 			),
 			caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(18)}).Kids(
 				caution.Button("Keep planning").OnClick(func() { v.closeDialog(); a.Answer(p.ReqID, false, false, nil) }),
@@ -1250,11 +1250,11 @@ func (f *focusView) ask(p *Pending) {
 			list.Add(caution.Label(strings.ToUpper(q.Header)).FontSize(11).Weight(650).Color("$inkFaint"))
 			h += 24
 		}
-		list.Add(caution.Label(q.Question).FontSize(14).Weight(600).Wrap())
+		list.Add(linkText(linkSpans(caution.Span{Text: q.Question, Bold: true}), v.openLink).FontSize(14))
 		h += float64(len(wrapLines(q.Question, 14, askTextW+40)))*20 + 10
 		var cards []*optionCard
 		for _, o := range q.Options {
-			c := newOptionCard(o, q.MultiSelect)
+			c := newOptionCard(o, q.MultiSelect, v.openLink)
 			cards = append(cards, c)
 			c.onPick = func() { form.pick(qi, c.label) }
 			list.Add(c.node)
@@ -1439,7 +1439,7 @@ type optionCard struct {
 	onPick         func()
 }
 
-func newOptionCard(o Option, multi bool) *optionCard {
+func newOptionCard(o Option, multi bool, open func(string)) *optionCard {
 	c := &optionCard{label: o.Label, multi: multi}
 	c.h = 18 + float64(len(wrapLines(o.Label, 13, askTextW)))*19
 	if o.Description != "" {
@@ -1450,16 +1450,17 @@ func newOptionCard(o Option, multi bool) *optionCard {
 	text := caution.VStack().Gap(2).Align("stretch").Anchor(caution.A{Left: px(40), Right: px(14), Top: px(9)}).Kids(
 		caution.Label(o.Label).FontSize(13).Weight(600).Wrap())
 	if o.Description != "" {
-		text.Add(caution.Label(o.Description).FontSize(12).Color("$inkDim").Wrap())
+		text.Add(linkText(textSpans(o.Description), open).ClickThrough().FontSize(12).Color("$inkDim"))
 	}
 	c.node = caution.Panel().H(c.h).NoFade().Kids(
-		c.bg, c.mark, text,
+		c.bg, c.mark,
 		caution.Glass().HoverFill("$hover").Anchor(fill()).
 			OnPick(func(_, _ float64, _ *caution.Node) {
 				if c.onPick != nil {
 					c.onPick()
 				}
 			}),
+		text,
 	)
 	c.set(false)
 	return c

@@ -599,10 +599,13 @@ func (an *uiSpriteAnim) step() {
 }
 
 func (r *uiRenderer) activity(a *Agent, s Snapshot) *caution.Node {
-	text, color := statusLine(s)
-	label := caution.Label(text).FontSize(12).Mono().Color(color).Clips().Fill(1)
+	status, color := statusSpans(s)
+	for i := range status {
+		status[i].Mono = true
+	}
+	label := previewText(status, r.v.openLink).FontSize(12).Color(color).Fill(1)
 	fx := glint{n: label}
-	fx.set(r.v.set, text, 12, true, thinking(s))
+	fx.set(r.v.set, spanText(status), 12, true, thinking(s))
 	row := caution.HStack().Gap(busyPad).Align("center").H(30).Clips()
 	if s.State == Working || s.State == Starting {
 		row.Add(r.sprite(a, s))

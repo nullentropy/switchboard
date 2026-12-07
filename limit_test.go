@@ -97,7 +97,7 @@ func TestAClaudeLimitStopWaitsAndResumesAfterTheReset(t *testing.T) {
 	if s.State != Waiting || !s.Meta.ResumeAt.Equal(want) {
 		t.Fatalf("state %v resume %v; want Waiting at %v", s.State, s.Meta.ResumeAt, want)
 	}
-	if text, _ := statusText(s); !strings.Contains(text, "6:31pm") {
+	if text, _ := statusLine(s); !strings.Contains(text, "6:31pm") {
 		t.Fatalf("status %q does not give the resume time", text)
 	}
 

@@ -15,7 +15,7 @@ type doneGoal struct {
 	stamped  bool
 	sessions int
 	cost     spend
-	preview  string
+	preview  []caution.Span
 }
 
 func (s Snapshot) lastActive() time.Time {
@@ -46,7 +46,7 @@ func (v *View) doneGoals() []doneGoal {
 		g.cost.add(t.snap)
 		if at := t.snap.lastActive(); g.sessions == 1 || at.After(latest[name]) {
 			latest[name] = at
-			g.preview = oneLine(lastReply(t.snap.Entries))
+			g.preview = oneLineSpans(markdownSpans(lastReply(t.snap.Entries)))
 		}
 	}
 	out := make([]doneGoal, 0, len(list))
@@ -158,8 +158,8 @@ func (v *View) drawDoneGoals() {
 			sessions = "1 session"
 		}
 		preview, color := g.preview, "$inkDim"
-		if preview == "" {
-			preview, color = "No reply yet", "$inkFaint"
+		if len(preview) == 0 {
+			preview, color = plainSpans("No reply yet"), "$inkFaint"
 		}
 		v.doneList.Add(caution.Panel().H(60).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Clips().Kids(
 			caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(name+"  ·  Show this goal's sessions on the wall").
@@ -168,7 +168,7 @@ func (v *View) drawDoneGoals() {
 				icon(icCheck, 15, "$inkFaint"),
 				caution.VStack().Gap(4).Fill(1).Clips().Kids(
 					caution.Label(clip(name, 60)).FontSize(14).Weight(620),
-					caution.Label(preview).FontSize(12).Color(color),
+					previewText(preview, v.openLink).FontSize(12).Color(color),
 				),
 				caution.Label(when).FontSize(12).Color("$inkDim").Tip(tip),
 				caution.Label(sessions).FontSize(12).Color("$inkFaint"),

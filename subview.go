@@ -342,7 +342,7 @@ func (sv *subViewer) draw(steps []subStep, total int, part string, text bool) {
 		case text:
 			row = caution.Label(st.Text).FontSize(12).Mono().Color("$ink").Wrap().W(sv.textW + 106).Selectable()
 		case st.Tool == "":
-			row = caution.Label(st.Text).FontSize(13).Color("$inkDim").Wrap().W(sv.textW + 106).Selectable()
+			row = linkText(textSpans(st.Text), sv.v.openLink).FontSize(13).Color("$inkDim").W(sv.textW + 106).Selectable()
 		default:
 			row = caution.HStack().Gap(10).Align("start").Kids(
 				caution.Label(st.Tool).FontSize(12).Weight(600).Color("$ink").W(96).Clips(),

@@ -67,6 +67,7 @@ type View struct {
 	dDot, dLine, dActions, cmd *caution.Node
 	dMsg, dPick                *caution.Node
 	dText                      string
+	dSpans                     []caution.Span
 	dWidth, dMsgH              float64
 	cmdTray                    *tray
 	tiles                      map[*Agent]*tile
@@ -403,11 +404,11 @@ func abs(x float64) float64 {
 func (v *View) buildConsole() *caution.Node {
 	d := v.hub.Dispatcher
 	v.dDot = caution.Panel().W(8).H(8).Radius(4).Anchor(caution.A{Left: px(20), Top: px(dMsgPad + (dMsgLine-8)/2)})
-	v.dLine = caution.Label("").FontSize(12).Color("$inkDim").Wrap().Anchor(caution.A{Left: px(dMsgLeft), Right: px(16), Top: px(dMsgPad)})
+	v.dLine = linkText(nil, v.openLink).ClickThrough().FontSize(12).Color("$inkDim").Anchor(caution.A{Left: px(dMsgLeft), Right: px(16), Top: px(dMsgPad)})
 	v.dPick = caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Open the dispatcher conversation").OnPick(func(_, _ float64, _ *caution.Node) { v.openFocus(d) })
 	v.dMsg = caution.Panel().Dock("bottom").H(0).Bg("$titlebar").Clips().Kids(
 		caution.Panel().H(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}),
-		v.dDot, v.dLine, v.dPick)
+		v.dDot, v.dPick, v.dLine)
 	v.dActions = caution.HStack().Gap(6).Align("center")
 	if v.s != nil {
 		v.fitConsole(v.s.Viewport())
@@ -485,7 +486,7 @@ func (v *View) fitConsole(w, _ float64) {
 func (v *View) drawDispatcherLine() {
 	lines := dispatcherLines(v.dText, v.dWidth)
 	v.dMsgH = 2*dMsgPad + float64(len(lines))*dMsgLine
-	v.dLine.SetText(strings.Join(lines, "\n"))
+	v.dLine.SetSpans(reflowSpans(v.dSpans, strings.Join(lines, "\n"))...)
 	v.dMsg.H(v.dMsgH)
 }
 
@@ -523,10 +524,12 @@ func (v *View) updateDispatcher(s Snapshot) {
 	tok := "$" + stateToken(s.State)
 	v.dDot.Bg(tok)
 	line, color := "Dispatcher is idle", "$inkFaint"
+	var reply []caution.Span
 	for i := len(s.Entries) - 1; i >= 0; i-- {
 		e := s.Entries[i]
 		if e.Kind == EntryAssistant {
-			line, color = plain(e.Text), "$inkDim"
+			reply = markdownSpans(e.Text)
+			line, color = spanText(reply), "$inkDim"
 			break
 		}
 		if e.Kind == EntryWidget {
@@ -549,10 +552,14 @@ func (v *View) updateDispatcher(s Snapshot) {
 		p := s.Pending[0]
 		line, color = strings.TrimSpace("Dispatcher wants "+p.Tool+" "+p.Summary), "$stNeed"
 	}
-	if n := len(s.Queued); n > 0 {
-		line = fmt.Sprintf("%d pending  ·  %s", n, line)
+	if reply == nil || spanText(reply) != line {
+		reply = plainSpans(line)
 	}
-	v.dText = strings.Join(strings.Fields(line), " ")
+	if n := len(s.Queued); n > 0 {
+		reply = append(plainSpans(fmt.Sprintf("%d pending  ·  ", n)), reply...)
+	}
+	v.dSpans = collapseSpans(reply)
+	v.dText = spanText(v.dSpans)
 	v.dLine.SetColor(color)
 	v.drawDispatcherLine()
 

@@ -1,13 +1,10 @@
 package main
 
 import (
-	"regexp"
 	"strings"
 
 	caution "github.com/nullentropy/caution"
 )
-
-var linkRE = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`)
 
 func (f *focusView) copyMenus(row *caution.Node, md string, spans []caution.Span) *caution.Node {
 	write := func(s string) { f.v.s.WriteClipboard(s) }
@@ -25,7 +22,7 @@ func (f *focusView) copyMenus(row *caution.Node, md string, spans []caution.Span
 			}},
 			caution.SelectionItem{Title: "Copy as Markdown", OnPick: func(start, end int) {
 				start, end = clamp(start, end)
-				write(selectionMarkdown(spans, md, start, end))
+				write(selectionMarkdown(spans, start, end))
 			}},
 			caution.SelectionItem{Title: "Copy whole message", OnPick: func(_, _ int) { write(md) }},
 		)
@@ -63,21 +60,15 @@ func (l mdLine) code() bool {
 	return block
 }
 
-func selectionMarkdown(spans []caution.Span, md string, start, end int) string {
-	links := linkRE.FindAllStringSubmatch(md, -1)
+func selectionMarkdown(spans []caution.Span, start, end int) string {
 	lines := []mdLine{{}}
 	off := 0
 	for _, sp := range spans {
 		base := off
 		off += len(sp.Text)
 		url := ""
-		if sp.Color == "$accent" && !sp.Mono {
-			for i, l := range links {
-				if l[1] == sp.Text {
-					url, links = l[2], links[i+1:]
-					break
-				}
-			}
+		if sp.Action != sp.Text {
+			url = sp.Action
 		}
 		a, b := max(start, base), min(end, off)
 		if a >= b {
