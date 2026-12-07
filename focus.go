@@ -1229,7 +1229,7 @@ func (f *focusView) ask(p *Pending) {
 		v.closeDialog()
 		a.Answer(p.ReqID, true, false, answers)
 	})
-	send := caution.Button("Answer  Enter")
+	send := caution.Button("Answer")
 	var allCards [][]*optionCard
 	var fields []*caution.Node
 	form.onClearText = func(qi int) { fields[qi].SetValueNow("") }
@@ -1239,7 +1239,7 @@ func (f *focusView) ask(p *Pending) {
 				c.set(form.picked(qi, c.label))
 			}
 		}
-		send.SetProp("primary", form.ready())
+		send.SetProp("primary", form.ready()).SetProp("default", form.ready())
 	}
 	list := caution.VStack().Gap(10).Align("stretch").Anchor(caution.A{Left: px(0), Right: px(30), Top: px(0)})
 	h := 120.0
@@ -1271,12 +1271,12 @@ func (f *focusView) ask(p *Pending) {
 		h += 40
 	}
 	send.OnClick(form.submit)
-	send.SetProp("primary", form.ready())
+	send.SetProp("primary", form.ready()).SetProp("default", form.ready())
 	d := caution.Dialog(f.name()+" is asking").CardSize(askW, min(h, 680)).Kids(
 		caution.Scroll().Anchor(caution.A{Left: px(20), Right: px(10), Top: px(12), Bottom: px(64)}).Kids(list),
-		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(18)}).Kids(
+		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Right: px(20), Bottom: px(18)}).Kids(
 			caution.Button("Skip").Tip("Decline to answer").OnClick(func() { v.closeDialog(); a.Answer(p.ReqID, false, false, nil) }),
-			send,
+			send, kbd("Enter"),
 		),
 	)
 	v.showDialog(d)
