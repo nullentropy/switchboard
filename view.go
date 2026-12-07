@@ -136,6 +136,8 @@ type View struct {
 	limitGroups                []*caution.Node
 	limitDrawn                 map[string]*limitGroup
 	chipW                      float64
+	chip                       *caution.Node
+	chipKey                    chipKey
 	limitWs                    []float64
 	spentW, compactW           float64
 	idle                       idleFX

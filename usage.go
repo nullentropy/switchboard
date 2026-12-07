@@ -309,8 +309,19 @@ func (v *View) measureChip() {
 	}
 }
 
+type chipKey struct {
+	label    string
+	used, w  float64
+	projects bool
+}
+
 func (v *View) drawChip() *caution.Node {
 	label, used := v.chipLabel()
+	key := chipKey{label, used, v.chipW, v.projSel != nil}
+	if v.chip != nil && key == v.chipKey {
+		return v.chip
+	}
+	v.chipKey = key
 	row := caution.HStack().Gap(limitLabelGap).Align("center").Anchor(caution.A{Left: px(controlPadX), CenterY: px(0)}).Kids(
 		caution.Label(label).FontSize(12).Color("$inkDim"))
 	tip := "Projects"
@@ -327,10 +338,11 @@ func (v *View) drawChip() *caution.Node {
 			tip += " and projects"
 		}
 	}
-	return caution.Panel().W(v.chipW).H(28).Radius(6).Bg("$panelAlt").Border("$edgeSoft", 1).Kids(
+	v.chip = caution.Panel().W(v.chipW).H(28).Radius(6).Bg("$panelAlt").Border("$edgeSoft", 1).Kids(
 		row,
 		caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(tip).OnPick(func(_, _ float64, _ *caution.Node) { v.openUsage() }),
 	)
+	return v.chip
 }
 
 func (v *View) openUsage() {
