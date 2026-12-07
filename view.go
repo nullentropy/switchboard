@@ -132,7 +132,7 @@ type View struct {
 	recapPop                   *caution.Node
 	recapGoal                  string
 	recapChip                  *caution.Node
-	newLong, updateLabel       string
+	updateLabel                string
 	limitGroups                []*caution.Node
 	limitDrawn                 map[string]*limitGroup
 	chipW                      float64
@@ -257,8 +257,7 @@ func (v *View) build() *caution.Node {
 	)
 	v.headTitle = caution.Label(appName).FontSize(15).Weight(650)
 	v.headBrand = caution.HStack().Gap(brandGap).Align("center").Kids(brandMark(), v.headTitle)
-	v.newLong = "New session  " + platform.ModLabel + "N"
-	v.newBtn = caution.Button(v.newLong).Primary().Tip("Or double-click empty space").OnClick(v.openNew)
+	v.newBtn = newSessionButton(v.openNew)
 	v.buildClean()
 	v.headRight = caution.HStack().Gap(rightGap).Align("center").Anchor(caution.A{Right: px(headerPadR), CenterY: px(0)})
 	s.OnFullscreen(v.setFullscreen)

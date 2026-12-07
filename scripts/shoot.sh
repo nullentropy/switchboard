@@ -55,7 +55,7 @@ shot wall -settle $((6800 - ($(ms) - t0)))
 shot session-working -settle 5000 -clicks "250,450@3200"
 shot session-diff -settle 6000 -clicks "400,215@3200;330,297@4800"
 shot wall-later -settle 20000
-shot new -settle 4500 -clicks "$((w - 90)),30@3200"
+shot new -settle 4500 -clicks "$((w - 30)),30@3200"
 shot dispatcher -settle 5000 -clicks "400,$((h - 75))@3200"
 shot session-waiting -settle 5000 -clicks "400,215@3200"
 shot goal-filter -settle 5000 -clicks "110,100@3200"

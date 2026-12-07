@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	caution "github.com/nullentropy/caution"
+
+	"switchboard/platform"
 )
 
 const (
@@ -21,7 +23,6 @@ const (
 	projSelW     = 170
 	appName      = "Switchboard"
 	interSpaceEm = 0.33
-	newShortText = "New"
 )
 
 func brandMark() *caution.Node {
@@ -44,19 +45,18 @@ type headerLayout struct {
 	titleW, bigW, compactW float64
 	limitWs                []float64
 	projW, updateW, chipW  float64
-	newLongW, newShortW    float64
 	cleanW                 float64
 }
 
 type headerShow struct {
 	bigStats, stats, brand, title bool
 	limits, projects, update      bool
-	longNew, chip, clean          bool
+	chip, clean                   bool
 }
 
 func (l headerLayout) fit() headerShow {
 	s := headerShow{bigStats: !l.slim, stats: true, brand: true, title: true,
-		limits: len(l.limitWs) > 0, projects: true, update: true, longNew: true, clean: l.cleanW > 0}
+		limits: len(l.limitWs) > 0, projects: true, update: true, clean: l.cleanW > 0}
 	keepChip := true
 	drops := []func(){
 		func() { s.bigStats = false },
@@ -64,7 +64,6 @@ func (l headerLayout) fit() headerShow {
 		func() { s.clean = false },
 		func() { s.projects = false },
 		func() { s.title = false },
-		func() { s.longNew = false },
 		func() { s.update = false },
 		func() { s.stats = false },
 		func() { keepChip = false },
@@ -118,10 +117,7 @@ func (l headerLayout) leftEnd(s headerShow) float64 {
 }
 
 func (l headerLayout) rightW(s headerShow) float64 {
-	ws := []float64{l.newShortW}
-	if s.longNew {
-		ws[0] = l.newLongW
-	}
+	ws := []float64{newBtnW}
 	if s.projects && l.projW > 0 {
 		ws = append(ws, l.projW)
 	}
@@ -148,6 +144,15 @@ func (l headerLayout) rightW(s headerShow) float64 {
 	return w
 }
 
+const newBtnW = cleanIconW
+
+func newSessionButton(open func()) *caution.Node {
+	return caution.Panel().W(newBtnW).H(newBtnW).Radius(7).Bg("$accent").Kids(
+		icon(icPlus, 14, "#ffffff").Anchor(caution.A{CenterX: px(0), CenterY: px(0)}),
+		caution.Glass().HoverFill("#ffffff1a").Anchor(fill()).Tip("New session "+platform.ModLabel+"N").OnPick(func(_, _ float64, _ *caution.Node) { open() }),
+	)
+}
+
 func buttonW(label string) float64 { return textW(label, 13, false) + 2*controlPadX }
 
 func spacedTextW(s string, size float64) float64 {
@@ -161,7 +166,7 @@ func (v *View) headerLayout(width float64) headerLayout {
 	}
 	l := headerLayout{width: width, inset: v.titleInset(), slim: v.slim,
 		titleW: textW(appName, 15, false), bigW: bigW, compactW: v.compactW,
-		limitWs: v.limitWs, newLongW: buttonW(v.newLong), newShortW: buttonW(newShortText)}
+		limitWs: v.limitWs}
 	if v.projSel != nil {
 		l.projW = projSelW
 	}
@@ -193,13 +198,6 @@ func (v *View) showHeader(s headerShow) {
 		setKids(v.limitsBox, v.limitGroups)
 	} else {
 		setKids(v.limitsBox, nil)
-	}
-	label := newShortText
-	if s.longNew {
-		label = v.newLong
-	}
-	if v.newBtn.Prop("label") != label {
-		v.newBtn.SetLabel(label)
 	}
 	var right []*caution.Node
 	if s.update && v.updateLabel != "" {
