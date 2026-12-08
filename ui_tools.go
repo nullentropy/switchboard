@@ -162,7 +162,7 @@ func (uiDryActor) uiNewSession()               {}
 func (uiDryActor) uiFocusInput()               {}
 func (uiDryActor) uiOpenPalette()              {}
 func (uiDryActor) uiNextWaiting()              {}
-func (uiDryActor) uiShowBoard()                {}
+func (uiDryActor) uiShowWall()                 {}
 func (uiDryActor) uiOpenSettings()             {}
 func (uiDryActor) uiAnswer(*Agent, bool, bool) {}
 func (uiDryActor) uiInterrupt(*Agent)          {}

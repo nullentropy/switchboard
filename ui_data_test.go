@@ -81,7 +81,7 @@ func TestUIDataElapsedCountsOnlyWhileATurnIsLive(t *testing.T) {
 	}
 }
 
-func TestUIDataListsSessionsInBoardOrderWithGroupsAndKeys(t *testing.T) {
+func TestUIDataListsSessionsInWallOrderWithGroupsAndKeys(t *testing.T) {
 	h, _ := uiFixture(t)
 	zaphod := uiSet(wallSession(t, h, Meta{Title: "Zaphod", Cwd: "/heart-of-gold"}), Done, 0)
 	ford := uiSet(wallSession(t, h, Meta{Title: "Ford", Cwd: "/heart-of-gold"}), Working, 0)
@@ -101,7 +101,7 @@ func TestUIDataListsSessionsInBoardOrderWithGroupsAndKeys(t *testing.T) {
 	wantOrder := []string{trillian.Meta.ID, ford.Meta.ID, starting.Meta.ID, eddie.Meta.ID, agrajag.Meta.ID, slarti.Meta.ID,
 		fenchurch.Meta.ID, zaphod.Meta.ID, marvin.Meta.ID, extra[0].Meta.ID, extra[1].Meta.ID}
 	if got := uiIDs(d["sessions"]); !reflect.DeepEqual(got, wantOrder) {
-		t.Fatalf("board order %v, want %v", got, wantOrder)
+		t.Fatalf("wall order %v, want %v", got, wantOrder)
 	}
 	for i, r := range d["sessions"].([]any) {
 		row := r.(map[string]any)
@@ -146,7 +146,7 @@ func TestUIDataEmptyWallHasEmptyListsAndZeroTotals(t *testing.T) {
 	}
 }
 
-func TestUIDataFiltersMatchTheBoardWhileGoalsAndTotalsCountEverySession(t *testing.T) {
+func TestUIDataFiltersMatchTheWallWhileGoalsAndTotalsCountEverySession(t *testing.T) {
 	h, _ := uiFixture(t)
 	arthur := uiSet(wallSession(t, h, Meta{Title: "Arthur", Cwd: "/galaxy/earth", Goal: "Find the Question"}), Working, 1.25)
 	ford := uiSet(wallSession(t, h, Meta{Title: "Ford", Cwd: "/galaxy/betelgeuse", Goal: "Find the Question"}), NeedsYou, 2)
@@ -156,7 +156,7 @@ func TestUIDataFiltersMatchTheBoardWhileGoalsAndTotalsCountEverySession(t *testi
 
 	d := uiData(h, uiViewState{})
 	if got, want := uiIDs(d["sessions"]), []string{ford.Meta.ID, arthur.Meta.ID, marvin.Meta.ID}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("unfiltered board %v, want %v without the done goal's session", got, want)
+		t.Fatalf("unfiltered wall %v, want %v without the done goal's session", got, want)
 	}
 	if got, want := uiIDs(uiData(h, uiViewState{Goal: "Find the Question"})["sessions"]), []string{ford.Meta.ID, arthur.Meta.ID}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("goal filter %v, want %v", got, want)

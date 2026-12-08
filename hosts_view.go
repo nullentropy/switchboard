@@ -739,7 +739,7 @@ func openURL(url string) {
 	_ = cmd.Start()
 }
 
-func (v *View) boardHosts() []string {
+func (v *View) wallHosts() []string {
 	var names []string
 	for _, a := range v.order {
 		if t := v.tiles[a]; t != nil {
@@ -754,7 +754,7 @@ func (v *View) boardHosts() []string {
 
 func (v *View) filterHost(name string) {
 	v.hostOnly = name
-	v.layoutBoard()
+	v.layoutWall()
 }
 
 func sshAliases() []string {

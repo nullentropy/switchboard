@@ -121,7 +121,7 @@ func (v *View) checkRecaps() {
 			if v.recapPop != nil {
 				v.openRecap(v.recapGoal, v.recapChip)
 			}
-			v.layoutBoard()
+			v.layoutWall()
 			v.checkRecaps()
 		})
 	}()

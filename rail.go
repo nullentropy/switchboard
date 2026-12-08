@@ -284,5 +284,5 @@ func (v *View) clearFilter() {
 	if v.opSel != nil {
 		v.opSel.SetSelected(0)
 	}
-	v.layoutBoard()
+	v.layoutWall()
 }

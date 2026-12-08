@@ -59,8 +59,8 @@ func uiSlotFixture(t *testing.T, sessions bool, ifaces map[string]string, on str
 	}
 	h.settings.Interface = on
 	v := &View{hub: h, set: h.Settings(), tiles: map[*Agent]*tile{}, cols: 3, stats: map[string]*caution.Node{}}
-	v.boardPark = caution.Panel().H(boardParkH)
-	v.wall = caution.Scroll().Kids(v.buildBoard(), park(v.boardPark))
+	v.wallPark = caution.Panel().H(wallParkH)
+	v.wall = caution.Scroll().Kids(v.buildWall(), park(v.wallPark))
 	v.emptyGo = caution.VStack().Kids(caution.Label("No sessions yet"))
 	v.empty = v.emptyGo
 	v.field = caution.Panel().Kids(v.wall)
@@ -76,7 +76,7 @@ func uiSlotFixture(t *testing.T, sessions bool, ifaces map[string]string, on str
 		v.addTile(a)
 	}
 	v.loadUI()
-	v.layoutBoard()
+	v.layoutWall()
 	v.syncEmpty()
 	v.refreshUI()
 	w.v = v
@@ -90,7 +90,7 @@ func (w *uiSlotWorld) openRail(a *Agent) {
 }
 
 func wallKids(v *View) []*caution.Node {
-	return slices.DeleteFunc(v.wall.Children(), func(n *caution.Node) bool { return n == v.boardPark.Parent() })
+	return slices.DeleteFunc(v.wall.Children(), func(n *caution.Node) bool { return n == v.wallPark.Parent() })
 }
 
 func wallTexts(v *View) []string {
@@ -170,8 +170,8 @@ func TestUISlotsAnInterfaceThatDoesNotParseShowsDefaultWithANotice(t *testing.T)
 	if bar := uiTexts(w.v.uiBar); !uiHasText(bar, "The Bad interface could not load") || !uiHasText(bar, "marquee") {
 		t.Fatalf("bar: %v", bar)
 	}
-	if kids := wallKids(w.v); len(kids) != 1 || kids[0] != w.v.boardStack {
-		t.Fatal("the Go board should show")
+	if kids := wallKids(w.v); len(kids) != 1 || kids[0] != w.v.wallStack {
+		t.Fatal("the Go wall should show")
 	}
 }
 
@@ -206,7 +206,7 @@ func TestUISlotsGoals(t *testing.T) {
 	}
 	ui := `{"name": "Goals", "slots": {"board": {"type": "vstack", "kids": [{"type": "label", "text": "BOARD"}, {"type": "sb.goals"}]}}}`
 	w := uiSlotFixture(t, true, map[string]string{"Goals": ui}, "Goals")
-	w.v.layoutBoard()
+	w.v.layoutWall()
 	if wall := wallTexts(w.v); uiCount(wall, "Find the Question") != 1 {
 		t.Fatalf("sb.goals should show the goals strip once: %v", wall)
 	}

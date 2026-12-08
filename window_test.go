@@ -22,7 +22,7 @@ func windowView(t *testing.T, open *Agent, sessions ...*Agent) *View {
 	v := railView(d, sessions...)
 	v.focus = nil
 	v.header, v.statsRow, v.compact, v.headBrand = caution.Panel(), caution.Panel(), caution.Panel(), caution.HStack()
-	v.layoutBoard()
+	v.layoutWall()
 	v.openFocus(open)
 	return v
 }

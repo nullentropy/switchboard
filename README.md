@@ -263,7 +263,7 @@ conversation.
 
 A session can run on another machine over ssh, in a Docker container or dev
 container, or in a GitHub Codespace or Coder workspace. Add one in Settings >
-Hosts, then pick it in the Host row of New session. The board and the
+Hosts, then pick it in the Host row of New session. The wall and the
 dispatcher stay on this Mac; the agent, git and the repo are on the host.
 
 For ssh, name an alias from `~/.ssh/config` or `user@host`. Switchboard runs
@@ -277,7 +277,7 @@ that fixes it.
 
 On ssh hosts and containers Switchboard installs a helper,
 `switchboard-hostd`, that owns the agent processes. A session keeps working
-through a dropped connection or a sleeping laptop, and the board catches up
+through a dropped connection or a sleeping laptop, and the wall catches up
 when the host is back. While a host is away its sessions show Offline.
 
 ### Accounts
@@ -321,9 +321,9 @@ kept across restarts and takes effect on the dispatcher's next turn.
 ### Interfaces
 
 Ask the dispatcher to change how the window is laid out or what it shows,
-such as a denser board or a rail row with each session's cost, and it saves
+such as a denser wall or a rail row with each session's cost, and it saves
 a named interface and switches to it. An interface can replace the title
-bar, the board, each session's tile, each session's row in the side rail,
+bar, the wall, each session's tile, each session's row in the side rail,
 and what shows when there are no sessions. Anything it leaves out stays as
 it was. The dispatcher command bar, an open conversation, permission
 prompts, dialogs, Settings, the command palette and the menus always stay

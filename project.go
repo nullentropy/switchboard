@@ -35,7 +35,7 @@ func (v *View) syncProjects() {
 	names := v.projects()
 	if v.project != "" && !slices.Contains(names, v.project) {
 		v.project = ""
-		v.layoutBoard()
+		v.layoutWall()
 	}
 	if slices.Equal(names, v.projNames) && v.projSel != nil {
 		v.projSel.SetSelected(v.projIndex())
@@ -53,7 +53,7 @@ func (v *View) syncProjects() {
 		if i > 0 {
 			v.project = names[i-1]
 		}
-		v.layoutBoard()
+		v.layoutWall()
 	})
 	v.projBox.Add(v.projSel.W(170))
 }
@@ -63,7 +63,7 @@ func (v *View) filterProject(name string) {
 		name = ""
 	}
 	v.project = name
-	v.layoutBoard()
+	v.layoutWall()
 	if v.projSel != nil {
 		v.projSel.SetSelected(v.projIndex())
 	}

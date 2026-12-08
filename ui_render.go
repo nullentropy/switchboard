@@ -24,7 +24,7 @@ type uiActor interface {
 	uiFocusInput()
 	uiOpenPalette()
 	uiNextWaiting()
-	uiShowBoard()
+	uiShowWall()
 	uiOpenSettings()
 	uiAnswer(a *Agent, allow, always bool)
 	uiInterrupt(a *Agent)
@@ -90,7 +90,7 @@ func uiDo(act uiActor, h *Hub, a uiscript.Action) {
 	case "next_waiting":
 		act.uiNextWaiting()
 	case "show_board":
-		act.uiShowBoard()
+		act.uiShowWall()
 	case "open_settings":
 		act.uiOpenSettings()
 	case "filter_goal":

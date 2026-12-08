@@ -16,6 +16,8 @@ const (
 	DefaultName   = "Default"
 )
 
+// The wall used to be called the board. Saved interfaces still name its slot
+// "board" and its action "show_board", so those keys stay.
 var uiSlots = map[string]bool{"header": true, "board": true, "tile": true, "railRow": true, "empty": true}
 
 var SessionSlots = map[string]bool{"tile": true, "railRow": true}

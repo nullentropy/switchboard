@@ -183,5 +183,5 @@ func (v *View) drawDoneGoals() {
 func (v *View) showDoneGoal(name string) {
 	v.closeDoneGoals()
 	v.goal, v.doneFilter = name, true
-	v.layoutBoard()
+	v.layoutWall()
 }

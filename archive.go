@@ -211,7 +211,7 @@ func (v *View) archivedChanged() {
 				v.openArchived()
 			}
 		}
-		v.layoutBoard()
+		v.layoutWall()
 		if v.archivedOpen() {
 			v.drawArchived()
 		}

@@ -202,7 +202,7 @@ func (v *View) syncMenus() {
 }
 
 func (v *View) setMenus() {
-	if runtime.GOOS != "linux" {
+	if runtime.GOOS != "linux" && !v.sample {
 		v.s.SetMenu(v.menus()...)
 	}
 }

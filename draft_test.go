@@ -13,10 +13,10 @@ func draftView(t *testing.T, path string) (*View, *Agent, *Agent) {
 	a := newAgent(h, Meta{ID: "arthur", Title: "Arthur", Created: time.Now()})
 	b := newAgent(h, Meta{ID: "ford", Title: "Ford", Created: time.Now()})
 	h.agents = []*Agent{a, b}
-	return boardView(h), a, b
+	return wallView(h), a, b
 }
 
-func boardView(h *Hub) *View {
+func wallView(h *Hub) *View {
 	v := &View{hub: h, tiles: map[*Agent]*tile{}, set: h.Settings(), body: caution.Panel(),
 		header: caution.Panel(), statsRow: caution.Panel(), compact: caution.Panel(), headBrand: caution.HStack()}
 	v.header.Kids(v.headBrand, v.statsRow)
@@ -42,7 +42,7 @@ func TestASessionKeepsItsDraftWhenYouSwitchAwayAndBack(t *testing.T) {
 	}
 }
 
-func TestADraftSurvivesGoingBackToTheBoard(t *testing.T) {
+func TestADraftSurvivesGoingBackToTheWall(t *testing.T) {
 	v, a, _ := draftView(t, "")
 	v.showFocus(a)
 	typeInto(v.focus.composer, "towel")
@@ -50,10 +50,10 @@ func TestADraftSurvivesGoingBackToTheBoard(t *testing.T) {
 	v.closeFocus()
 	v.showFocus(a)
 	if got := valueOf(v.focus.composer); got != "towel" {
-		t.Fatalf("draft after the board is %q", got)
+		t.Fatalf("draft after the wall is %q", got)
 	}
 	if len(v.focus.tray.imgs) != 1 || v.focus.tray.imgs[0].ID != "babel" {
-		t.Fatalf("attached images after the board are %v", v.focus.tray.imgs)
+		t.Fatalf("attached images after the wall are %v", v.focus.tray.imgs)
 	}
 }
 
@@ -103,7 +103,7 @@ func TestTheDispatcherBarKeepsItsDraftAcrossASession(t *testing.T) {
 	v.cmdTray.draw()
 	v.showFocus(a)
 	v.closeFocus()
-	other := boardView(v.hub)
+	other := wallView(v.hub)
 	if got := valueOf(other.cmd); got != "start three sessions" {
 		t.Fatalf("dispatcher bar draft is %q", got)
 	}

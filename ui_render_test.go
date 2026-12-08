@@ -27,7 +27,7 @@ func (f *uiFakeActor) uiNewSession()          { f.rec("new_session", "") }
 func (f *uiFakeActor) uiFocusInput()          { f.rec("focus_input", "") }
 func (f *uiFakeActor) uiOpenPalette()         { f.rec("open_palette", "") }
 func (f *uiFakeActor) uiNextWaiting()         { f.rec("next_waiting", "") }
-func (f *uiFakeActor) uiShowBoard()           { f.rec("show_board", "") }
+func (f *uiFakeActor) uiShowWall()            { f.rec("show_board", "") }
 func (f *uiFakeActor) uiOpenSettings()        { f.rec("open_settings", "") }
 func (f *uiFakeActor) uiAnswer(a *Agent, allow, always bool) {
 	f.rec(fmt.Sprintf("answer allow=%v always=%v", allow, always), a.Meta.Title)

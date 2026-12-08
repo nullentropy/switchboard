@@ -33,7 +33,7 @@ func TestJAndKInTheSessionListReachTheDispatcherRow(t *testing.T) {
 
 func railView(d *Agent, sessions ...*Agent) *View {
 	v := &View{hub: &Hub{Dispatcher: d}, tiles: map[*Agent]*tile{}, body: caution.Panel()}
-	v.buildBoard()
+	v.buildWall()
 	for _, a := range sessions {
 		v.addTile(a)
 	}

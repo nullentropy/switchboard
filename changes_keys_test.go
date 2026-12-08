@@ -38,7 +38,7 @@ func TestArrowsAndJKMoveBetweenFilesWhileChangesIsOpen(t *testing.T) {
 	mustAnnotate(t, zaphod, noteArgs("path", drivePath, "start", 10.0, "note", minutesWhy))
 	v, p := openChanges(t, zaphod)
 	v.tiles = map[*Agent]*tile{}
-	v.buildBoard()
+	v.buildWall()
 	v.addTile(zaphod)
 	v.addTile(ford)
 	v.bindKeys()

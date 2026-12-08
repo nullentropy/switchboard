@@ -126,7 +126,7 @@ func TestDoneGoalsSortNewestFirstWithUntimedGoalsByActivityAndUnknownLast(t *tes
 	now := time.Now()
 	h := newHub(map[string]string{}, "")
 	v := &View{hub: h, tiles: map[*Agent]*tile{}, body: caution.Panel()}
-	v.buildBoard()
+	v.buildWall()
 	session := func(goal string, active time.Time) {
 		a := wallSession(t, h, Meta{Title: goal, Cwd: t.TempDir(), Goal: goal, Created: active})
 		v.addTile(a)

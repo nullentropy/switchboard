@@ -107,7 +107,7 @@ func (v *View) syncOperators() {
 	if v.opOnly != "" {
 		if _, ok := v.set.operator(v.opOnly); !ok {
 			v.opOnly = ""
-			v.layoutBoard()
+			v.layoutWall()
 		}
 	}
 	var keys []string
@@ -140,7 +140,7 @@ func (v *View) operatorSelect() *caution.Node {
 		if i > 0 && i <= len(ops) {
 			v.opOnly = ops[i-1].ID
 		}
-		v.layoutBoard()
+		v.layoutWall()
 		if v.opSel != nil {
 			v.opSel.SetSelected(v.opIndex())
 		}
@@ -159,7 +159,7 @@ func (v *View) filterOperator(id string) {
 		id = ""
 	}
 	v.opOnly = id
-	v.layoutBoard()
+	v.layoutWall()
 	if v.opSel != nil {
 		v.opSel.SetSelected(v.opIndex())
 	}

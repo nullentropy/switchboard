@@ -331,7 +331,7 @@ func (h *Hub) runDemo(n int) {
 			Cwd: filepath.Join(home, "code", p.folder), Mode: "default", Created: time.Now()})
 		a.State = Done
 		a.Branch = p.branch
-		if i == 0 {
+		if i == 0 && !h.sample {
 			if dir := demoRepo(); dir != "" {
 				a.Meta.Cwd, a.Meta.Repo = dir, dir
 				if sha, err := git(dir, nil, "rev-parse", "HEAD"); err == nil {
@@ -387,7 +387,7 @@ func (h *Hub) runDemo(n int) {
 				log.Printf("demo note: %v", err)
 			}
 		}
-		if idleTest == 0 {
+		if idleTest == 0 && !h.sample {
 			go a.demoLoop(rand.New(rand.NewSource(int64(rng.Int() + i))))
 		}
 	}

@@ -535,7 +535,7 @@ func (t *tile) inboxCard(s Snapshot) *caution.Node {
 		status, _ := statusSpans(s)
 		ask = previewText(clipSpans(status, 90), t.v.openLink).FontSize(13).Color("$ink")
 		buttons = []*caution.Node{
-			caution.Button("Answer  Enter").Primary().OnClick(func() { t.v.openFocus(a) }),
+			caution.Button("Answer").Primary().OnClick(func() { t.v.openFocus(a) }),
 		}
 	default:
 		buttons = []*caution.Node{
@@ -554,7 +554,7 @@ func (t *tile) inboxCard(s Snapshot) *caution.Node {
 			buttonsW += buttonW(l)
 		}
 		lead := caution.Label("wants to " + plainTool(p.Tool, "")).FontSize(13).Color("$inkDim")
-		room := t.v.boardW() - 18 - 16 - 18 - 14 - 14 - buttonsW
+		room := t.v.wallW() - 18 - 16 - 18 - 14 - 14 - buttonsW
 		inline := room - textW(lead.Prop("text").(string), 13, false) - 8
 		stacked := inline < minInlineCmd
 		if stacked {
@@ -650,11 +650,11 @@ func (t *tile) expandCommand() {
 	t.pendKey = ""
 	t.update(t.snap)
 	if t.v.tiles != nil && t.v.tiles[t.a] == t && t.v.s != nil {
-		t.v.layoutBoard()
+		t.v.layoutWall()
 	}
 }
 
-func (v *View) boardW() float64 {
+func (v *View) wallW() float64 {
 	w, _ := v.bodySize()
 	return w - 2*wallPad
 }
@@ -767,7 +767,7 @@ func (t *tile) inboxRow(s Snapshot) *caution.Node {
 	}
 	var right []*caution.Node
 	if len(p.Questions) > 0 || p.Tool == "ExitPlanMode" {
-		right = []*caution.Node{caution.Button("Answer  Enter").Primary().OnClick(func() { t.v.openFocus(a) })}
+		right = []*caution.Node{caution.Button("Answer").Primary().OnClick(func() { t.v.openFocus(a) })}
 	} else {
 		right = []*caution.Node{
 			caution.Button(denyLabel).OnClick(func() { a.Answer(p.ReqID, false, false, nil) }),

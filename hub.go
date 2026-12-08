@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"maps"
 	"os"
@@ -136,6 +137,8 @@ type Hub struct {
 	barDraft      Draft
 	draftSave     *time.Timer
 	demo          bool
+	sample        bool
+	firstRun      atomic.Bool
 	slotMu        sync.Mutex
 	holding       atomic.Bool
 	cloudPolling  atomic.Bool
@@ -162,6 +165,7 @@ func newHub(bins map[string]string, path string) *Hub {
 		_ = os.Chmod(path, 0o600)
 	}
 	b, err := os.ReadFile(path)
+	h.firstRun.Store(path != "" && errors.Is(err, fs.ErrNotExist))
 	if path != "" && err == nil {
 		var s saved
 		if err := json.Unmarshal(b, &s); err != nil {

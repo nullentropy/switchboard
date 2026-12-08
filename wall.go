@@ -21,15 +21,15 @@ type section struct {
 	node       *caution.Node
 	more       *caution.Node
 	moreText   *caution.Node
-	slot       boardSlot
+	slot       wallSlot
 	inbox      bool
 	shown      bool
 }
 
-type boardSlot struct{ box, gap *caution.Node }
+type wallSlot struct{ box, gap *caution.Node }
 
-func newBoardSlot() boardSlot {
-	return boardSlot{caution.VStack().Gap(26).Align("stretch"), caution.Panel().H(0)}
+func newWallSlot() wallSlot {
+	return wallSlot{caution.VStack().Gap(26).Align("stretch"), caution.Panel().H(0)}
 }
 
 func setKids(n *caution.Node, want []*caution.Node) {
@@ -60,7 +60,7 @@ var stateHelp = map[string]string{
 	"ended": "You or the dispatcher stopped it. A message picks it up again.",
 }
 
-var boardSections = func() []struct{ key, title string } {
+var wallSections = func() []struct{ key, title string } {
 	var out []struct{ key, title string }
 	for _, k := range uiGroups {
 		out = append(out, struct{ key, title string }{k, stateWords[k]})
@@ -90,13 +90,13 @@ func groupOf(s State) string {
 
 func miniGroup(g string) bool { return g == "done" || g == "ended" }
 
-func (v *View) buildBoard() *caution.Node {
+func (v *View) buildWall() *caution.Node {
 	v.goals = caution.VStack().Gap(8).Align("start")
 	v.goalChips, v.goalLines = nil, nil
-	v.notesSlot, v.goalsSlot = newBoardSlot(), newBoardSlot()
+	v.notesSlot, v.goalsSlot = newWallSlot(), newWallSlot()
 	v.sections = nil
-	for _, sc := range boardSections {
-		s := &section{key: sc.key, title: sc.title, inbox: sc.key == "need", slot: newBoardSlot()}
+	for _, sc := range wallSections {
+		s := &section{key: sc.key, title: sc.title, inbox: sc.key == "need", slot: newWallSlot()}
 		s.count = caution.Label("").FontSize(11).Weight(600).Color("$inkFaint")
 		s.head = caution.HStack().Gap(8).Align("center").Kids(
 			caution.Label(strings.ToUpper(sc.title)).FontSize(11).Weight(650).Color("$inkDim"),
@@ -126,17 +126,17 @@ func (v *View) buildBoard() *caution.Node {
 		s.node = caution.VStack().Gap(10).Align("stretch").Kids(s.head, s.body)
 		v.sections = append(v.sections, s)
 	}
-	v.boardStack = caution.VStack().Pad(wallPad).Gap(0).Align("stretch").
+	v.wallStack = caution.VStack().Pad(wallPad).Gap(0).Align("stretch").
 		Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).
 		Kids(v.notesSlot.box, v.goalsSlot.box)
 	for _, s := range v.sections {
-		v.boardStack.Add(s.slot.box)
+		v.wallStack.Add(s.slot.box)
 	}
-	return v.boardStack
+	return v.wallStack
 }
 
-func (v *View) fillBoard(notes []*caution.Node) {
-	slots := []boardSlot{v.notesSlot, v.goalsSlot}
+func (v *View) fillWall(notes []*caution.Node) {
+	slots := []wallSlot{v.notesSlot, v.goalsSlot}
 	content := [][]*caution.Node{notes, nil}
 	if len(v.goals.Children()) > 0 {
 		content[1] = []*caution.Node{v.goals}
@@ -183,7 +183,7 @@ func (v *View) display() []*Agent {
 	return out
 }
 
-func (v *View) layoutBoard() {
+func (v *View) layoutWall() {
 	if v.goal != "" && !v.doneFilter && v.hub.GoalDone(v.goal) {
 		v.goal = ""
 	}
@@ -259,7 +259,7 @@ func (v *View) layoutBoard() {
 		v.sel = nil
 	}
 	v.markTarget()
-	v.mountBoard(v.uiCur, notes)
+	v.mountWall(v.uiCur, notes)
 	v.layoutRail()
 }
 
@@ -601,7 +601,7 @@ func (v *View) goalsChanged() {
 		if v.goal != "" && len(v.hub.goalSessions(v.goal)) == 0 {
 			v.goal = ""
 		}
-		v.layoutBoard()
+		v.layoutWall()
 		v.refreshSummary()
 	})
 }
@@ -711,7 +711,7 @@ func (v *View) bindKeys() {
 	s := v.s
 	on := func(combo string, fn func()) {
 		s.OnKey(combo, func() {
-			if !v.termOpen() && !v.browserOpen() {
+			if v.tour == nil && !v.termOpen() && !v.browserOpen() {
 				fn()
 			}
 		})
@@ -804,6 +804,8 @@ func (v *View) bindKeys() {
 	on("shift+?", v.openShortcuts)
 	s.OnKey("escape", func() {
 		switch {
+		case v.tour != nil:
+			v.tour.end()
 		case v.termOpen():
 			v.focus.term.close()
 		case v.browserOpen():
@@ -846,7 +848,7 @@ func (v *View) filterGoal(name string) {
 	} else {
 		v.goal = name
 	}
-	v.layoutBoard()
+	v.layoutWall()
 }
 
 func (v *View) confirmEnd(a *Agent) {
@@ -917,6 +919,7 @@ func (v *View) paletteItems() []paletteItem {
 		{"Show done goals", "", icCheck, v.openDoneGoals, "Actions"},
 		{"Archived sessions", "", icArchive, v.openArchived, "Actions"},
 		{"Keyboard shortcuts", "?", icKeys, v.openShortcuts, "Actions"},
+		{"Show the tour", "", icSparkles, v.startTour, "Actions"},
 		{"Settings", platform.ModLabel + ",", icSettings, v.openSettings, "Actions"},
 		{"Check for updates", "", icRetry, v.checkForUpdates, "Actions"},
 		{"Report a problem", "", icAlert, v.reportProblem, "Actions"},
@@ -975,7 +978,7 @@ func (v *View) paletteItems() []paletteItem {
 	if v.hostOnly != "" {
 		items = append(items, paletteItem{"All hosts", "", icFolder, func() { v.filterHost("") }, "Hosts"})
 	}
-	if names := v.boardHosts(); len(names) > 1 {
+	if names := v.wallHosts(); len(names) > 1 {
 		for _, name := range names {
 			name := name
 			items = append(items, paletteItem{"Show only sessions on " + name, "", icFolder, func() { v.filterHost(name) }, "Hosts"})

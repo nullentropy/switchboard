@@ -21,7 +21,7 @@ var px = caution.Px
 
 func fill() caution.A { return caution.A{Left: px(0), Right: px(0), Top: px(0), Bottom: px(0)} }
 
-const boardParkH = 100000
+const wallParkH = 100000
 
 func park(in *caution.Node) *caution.Node {
 	return caution.Panel().Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).H(0).Clips().
@@ -53,13 +53,13 @@ type View struct {
 
 	root, body, wall, empty    *caution.Node
 	area, field                *caution.Node
-	boardStack, boardPark      *caution.Node
+	wallStack, wallPark        *caution.Node
 	goals, uiGoals             *caution.Node
 	goalChips                  map[string]*goalChip
 	goalLines                  []*caution.Node
 	briefs                     *caution.Node
 	briefKey                   string
-	notesSlot, goalsSlot       boardSlot
+	notesSlot, goalsSlot       wallSlot
 	sections                   []*section
 	stats                      map[string]*caution.Node
 	console                    *caution.Node
@@ -156,6 +156,9 @@ type View struct {
 	spentW, compactW           float64
 	idle                       idleFX
 	recapSeen                  map[string]bool
+	sample                     bool
+	top                        *caution.Node
+	tour                       *tour
 }
 
 func mountView(hub *Hub, native bool) func(s *caution.Session) *caution.Node {
@@ -166,6 +169,9 @@ func mountView(hub *Hub, native bool) func(s *caution.Session) *caution.Node {
 		}
 		root := v.build()
 		hub.attach(v)
+		if hub.firstRun.Swap(false) {
+			v.startTour()
+		}
 		platform.ReportStarted()
 		go s.Update(func() { caretToEnd(v.cmd) })
 		if list := hub.takeInterrupted(); len(list) > 0 {
@@ -227,43 +233,52 @@ func (v *View) menus() []caution.Menu {
 	}
 	return []caution.Menu{
 		{Title: "Switchboard", App: true, Items: []caution.MenuItem{
-			{Title: "Check for Updates…", OnPick: v.checkForUpdates},
-			{Title: "Settings…", Key: platform.ModKey + "+,", OnPick: v.openSettings},
+			{Title: "Check for Updates…", OnPick: v.unlessTour(v.checkForUpdates)},
+			{Title: "Settings…", Key: platform.ModKey + "+,", OnPick: v.unlessTour(v.openSettings)},
 		}},
 		{Title: "File", Items: []caution.MenuItem{
-			{Title: "New Session…", Key: platform.ModKey + "+n", OnPick: v.openNew},
+			{Title: "New Session…", Key: platform.ModKey + "+n", OnPick: v.unlessTour(v.openNew)},
 		}},
 		{Title: "Session", Items: []caution.MenuItem{
-			{Title: "Write a Message", Key: platform.ModKey + "+l", OnPick: v.focusInput},
-			{Title: "Next Session That Needs You", Key: platform.ModKey + "+j", OnPick: v.nextWaiting},
+			{Title: "Write a Message", Key: platform.ModKey + "+l", OnPick: v.unlessTour(v.focusInput)},
+			{Title: "Next Session That Needs You", Key: platform.ModKey + "+j", OnPick: v.unlessTour(v.nextWaiting)},
 		}},
 		{Title: "View", Items: []caution.MenuItem{
-			{Title: "Commands…", Key: platform.ModKey + "+k", OnPick: v.openPalette},
-			{Title: "All Sessions", Key: platform.ModKey + "+0", OnPick: v.closeFocus},
+			{Title: "Commands…", Key: platform.ModKey + "+k", OnPick: v.unlessTour(v.openPalette)},
+			{Title: "All Sessions", Key: platform.ModKey + "+0", OnPick: v.unlessTour(v.closeFocus)},
 		}},
 		{Title: "Help", Items: []caution.MenuItem{
-			{Title: "Keyboard Shortcuts", OnPick: v.openShortcuts},
-			{Title: "Report a Problem…", OnPick: v.reportProblem},
+			{Title: "Keyboard Shortcuts", OnPick: v.unlessTour(v.openShortcuts)},
+			{Title: "Report a Problem…", OnPick: v.unlessTour(v.reportProblem)},
 		}},
+	}
+}
+
+func (v *View) unlessTour(fn func()) func() {
+	return func() {
+		if v.tour == nil {
+			fn()
+		}
 	}
 }
 
 func (v *View) build() *caution.Node {
 	s := v.s
 	v.winTitle = "Switchboard"
-	s.SetTitle(v.winTitle)
-	s.SetTheme(themeTokens(v.set, v.set.Theme))
-	s.SetMetrics(caution.MetricsCompact)
-	s.PreloadSounds(soundNeed)
-	s.AddFont("Inter", interURI)
-	s.AddFont("JetBrains Mono", monoURI)
-	s.AddFont("Lucide", iconURI)
-	s.SetFonts("Inter", "JetBrains Mono")
-
-	if runtime.GOOS != "linux" {
-		s.SetMenu(v.menus()...)
+	if !v.sample {
+		s.SetTitle(v.winTitle)
+		s.SetTheme(themeTokens(v.set, v.set.Theme))
+		s.SetMetrics(caution.MetricsCompact)
+		s.PreloadSounds(soundNeed)
+		s.AddFont("Inter", interURI)
+		s.AddFont("JetBrains Mono", monoURI)
+		s.AddFont("Lucide", iconURI)
+		s.SetFonts("Inter", "JetBrains Mono")
+		if runtime.GOOS != "linux" {
+			s.SetMenu(v.menus()...)
+		}
+		v.bindKeys()
 	}
-	v.bindKeys()
 
 	v.stats = map[string]*caution.Node{}
 	v.projBox = caution.HStack()
@@ -283,7 +298,9 @@ func (v *View) build() *caution.Node {
 	v.newBtn = newSessionButton(v.openNew)
 	v.buildClean()
 	v.headRight = caution.HStack().Gap(rightGap).Align("center").Anchor(caution.A{Right: px(headerPadR), CenterY: px(0)})
-	s.OnFullscreen(v.setFullscreen)
+	if !v.sample {
+		s.OnFullscreen(v.setFullscreen)
+	}
 	v.uiPark = caution.Panel()
 	v.header = caution.Panel().Dock("top").H(v.headerH(false)).Bg("$titlebar").WindowDrag().Kids(park(v.uiPark), v.headBrand, v.headRight)
 	v.fitHeader()
@@ -292,8 +309,8 @@ func (v *View) build() *caution.Node {
 	v.loadUI()
 
 	v.cols = colsFor(s.Viewport())
-	v.boardPark = caution.Panel().H(boardParkH)
-	v.wall = caution.Scroll().Anchor(fill()).Kids(v.buildBoard(), park(v.boardPark))
+	v.wallPark = caution.Panel().H(wallParkH)
+	v.wall = caution.Scroll().Anchor(fill()).Kids(v.buildWall(), park(v.wallPark))
 	v.emptyGo = v.buildEmpty()
 	v.empty = v.emptyGo
 
@@ -313,7 +330,9 @@ func (v *View) build() *caution.Node {
 	v.cmdTray = newTray(v, "$titlebar")
 	v.restoreBarDraft()
 	v.area = caution.DockPanel().Anchor(fill()).Kids(v.console, v.barPick.panel, v.cmdTray.box, v.dMsg, v.field)
-	s.OnFileDrop(v.dropFiles)
+	if !v.sample {
+		s.OnFileDrop(v.dropFiles)
+	}
 	v.backdrop = caution.Panel().Anchor(fill())
 	v.overlay = caution.Panel().Anchor(fill())
 	v.body = caution.Panel().Bg("$bg").Kids(v.backdrop, v.area)
@@ -322,45 +341,57 @@ func (v *View) build() *caution.Node {
 	for _, a := range v.hub.Agents() {
 		v.addTile(a)
 	}
-	v.layoutBoard()
+	v.layoutWall()
 	v.syncEmpty()
 	v.refreshSummary()
 	v.updateDispatcher(v.hub.Dispatcher.Snapshot())
 
-	s.OnResize(func(w, h float64) {
-		v.fitHeader()
-		if v.bar != nil && v.bar.open() {
-			v.bar.refit()
-		}
-		if v.settings != nil {
-			v.settings.fit()
-		}
-		v.fitConsole(w, h)
-		if len(v.goals.Children()) > 0 {
-			v.layoutGoals()
-		}
-		if c := colsFor(w, h); c != v.cols {
-			v.cols = c
-			for _, sec := range v.sections {
-				switch {
-				case sec.inbox:
-				case miniGroup(sec.key):
-					sec.body.SetProp("columns", caution.Grid(gridCols(c+1)).Prop("columns"))
-				default:
-					sec.body.SetProp("columns", caution.Grid(gridCols(c)).Prop("columns"))
-				}
+	if !v.sample {
+		s.OnResize(func(w, h float64) {
+			v.resized(w, h)
+			if v.tour != nil {
+				v.tour.resized(w, h)
 			}
-		}
-	})
+		})
+	}
 
 	v.root = caution.DockPanel().Anchor(fill()).Kids(v.header, v.uiBar, v.rule, v.body)
 	v.refreshUI()
-	v.watchIdle()
-	if l := v.hub.takeLink(); l != nil {
-		v.showLink(*l)
+	if !v.sample {
+		v.watchIdle()
+		if l := v.hub.takeLink(); l != nil {
+			v.showLink(*l)
+		}
 	}
 	v.toastBox = caution.VStack().Gap(toastGap).Align("end")
-	return caution.Panel().Kids(v.root, v.overlay, v.toastBox)
+	v.top = caution.Panel().Kids(v.root, v.overlay, v.toastBox)
+	return v.top
+}
+
+func (v *View) resized(w, h float64) {
+	v.fitHeader()
+	if v.bar != nil && v.bar.open() {
+		v.bar.refit()
+	}
+	if v.settings != nil {
+		v.settings.fit()
+	}
+	v.fitConsole(w, h)
+	if len(v.goals.Children()) > 0 {
+		v.layoutGoals()
+	}
+	if c := colsFor(w, h); c != v.cols {
+		v.cols = c
+		for _, sec := range v.sections {
+			switch {
+			case sec.inbox:
+			case miniGroup(sec.key):
+				sec.body.SetProp("columns", caution.Grid(gridCols(c+1)).Prop("columns"))
+			default:
+				sec.body.SetProp("columns", caution.Grid(gridCols(c)).Prop("columns"))
+			}
+		}
+	}
 }
 
 func (v *View) titleInset() float64 {
@@ -637,7 +668,7 @@ func (v *View) agentAdded(a *Agent) {
 	v.s.Update(func() {
 		if v.tiles[a] == nil {
 			v.addTile(a)
-			v.layoutBoard()
+			v.layoutWall()
 			v.syncEmpty()
 			v.refreshSummary()
 		}
@@ -675,7 +706,7 @@ func (v *View) removeTile(a *Agent) bool {
 	if v.sel == a {
 		v.sel = nil
 	}
-	v.layoutBoard()
+	v.layoutWall()
 	if next != nil {
 		v.switchTo(next)
 	}
@@ -711,7 +742,7 @@ func (v *View) updateTile(a *Agent, snap Snapshot) {
 	t.update(snap)
 	if groupOf(t.state) != was || t.card != card ||
 		(goal != "" || snap.Meta.Goal != "") && (t.state != state || snap.Meta.Title != title || snap.Meta.Goal != goal) {
-		v.layoutBoard()
+		v.layoutWall()
 		if v.sel == a {
 			t.setSelected(true)
 		}
@@ -786,9 +817,11 @@ func (v *View) refreshSummary() {
 	count := v.showTotals()
 	v.checkCleanup(false)
 	v.checkRecaps()
-	v.winTitle = windowTitle(count["need"])
-	v.s.SetTitle(v.winTitle)
-	v.syncMenuBar()
+	if !v.sample {
+		v.winTitle = windowTitle(count["need"])
+		v.s.SetTitle(v.winTitle)
+		v.syncMenuBar()
+	}
 	v.syncProjects()
 	v.syncOperators()
 	v.fitHeader()

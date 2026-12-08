@@ -351,6 +351,12 @@ func syncSelected(sel *caution.Node, i int) {
 }
 
 func (p *settingsPane) general() {
+	p.section("Tour", "")
+	p.row("Show the tour", "Bean shows you around again.",
+		caution.Button("Show the tour").OnClick(func() {
+			p.s.v.closeDialog()
+			p.s.v.startTour()
+		}))
 	p.section("Sound", "")
 	p.toggle("Play a sound when a session needs you", "Plays a soft tone when a session asks a question or waits for approval.",
 		func(s Settings) bool { return s.Sounds }, func(s *Settings, b bool) { s.Sounds = b })

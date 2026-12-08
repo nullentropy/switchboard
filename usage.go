@@ -379,7 +379,7 @@ func (v *View) openUsage() {
 				name = names[i-1]
 			}
 			v.project = name
-			v.layoutBoard()
+			v.layoutWall()
 			if v.projSel != nil {
 				v.projSel.SetSelected(v.projIndex())
 			}

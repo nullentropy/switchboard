@@ -95,7 +95,7 @@ func (v *View) watchIdle() {
 }
 
 func (v *View) idleBlocked() bool {
-	return v.set.IdleOff || v.focus != nil || v.dialog != nil || v.settings != nil || !v.s.Visible() || v.hub.anyBusy()
+	return v.tour != nil || v.set.IdleOff || v.focus != nil || v.dialog != nil || v.settings != nil || !v.s.Visible() || v.hub.anyBusy()
 }
 
 func (v *View) syncIdle() {

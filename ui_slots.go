@@ -121,7 +121,7 @@ func (v *View) refreshUI() {
 
 func (v *View) applyUI() {
 	v.uiLimits = v.hub.Limits()
-	v.layoutBoard()
+	v.layoutWall()
 	data := v.uiCur
 	if data == nil && v.ui != nil {
 		data = v.uiNow()
@@ -207,21 +207,21 @@ func (v *View) mountEmpty(data map[string]any) {
 	}
 }
 
-func (v *View) mountBoard(data map[string]any, notes []*caution.Node) {
+func (v *View) mountWall(data map[string]any, notes []*caution.Node) {
 	slot := v.uiSlot("board")
 	if slot == nil {
-		v.showBoard(notes)
+		v.showWall(notes)
 		return
 	}
 	v.uiGoals = nil
 	out, err := renderUI(v, v, slot, data, nil)
 	if err != nil {
-		v.showBoard(append([]*caution.Node{uiNotice(v.ui.name, "board", err.Error())}, notes...))
+		v.showWall(append([]*caution.Node{uiNotice(v.ui.name, "board", err.Error())}, notes...))
 		return
 	}
 	holder := v.wall.Add(caution.VStack().Gap(0).Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).NoFade())
-	v.boardPark.Add(v.boardStack)
-	v.fillBoard(nil)
+	v.wallPark.Add(v.wallStack)
+	v.fillWall(nil)
 	if v.uiGoals != nil {
 		v.uiGoals.Add(v.goals)
 	}
@@ -234,17 +234,17 @@ func (v *View) mountBoard(data map[string]any, notes []*caution.Node) {
 	v.clearWall(holder)
 }
 
-func (v *View) showBoard(notes []*caution.Node) {
-	if v.boardStack.Parent() != v.wall {
-		v.wall.Add(v.boardStack)
-		v.clearWall(v.boardStack)
+func (v *View) showWall(notes []*caution.Node) {
+	if v.wallStack.Parent() != v.wall {
+		v.wall.Add(v.wallStack)
+		v.clearWall(v.wallStack)
 	}
-	v.fillBoard(notes)
+	v.fillWall(notes)
 }
 
 func (v *View) clearWall(keep *caution.Node) {
 	for _, k := range v.wall.Children() {
-		if k != keep && k != v.boardPark.Parent() {
+		if k != keep && k != v.wallPark.Parent() {
 			k.Remove()
 		}
 	}
@@ -274,7 +274,7 @@ func (v *View) uiNewSession()          { v.openNew() }
 func (v *View) uiFocusInput()          { v.focusInput() }
 func (v *View) uiOpenPalette()         { v.openPalette() }
 func (v *View) uiNextWaiting()         { v.nextWaiting() }
-func (v *View) uiShowBoard()           { v.closeFocus() }
+func (v *View) uiShowWall()            { v.closeFocus() }
 func (v *View) uiOpenSettings()        { v.openSettings() }
 func (v *View) uiInterrupt(a *Agent)   { a.Interrupt() }
 func (v *View) uiFilterGoal(goal string) {
