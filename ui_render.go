@@ -784,9 +784,6 @@ func (r *uiRenderer) inbox(sc *uiscript.Scope) (*caution.Node, error) {
 		}
 		t := newTile(r.v, a)
 		t.update(a.Snapshot())
-		if k, ok := uiscript.Number(m["key"]); ok {
-			t.setBadge(int(k))
-		}
 		switch {
 		case len(rows) > 3 && t.row != nil:
 			body.Add(t.row)

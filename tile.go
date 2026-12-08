@@ -16,16 +16,16 @@ type tile struct {
 	v *View
 	a *Agent
 
-	icon, miniIcon                                                       *stateMark
-	node, title, agent, badge, status, trail, where, meta, action, pulse *caution.Node
-	card, row, fix, mini, miniTitle, miniAgent, miniLine                 *caution.Node
-	miniHost                                                             *caution.Node
-	trailRow, miniBadge, diff, files, glass, cardBadge                   *caution.Node
-	statusFX                                                             glint
-	op, miniOp                                                           *opSlot
-	flags                                                                *flagRow
-	targets                                                              []*caution.Node
-	needFX                                                               []*caution.Node
+	icon, miniIcon                                                *stateMark
+	node, title, agent, status, trail, where, meta, action, pulse *caution.Node
+	card, row, fix, mini, miniTitle, miniAgent, miniLine          *caution.Node
+	miniHost                                                      *caution.Node
+	trailRow, diff, files                                         *caution.Node
+	statusFX                                                      glint
+	op, miniOp                                                    *opSlot
+	flags                                                         *flagRow
+	targets                                                       []*caution.Node
+	needFX                                                        []*caution.Node
 
 	snap     Snapshot
 	state    State
@@ -33,7 +33,6 @@ type tile struct {
 	agentKey string
 	selected bool
 	turnFrom time.Time
-	key      int
 	cardCut  bool
 	rowCut   bool
 	expanded string
@@ -122,7 +121,6 @@ func newTile(v *View, a *Agent) *tile {
 	t.op = newOpSlot(12, 14)
 	t.miniOp = newOpSlot(11, 12)
 	t.agent = caution.HStack().Gap(6)
-	t.badge = caution.HStack()
 	t.flags = newFlagRow()
 	t.status = previewText(nil, v.openLink).FontSize(13).Fill(1)
 	t.statusFX.n = t.status
@@ -137,7 +135,7 @@ func newTile(v *View, a *Agent) *tile {
 	t.trailRow = caution.HStack().Align("center").H(18).Clips().Kids(t.trail)
 
 	content := caution.VStack().Gap(8).Pad(14).Align("stretch").Anchor(fill()).Kids(
-		caution.HStack().Gap(8).Align("center").Kids(t.icon.box, t.op.after(t.title), t.agent, t.flags.box, caution.Panel().Fill(1), t.badge),
+		caution.HStack().Gap(8).Align("center").Kids(t.icon.box, t.op.after(t.title), t.agent, t.flags.box),
 		t.statBox,
 		t.fix,
 		t.trailRow,
@@ -145,20 +143,18 @@ func newTile(v *View, a *Agent) *tile {
 	)
 	ctx := v.sessionMenu(a)
 	t.pulse = caution.Panel()
-	t.glass = caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { open() })
-	t.node = caution.Panel().Radius(tileRadius).Clips().H(tileH).Context(ctx...).Kids(t.pulse, t.glass, content)
+	glass := caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Open").OnPick(func(_, _ float64, _ *caution.Node) { open() })
+	t.node = caution.Panel().Radius(tileRadius).Clips().H(tileH).Context(ctx...).Kids(t.pulse, glass, content)
 
 	t.miniIcon = newMark(v.set, v.later(), "", 15, "$stReady")
 	t.miniTitle = caution.Label("").FontSize(13).Weight(600)
 	t.miniAgent = icon(icSparkles, 11, "$inkFaint")
 	t.miniLine = previewText(nil, v.openLink).FontSize(12).Color("$inkDim").Fill(1)
 	t.miniHost = caution.Label("").FontSize(11).Weight(550).Color("$inkFaint")
-	t.miniBadge = caution.HStack()
-	t.cardBadge = caution.HStack()
 	t.mini = caution.Panel().H(64).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Clips().Kids(
 		caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { open() }),
 		caution.VStack().Gap(5).Anchor(caution.A{Left: px(12), Right: px(12), CenterY: px(0)}).Align("stretch").Kids(
-			caution.HStack().Gap(7).Align("center").Kids(t.miniIcon.box, t.miniOp.after(t.miniTitle), t.miniAgent, t.miniHost, caution.Panel().Fill(1), t.miniBadge),
+			caution.HStack().Gap(7).Align("center").Kids(t.miniIcon.box, t.miniOp.after(t.miniTitle), t.miniAgent, t.miniHost),
 			caution.HStack().Kids(caution.Panel().W(19), t.miniLine),
 		),
 	).Context(ctx...)
@@ -310,46 +306,10 @@ func (t *tile) showAgent(s Snapshot) {
 	}
 }
 
-func (t *tile) setBadge(n int) {
-	t.key = n
-	t.drawBadge()
-}
-
-func (t *tile) drawBadge() {
-	keys, tip := "", "Open"
-	if t.key >= 1 && t.key <= 9 {
-		keys = fmt.Sprintf("%s%d", platform.ModLabel, t.key)
-		tip = "Open  " + keys
-	}
-	shown := ""
-	if t.selected {
-		shown = keys
-	}
-	setKbd(t.badge, shown)
-	setKbd(t.miniBadge, shown)
-	setKbd(t.cardBadge, keys)
-	if t.glass.Prop("tip") != tip {
-		t.glass.Tip(tip)
-	}
-}
-
-func setKbd(box *caution.Node, keys string) {
-	kids := box.Children()
-	switch {
-	case keys == "":
-		box.Clear()
-	case len(kids) == 0:
-		box.Add(kbd(keys))
-	case kids[0].Children()[0].Prop("text") != keys:
-		kids[0].Children()[0].SetText(keys)
-	}
-}
-
 func (t *tile) setSelected(on bool) {
 	if t.selected != on {
 		t.selected = on
 		t.restyle()
-		t.drawBadge()
 	}
 }
 
@@ -633,8 +593,6 @@ func (t *tile) inboxCard(s Snapshot) *caution.Node {
 					t.agentChip(s.Meta),
 					caution.Label(clip(filepath.Base(s.Meta.Cwd), 24)).FontSize(11).Color("$inkFaint"),
 					caution.Label(waited).FontSize(11).Mono().Color("$inkFaint"),
-					caution.Panel().Fill(1),
-					t.cardBadge,
 				),
 				ask,
 			),

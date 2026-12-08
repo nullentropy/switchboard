@@ -216,10 +216,6 @@ func (v *View) layoutBoard() {
 		}
 	}
 	v.layoutGoals()
-	idx := map[*Agent]int{}
-	for i, a := range disp {
-		idx[a] = i
-	}
 	waiting := 0
 	for _, a := range disp {
 		if groupOf(v.tiles[a].state) == "need" {
@@ -235,7 +231,6 @@ func (v *View) layoutBoard() {
 				continue
 			}
 			n++
-			t.setBadge(idx[a] + 1)
 			switch {
 			case s.inbox && n > 5:
 			case s.inbox && waiting > 3 && t.row != nil:
@@ -726,11 +721,6 @@ func (v *View) bindKeys() {
 		on(fmt.Sprintf("%s+%d", platform.ModKey, n), func() {
 			if v.settings != nil {
 				v.settings.pick(n - 1)
-				return
-			}
-			if n <= len(v.shown) {
-				v.select_(v.shown[n-1])
-				v.openFocus(v.shown[n-1])
 			}
 		})
 	}
@@ -1251,7 +1241,7 @@ func (v *View) openShortcuts() {
 		Anchor(caution.A{Left: px(24), Right: px(24), Top: px(18)})
 	for _, h := range [][2]string{
 		{platform.ModLabel + "K", "Commands: every action and session"}, {platform.ModLabel + "N", "New session"}, {platform.ModLabel + "L", "Write in the open session, or ask the dispatcher"}, {platform.ModLabel + "D", "Switch to the dispatcher"},
-		{"J  K", "Move between sessions"}, {"Enter", "Open the selected session, write in the open one, or send the answers to a question"}, {platform.ModLabel + "1 … " + platform.ModLabel + "9", "Open a session by position, or a tab in Settings"},
+		{"J  K", "Move between sessions"}, {"Enter", "Open the selected session, write in the open one, or send the answers to a question"}, {platform.ModLabel + "1 … " + platform.ModLabel + "9", "A tab in Settings"},
 		{"A  " + platform.ModLabel + "Y", "Allow what the selected or first waiting session asks"}, {platform.ShiftLabel + "A  " + platform.ShiftLabel + platform.ModLabel + "Y", "Always allow it for that session"},
 		{"D  " + platform.ShiftLabel + platform.ModLabel + "D", "Deny it"}, {platform.ModLabel + "J", "Jump to the next session that needs you"}, {".", "Interrupt the turn"},
 		{platform.ModLabel + "E", "Edit the newest pending message"}, {platform.ShiftLabel + platform.ModLabel + "E", "Interrupt and send pending messages now"},
