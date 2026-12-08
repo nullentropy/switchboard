@@ -85,7 +85,7 @@ var (
 			"name": uiFStr, "done": uiFBool, "sessions": uiSessionList,
 		})},
 		"totals": uiObject(map[string]*Field{
-			"need": uiFNum, "work": uiFNum, "done": uiFNum, "spent": uiFMoney, "spentKnown": uiFBool, "spentPartial": uiFBool,
+			"need": uiFNum, "work": uiFNum, "done": uiFNum, "archived": uiFNum, "spent": uiFMoney, "spentKnown": uiFBool, "spentPartial": uiFBool,
 		}),
 		"load": uiObject(map[string]*Field{"overloaded": uiFBool, "load": uiFNum, "cores": uiFNum, "freeMemory": uiFNum}),
 		"limits": {Kind: List, Item: uiObject(map[string]*Field{
@@ -107,7 +107,7 @@ var NativeTypes = map[string]bool{
 }
 
 var Components = map[string]bool{
-	"sb.tile": true, "sb.sprite": true, "sb.activity": true, "sb.stateDot": true, "sb.inbox": true, "sb.limits": true,
+	"sb.tile": true, "sb.sprite": true, "sb.activity": true, "sb.stateDot": true, "sb.inbox": true, "sb.limits": true, "sb.goals": true,
 }
 
 var ComponentNeedsSession = map[string]bool{"sb.tile": true, "sb.sprite": true, "sb.activity": true, "sb.stateDot": true}
@@ -164,7 +164,7 @@ var Actions = map[string]int{
 	"next_waiting": uiArgNone, "show_board": uiArgNone, "open_settings": uiArgNone,
 	"allow": ArgSession, "deny": ArgSession, "always": ArgSession, "interrupt": ArgSession,
 	"filter_goal": ArgGoal, "clear_filter": uiArgNone,
-	"stop_session": ArgSession, "remove_session": ArgSession, "mark_goal_done": ArgGoal,
+	"stop_session": ArgSession, "remove_session": ArgSession, "mark_goal_done": ArgGoal, "open_archive": uiArgNone,
 }
 
 var (

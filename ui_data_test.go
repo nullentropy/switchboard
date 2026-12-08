@@ -140,7 +140,7 @@ func TestUIDataEmptyWallHasEmptyListsAndZeroTotals(t *testing.T) {
 			t.Fatalf("groups.%s = %#v", g, d["groups"].(map[string]any)[g])
 		}
 	}
-	want := map[string]any{"need": 0.0, "work": 0.0, "done": 0.0, "spent": 0.0, "spentKnown": true, "spentPartial": false}
+	want := map[string]any{"need": 0.0, "work": 0.0, "done": 0.0, "archived": 0.0, "spent": 0.0, "spentKnown": true, "spentPartial": false}
 	if !reflect.DeepEqual(d["totals"], want) {
 		t.Fatalf("totals %v", d["totals"])
 	}
@@ -168,7 +168,7 @@ func TestUIDataFiltersMatchTheBoardWhileGoalsAndTotalsCountEverySession(t *testi
 		t.Fatalf("project filter %v, want %v", got, want)
 	}
 
-	if want := map[string]any{"need": 1.0, "work": 1.0, "done": 2.0, "spent": 4.0, "spentKnown": true, "spentPartial": false}; !reflect.DeepEqual(d["totals"], want) {
+	if want := map[string]any{"need": 1.0, "work": 1.0, "done": 2.0, "archived": 0.0, "spent": 4.0, "spentKnown": true, "spentPartial": false}; !reflect.DeepEqual(d["totals"], want) {
 		t.Fatalf("totals %v, want %v", d["totals"], want)
 	}
 	goals := d["goals"].([]any)

@@ -25,6 +25,7 @@ var uiComponentRoles = map[string]string{
 	"sb.stateDot": "the session's state icon",
 	"sb.inbox":    "the Needs-you cards; a wall without one gets the Go inbox at the top",
 	"sb.limits":   "the usage limits bar",
+	"sb.goals":    "the goals strip: a chip per goal that filters the wall to it, a chip for the done goals, and an N archived chip that opens the archive; a board without one has no goals strip",
 }
 
 var uiPropKindDocs = map[uiscript.PropKind]string{
@@ -170,6 +171,7 @@ func (uiDryActor) uiClearFilter()              {}
 func (uiDryActor) uiStopSession(*Agent)        {}
 func (uiDryActor) uiRemoveSession(*Agent)      {}
 func (uiDryActor) uiMarkGoalDone(string)       {}
+func (uiDryActor) uiOpenArchive()              {}
 
 func (m *mcpServer) uiDryRender(ui *uiscript.Interface) []string {
 	v := &View{hub: m.hub, set: m.hub.Settings(), tiles: map[*Agent]*tile{}}

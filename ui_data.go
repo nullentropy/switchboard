@@ -112,7 +112,7 @@ func uiData(h *Hub, vs uiViewState) map[string]any {
 		"groups":   groups,
 		"goals":    goals,
 		"totals": map[string]any{
-			"need": float64(count["need"]), "work": float64(count["work"]), "done": float64(count["done"]),
+			"need": float64(count["need"]), "work": float64(count["work"]), "done": float64(count["done"]), "archived": float64(len(h.Archived())),
 			"spent": spent.known, "spentKnown": !spent.unknown(), "spentPartial": spent.unknowns && spent.some,
 		},
 		"load": map[string]any{

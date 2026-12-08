@@ -213,6 +213,7 @@ func (v *View) mountBoard(data map[string]any, notes []*caution.Node) {
 		v.showBoard(notes)
 		return
 	}
+	v.uiGoals = nil
 	out, err := renderUI(v, v, slot, data, nil)
 	if err != nil {
 		v.showBoard(append([]*caution.Node{uiNotice(v.ui.name, "board", err.Error())}, notes...))
@@ -221,6 +222,9 @@ func (v *View) mountBoard(data map[string]any, notes []*caution.Node) {
 	holder := v.wall.Add(caution.VStack().Gap(0).Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).NoFade())
 	v.boardPark.Add(v.boardStack)
 	v.fillBoard(nil)
+	if v.uiGoals != nil {
+		v.uiGoals.Add(v.goals)
+	}
 	if !v.ui.inbox {
 		if inbox := v.sections[0].node; inbox.Parent() != nil {
 			holder.Add(caution.VStack().Pad(wallPad).Align("stretch")).Add(inbox)
@@ -281,6 +285,7 @@ func (v *View) uiFilterGoal(goal string) {
 func (v *View) uiClearFilter()           { v.clearFilter() }
 func (v *View) uiStopSession(a *Agent)   { v.confirmEnd(a) }
 func (v *View) uiRemoveSession(a *Agent) { v.confirmRemove(a) }
+func (v *View) uiOpenArchive()           { v.openArchived() }
 
 func (v *View) uiAnswer(a *Agent, allow, always bool) {
 	s := a.Snapshot()

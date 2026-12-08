@@ -54,7 +54,7 @@ type View struct {
 	root, body, wall, empty    *caution.Node
 	area, field                *caution.Node
 	boardStack, boardPark      *caution.Node
-	goals                      *caution.Node
+	goals, uiGoals             *caution.Node
 	goalChips                  map[string]*goalChip
 	goalLines                  []*caution.Node
 	briefs                     *caution.Node

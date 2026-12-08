@@ -442,6 +442,7 @@ const demoInterface = `{"name": "Focus", "slots": {
     {"type": "sb.limits"}
   ]},
   "board": {"type": "vstack", "props": {"gap": 10, "pad": 22, "align": "stretch"}, "kids": [
+    {"type": "sb.goals"},
     {"type": "sb.inbox"},
     {"type": "label", "text": "GOALS", "props": {"fontSize": 11, "weight": 700, "color": "$inkDim"}},
     {"type": "panel", "each": "goals", "as": "g", "if": "!g.done", "props": {"height": 44, "bg": "$panel", "radius": 6},

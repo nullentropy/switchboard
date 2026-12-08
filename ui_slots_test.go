@@ -198,3 +198,16 @@ func TestUISlotsDangerousActionsAskFirst(t *testing.T) {
 		t.Fatal("a goal that is gone should do nothing")
 	}
 }
+
+func TestUISlotsGoals(t *testing.T) {
+	plain := uiSlotFixture(t, true, map[string]string{"Everything": uiSlotsAll}, "Everything")
+	if uiHasText(wallTexts(plain.v), "Find the Question") {
+		t.Fatalf("a board with no sb.goals should have no goals strip: %v", wallTexts(plain.v))
+	}
+	ui := `{"name": "Goals", "slots": {"board": {"type": "vstack", "kids": [{"type": "label", "text": "BOARD"}, {"type": "sb.goals"}]}}}`
+	w := uiSlotFixture(t, true, map[string]string{"Goals": ui}, "Goals")
+	w.v.layoutBoard()
+	if wall := wallTexts(w.v); uiCount(wall, "Find the Question") != 1 {
+		t.Fatalf("sb.goals should show the goals strip once: %v", wall)
+	}
+}

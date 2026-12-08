@@ -33,6 +33,7 @@ type uiActor interface {
 	uiStopSession(a *Agent)
 	uiRemoveSession(a *Agent)
 	uiMarkGoalDone(goal string)
+	uiOpenArchive()
 }
 
 type uiRenderer struct {
@@ -98,6 +99,8 @@ func uiDo(act uiActor, h *Hub, a uiscript.Action) {
 		act.uiClearFilter()
 	case "mark_goal_done":
 		act.uiMarkGoalDone(a.Goal)
+	case "open_archive":
+		act.uiOpenArchive()
 	}
 }
 
@@ -661,6 +664,8 @@ func (r *uiRenderer) component(n *uiscript.Node, sc *uiscript.Scope) (*caution.N
 		return r.inbox(sc)
 	case "sb.limits":
 		return r.limits(), nil
+	case "sb.goals":
+		return r.goals(), nil
 	}
 	a, err := r.agent(n, sc)
 	if err != nil {
@@ -806,6 +811,15 @@ func (r *uiRenderer) inbox(sc *uiscript.Scope) (*caution.Node, error) {
 		hints([][2]string{{"A  " + platform.ModLabel + "Y", "allow"}, {"D  " + platform.ShiftLabel + platform.ModLabel + "D", "deny"}, {platform.ShiftLabel + "A  " + platform.ShiftLabel + platform.ModLabel + "Y", "always"}, {platform.ModLabel + "J", "next"}, {"Enter", "open"}}),
 	)
 	return box.Kids(head, body), nil
+}
+
+func (r *uiRenderer) goals() *caution.Node {
+	box := caution.VStack().Align("start")
+	if r.v.goals != nil {
+		box.Add(r.v.goals)
+		r.v.uiGoals = box
+	}
+	return box
 }
 
 func (r *uiRenderer) limits() *caution.Node {
