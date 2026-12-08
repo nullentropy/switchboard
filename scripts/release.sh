@@ -33,6 +33,10 @@ case $version in
 	exit 1
 	;;
 esac
+if ! grep -Eq "^## v?$(printf '%s' "$version" | sed 's/\./\\./g')[[:space:]]*\$" CHANGELOG.md; then
+	echo "CHANGELOG.md has no '## $version' section; rename Unreleased to it before releasing" >&2
+	exit 1
+fi
 
 out="$root/release"
 work=$(mktemp -d)

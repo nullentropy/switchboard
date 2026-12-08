@@ -357,6 +357,12 @@ func (p *settingsPane) general() {
 			p.s.v.closeDialog()
 			p.s.v.startTour()
 		}))
+	p.section("What's new", "")
+	p.row("Release notes", "What changed in each version of Switchboard.",
+		caution.Button("What's new").OnClick(func() {
+			p.s.v.closeDialog()
+			p.s.v.showAllNews()
+		}))
 	p.section("Sound", "")
 	p.toggle("Play a sound when a session needs you", "Plays a soft tone when a session asks a question or waits for approval.",
 		func(s Settings) bool { return s.Sounds }, func(s *Settings, b bool) { s.Sounds = b })

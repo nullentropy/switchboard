@@ -1,0 +1,28 @@
+# Changelog
+
+## Unreleased
+
+- Archived session search
+- Changelog display after update
+- Restarting to update now shows its progress
+
+## 0.31.0
+
+- New users get a tour of the product
+- The dispatcher can no longer be archived, ended or removed from the wall
+- Mod+1 to Mod+9 no longer switch sessions on the focus screen because the order
+  didn't line up with that view and it was confusing
+
+## 0.30.2
+
+- Fix for custom layouts to get the 'goals' slot they were missing
+- Small fixes to the 'new session' dialog... again
+
+## 0.30.1
+
+- Small fixes to the 'new session' dialog
+
+## 0.30.0
+
+- The 'new session' dialog has a new look
+- Fixed a drawing glitch in the archive list

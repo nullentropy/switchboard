@@ -58,6 +58,7 @@ type Settings struct {
 	Cloud             CloudSettings                `json:"cloud,omitzero"`
 	Operators         []Operator                   `json:"operators,omitempty"`
 	CleanUp           string                       `json:"cleanUp,omitempty"`
+	LastVersion       string                       `json:"lastVersion,omitempty"`
 }
 
 func (s Settings) cleanArchives() bool { return s.CleanUp != "remove" }

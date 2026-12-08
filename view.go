@@ -161,6 +161,7 @@ type View struct {
 	sample                     bool
 	top                        *caution.Node
 	tour                       *tour
+	newsChecked                bool
 }
 
 func mountView(hub *Hub, native bool) func(s *caution.Session) *caution.Node {
@@ -172,6 +173,7 @@ func mountView(hub *Hub, native bool) func(s *caution.Session) *caution.Node {
 		root := v.build()
 		hub.attach(v)
 		if hub.firstRun.Swap(false) {
+			hub.noteVersion()
 			v.startTour()
 		}
 		platform.ReportStarted()
@@ -891,6 +893,7 @@ func (v *View) showTotals() map[string]int {
 
 func (v *View) tick() {
 	v.checkCleanup(true)
+	v.checkNews()
 	for _, t := range v.tiles {
 		t.tickClock()
 	}

@@ -19,6 +19,9 @@ $Version = $Version -replace '^v', ''
 if ($Version -notmatch '^[0-9A-Za-z.-]+$') {
 	throw "bad version: $Version"
 }
+if (-not (Select-String -Path CHANGELOG.md -Pattern ('^## v?' + [regex]::Escape($Version) + '\s*$') -Quiet)) {
+	throw "CHANGELOG.md has no '## $Version' section; rename Unreleased to it before releasing"
+}
 
 $out = Join-Path $root 'release'
 $work = Join-Path ([IO.Path]::GetTempPath()) ('switchboard-' + [guid]::NewGuid())
