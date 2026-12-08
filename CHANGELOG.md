@@ -6,6 +6,7 @@
 - Changelog display after update
 - Restarting to update now shows its progress
 - Don't show the operators select if none are involved
+- Adds a better view of what subagents are doing
 
 ## 0.31.0
 

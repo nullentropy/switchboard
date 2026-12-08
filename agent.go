@@ -94,6 +94,7 @@ const (
 )
 
 type Entry struct {
+	ID        string
 	Kind      EntryKind
 	Text      string
 	Tool      string
@@ -1270,7 +1271,7 @@ func (a *Agent) think() {
 }
 
 func (a *Agent) toolStart(id, name, summary, station string) {
-	e := Entry{Kind: EntryTool, Tool: name, Text: summary}
+	e := Entry{ID: id, Kind: EntryTool, Tool: name, Text: summary}
 	if !a.replaying {
 		e.Start = time.Now()
 	}

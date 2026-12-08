@@ -772,6 +772,7 @@ func (v *View) bindKeys() {
 			switch {
 			case v.askSend != nil:
 				v.askSend()
+			case v.focus != nil && v.focus.subv != nil:
 			case v.focus != nil:
 				v.focus.composer.Focus()
 			case v.sel != nil:
@@ -811,6 +812,8 @@ func (v *View) bindKeys() {
 			v.focus.term.close()
 		case v.browserOpen():
 			v.focus.web.close()
+		case v.focus != nil && v.focus.subv != nil:
+			v.focus.subv.back()
 		case v.focus != nil && v.focus.editing != 0:
 			v.focus.cancelEdit()
 		case v.focus != nil && v.focus.chg.isOpen():

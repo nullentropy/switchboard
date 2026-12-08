@@ -29,21 +29,36 @@ func TestSubTail(t *testing.T) {
 		f.WriteString(s)
 		f.Close()
 	}
-	write(`{"type":"user","message":{"content":"Find the answer"}}` + "\n" +
-		`{"type":"assistant","message":{"content":[{"type":"text","text":"Asking Deep Thought."},{"type":"tool_use","name":"Bash","input":{"command":"deep-thought --ask"}}]}}` + "\n" +
-		`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/heart/of`)
-	tl := &subTail{file: file, jsonl: true}
-	if _, err := tl.poll(context.Background()); err != nil {
+	write("one\ntwo\nthr")
+	tl := &subTail{file: file}
+	lines, _, err := tl.poll(context.Background())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tl.steps) != 2 || tl.steps[0].Text != "Asking Deep Thought." || tl.steps[1].Tool != "Bash" || tl.steps[1].Text != "deep-thought --ask" {
-		t.Fatalf("steps = %+v", tl.steps)
+	if len(lines) != 2 || string(lines[1]) != "two" || string(tl.part) != "thr" {
+		t.Fatalf("lines = %q part = %q", lines, tl.part)
 	}
-	write(`/gold.txt"}}]}}` + "\n")
-	if _, err := tl.poll(context.Background()); err != nil {
-		t.Fatal(err)
+	write("ee\n")
+	lines, _, _ = tl.poll(context.Background())
+	if len(lines) != 1 || string(lines[0]) != "three" {
+		t.Fatalf("after append = %q", lines)
 	}
-	if len(tl.steps) != 3 || tl.steps[2].Tool != "Read" {
-		t.Fatalf("after append = %+v", tl.steps)
+	os.WriteFile(file, []byte("new\n"), 0o600)
+	lines, reset, _ := tl.poll(context.Background())
+	if !reset || len(lines) != 1 || string(lines[0]) != "new" {
+		t.Fatalf("after truncate = %q reset = %v", lines, reset)
+	}
+}
+
+func TestSubViewReplaysASidechainTranscript(t *testing.T) {
+	sv := &subView{shadow: &Agent{hub: &Hub{}, toolIdx: map[string]int{}}}
+	sv.apply([][]byte{
+		[]byte(`{"isSidechain":true,"type":"user","message":{"role":"user","content":"Find the answer"}}`),
+		[]byte(`{"isSidechain":true,"type":"assistant","message":{"content":[{"type":"text","text":"Asking Deep Thought."},{"type":"tool_use","id":"toolu_dt","name":"Bash","input":{"command":"deep-thought --ask"}}]}}`),
+		[]byte(`{"isSidechain":true,"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_dt","content":"42"}]}}`),
+	}, false)
+	es := sv.shadow.Snapshot().Entries
+	if len(es) != 3 || es[0].Kind != EntryUser || es[0].From != "parent" || es[1].Text != "Asking Deep Thought." || es[2].ID != "toolu_dt" || es[2].Detail != "42" {
+		t.Fatalf("entries = %+v", es)
 	}
 }

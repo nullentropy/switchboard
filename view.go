@@ -554,12 +554,14 @@ func (v *View) focusInput() {
 		return
 	}
 	v.closeDialog()
+	v.focus.dropSubs()
 	v.focus.composer.Focus()
 }
 
 func (v *View) focusCommand() {
 	if v.focus != nil && v.focus.a == v.hub.Dispatcher {
 		v.closeDialog()
+		v.focus.dropSubs()
 		v.focus.composer.Focus()
 		return
 	}

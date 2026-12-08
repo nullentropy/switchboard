@@ -246,7 +246,7 @@ func (t *tile) showStatusHit(s Snapshot) {
 	if hit {
 		a := t.a
 		t.statBox.Add(caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Show what it is doing").
-			OnPick(func(_, _ float64, _ *caution.Node) { t.v.select_(a); t.v.openFocus(a); t.v.openSubs(a, "") }))
+			OnPick(func(_, _ float64, _ *caution.Node) { t.v.select_(a); t.v.openSubs(a, "") }))
 		return
 	}
 	for _, k := range kids[1:] {

@@ -70,7 +70,11 @@ func (f *focusView) drawWidget(sh *shown, e Entry) {
 	sh.wid = e.Widget.ID
 	sh.body.Clear()
 	a := f.a
-	sh.body.Add(f.widgetCard(e, func(ans widget.Answer) { go a.AnswerWidget(e.Widget.ID, ans) }))
+	answer := func(ans widget.Answer) { go a.AnswerWidget(e.Widget.ID, ans) }
+	if f.host != nil {
+		answer = func(widget.Answer) {}
+	}
+	sh.body.Add(f.widgetCard(e, answer))
 }
 
 func (f *focusView) widgetCard(e Entry, answer func(widget.Answer)) *caution.Node {

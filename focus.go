@@ -91,6 +91,9 @@ type focusView struct {
 	memOpen    bool
 	memList    []opmem.Entry
 	archived   bool
+	subv       *subView
+	host       *subView
+	workRows   map[string]*caution.Node
 }
 
 type workTimer struct {
@@ -584,20 +587,7 @@ func (f *focusView) update(s Snapshot) {
 	f.busy.set(s)
 	f.activity.SetColor(map[bool]string{true: tok, false: "$inkDim"}[s.State == NeedsYou || s.State == Failed || s.State == Interrupted || s.State == Waiting || s.State == Background])
 	f.showWork(s.Subs)
-
-	if !f.opened || s.Cleared != f.cleared {
-		f.opened, f.cleared = true, s.Cleared
-		f.startFeed(s.Entries)
-	}
-	for i, e := range s.Entries {
-		if i >= len(f.shown) {
-			f.shown = append(f.shown, f.addEntry(s.Entries, i))
-			continue
-		}
-		if f.shown[i].built() && f.shown[i].rev != e.Rev {
-			f.refreshEntry(&f.shown[i], e)
-		}
-	}
+	f.syncFeed(s)
 	f.markRestores(s.Meta.Checkpoints)
 
 	f.showQueued(s.Queued, s.State)
@@ -618,6 +608,22 @@ func (f *focusView) update(s Snapshot) {
 		}
 	}
 	f.tickClock()
+}
+
+func (f *focusView) syncFeed(s Snapshot) {
+	if !f.opened || s.Cleared != f.cleared {
+		f.opened, f.cleared = true, s.Cleared
+		f.startFeed(s.Entries)
+	}
+	for i, e := range s.Entries {
+		if i >= len(f.shown) {
+			f.shown = append(f.shown, f.addEntry(s.Entries, i))
+			continue
+		}
+		if f.shown[i].built() && f.shown[i].rev != e.Rev {
+			f.refreshEntry(&f.shown[i], e)
+		}
+	}
 }
 
 func (sh *shown) built() bool { return sh.body != nil }
@@ -721,7 +727,7 @@ func (f *focusView) showWork(subs []Sub) {
 	}
 	f.workKey = key
 	f.work.Clear()
-	f.workTimers, f.workSteps = nil, nil
+	f.workTimers, f.workSteps, f.workRows = nil, nil, map[string]*caution.Node{}
 	if len(subs) == 0 {
 		f.work.H(0)
 		return
@@ -744,9 +750,10 @@ func (f *focusView) showWork(subs []Sub) {
 		)
 		row := caution.Panel().H(20).Kids(line)
 		if f.subsOK {
-			id := s.ID
-			row.Add(caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Show its recent steps").
-				OnPick(func(_, _ float64, _ *caution.Node) { f.v.openSubs(f.a, id) }))
+			s := s
+			f.workRows[s.ID] = row
+			row.Add(caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Open it").
+				OnPick(func(_, _ float64, _ *caution.Node) { f.openSub(s, row) }))
 		}
 		rows.Add(row)
 	}
@@ -861,6 +868,8 @@ func (f *focusView) addEntry(es []Entry, i int) shown {
 			text = strings.TrimSpace(strings.TrimPrefix(text, "[switchboard]"))
 		case "dispatcher":
 			gutter.SetText("Dispatcher").SetColor("$accent")
+		case "parent":
+			gutter.SetText("Parent").SetColor("$inkDim")
 		default:
 			gutter.SetText("You").SetColor("$accent")
 		}
@@ -960,7 +969,13 @@ func (f *focusView) addTool(e Entry, idx int) shown {
 	stat := caution.RichText().FontSize(11).W(0)
 	hit := caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Show the output").
 		OnPick(func(_, _ float64, _ *caution.Node) { f.toggle(idx) })
-	row := caution.Panel().H(22).Kids(
+	var row *caution.Node
+	if (e.Tool == "Agent" || e.Tool == "Task") && e.ID != "" && f.subsOK {
+		s := Sub{ID: e.ID, Kind: "agent", Desc: text, BG: e.BG}
+		hit = caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Open this sub-agent").
+			OnPick(func(_, _ float64, _ *caution.Node) { f.openSub(s, row) })
+	}
+	row = caution.Panel().H(22).Kids(
 		mark.box.Anchor(caution.A{Left: px(-2), CenterY: px(0)}),
 		name.Anchor(caution.A{Left: px(20), CenterY: px(0)}),
 		sum.Anchor(caution.A{Left: px(84), Right: px(60), CenterY: px(0)}),
@@ -1049,7 +1064,7 @@ func (f *focusView) showStat(sh *shown, e Entry) {
 }
 
 func (f *focusView) showDiff(sh *shown, e Entry) *diffView {
-	if f.a != f.v.hub.Dispatcher {
+	if f.a != f.v.hub.Dispatcher && f.host == nil {
 		f.v.hub.ensureChanges(f.a)
 	}
 	lines, spots, more := inlineSpots(e.Diff, f.inlineNotes(e.Diff))
