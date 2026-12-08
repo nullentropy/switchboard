@@ -850,6 +850,9 @@ func (v *View) filterGoal(name string) {
 }
 
 func (v *View) confirmEnd(a *Agent) {
+	if a == v.hub.Dispatcher {
+		return
+	}
 	title := a.Snapshot().Meta.Title
 	text := "This stops its process. Its conversation stays, and the next message picks it up again."
 	if a.reflecting() {
@@ -935,23 +938,23 @@ func (v *View) paletteItems() []paletteItem {
 			paletteItem{"Deny what it asks", "D  " + platform.ShiftLabel + platform.ModLabel + "D", icFail, func() { v.answer(false, false) }, g},
 			paletteItem{"Interrupt the turn", platform.ModLabel + ".", icPause, a.Interrupt, g},
 			paletteItem{"Rename", "R", icCircle, func() { v.openRename(a) }, g},
-			paletteItem{"End the session", "", icCircle, func() { v.confirmEnd(a) }, g},
-			paletteItem{"Archive the session", "", icArchive, func() { v.archiveSession(a) }, g},
-			paletteItem{"Remove from the wall", platform.ModLabel + platform.BackspaceLabel, icCircle, func() { v.confirmRemove(a) }, g},
 		)
+		if a != v.hub.Dispatcher {
+			items = append(items,
+				paletteItem{"End the session", "", icCircle, func() { v.confirmEnd(a) }, g},
+				paletteItem{"Archive the session", "", icArchive, func() { v.archiveSession(a) }, g},
+				paletteItem{"Remove from the wall", platform.ModLabel + platform.BackspaceLabel, icCircle, func() { v.confirmRemove(a) }, g},
+			)
+		}
 		items = append(items, v.hostItems(a, g)...)
 	}
 	items = append(items, v.hostActions()...)
 	items = append(items, v.operatorPaletteItems()...)
-	for i, a := range v.shown {
+	for _, a := range v.shown {
 		a := a
 		s := a.Snapshot()
-		hint := ""
-		if i < 9 {
-			hint = fmt.Sprintf("%s%d", platform.ModLabel, i+1)
-		}
 		items = append(items, paletteItem{s.Meta.Title + "  ·  " + providerName(s.Meta.Provider) + "  ·  " + s.State.String(),
-			hint, stateIcon(s.State), func() { v.select_(a); v.openFocus(a) }, "Sessions"})
+			"", stateIcon(s.State), func() { v.select_(a); v.openFocus(a) }, "Sessions"})
 	}
 	open, done := v.goalRows()
 	for _, g := range open {
@@ -1119,6 +1122,9 @@ func (v *View) gatherRemoveFacts(a *Agent, m Meta) removeFacts {
 }
 
 func (v *View) confirmRemove(a *Agent) {
+	if a == v.hub.Dispatcher {
+		return
+	}
 	m := a.Snapshot().Meta
 	if m.Host == "" {
 		v.showRemove(a, m, v.gatherRemoveFacts(a, m))

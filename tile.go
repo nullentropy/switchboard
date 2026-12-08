@@ -103,6 +103,9 @@ func (v *View) sessionMenu(a *Agent) []caution.ContextItem {
 		items = append(items, caution.ContextItem{Title: "Stage this session's changes", OnPick: func() { v.stageSession(a) }})
 	}
 	items = append(items, v.finishMenu(a)...)
+	if a == v.hub.Dispatcher {
+		return append(items, caution.ContextItem{Sep: true}, caution.ContextItem{Title: "Interrupt", OnPick: a.Interrupt})
+	}
 	return append(items, []caution.ContextItem{
 		{Sep: true},
 		{Title: "Interrupt", OnPick: a.Interrupt},

@@ -179,6 +179,7 @@ func newHub(bins map[string]string, path string) *Hub {
 				h.doneGoals[g] = s.DoneAt[g]
 			}
 			if s.Dispatcher != nil {
+				s.Dispatcher.Archived = time.Time{}
 				h.Dispatcher = newAgent(h, *s.Dispatcher)
 				if t := s.Drafts[s.Dispatcher.ID]; t != "" {
 					h.drafts[h.Dispatcher] = Draft{Text: t}
@@ -219,6 +220,9 @@ func newHub(bins map[string]string, path string) *Hub {
 				}
 			}
 			for _, m := range s.Archived {
+				if s.Dispatcher != nil && m.ID == s.Dispatcher.ID {
+					continue
+				}
 				h.archived = append(h.archived, newAgent(h, m))
 			}
 		}
@@ -438,6 +442,9 @@ func titleFrom(prompt, dir string) string {
 }
 
 func (h *Hub) Remove(a *Agent, dropWorktree bool) {
+	if a == h.Dispatcher {
+		return
+	}
 	if dropWorktree && h.worktreeHeir(a, a.Snapshot().Meta) != nil {
 		dropWorktree = false
 	}

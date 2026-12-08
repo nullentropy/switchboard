@@ -37,7 +37,7 @@ func TestAHiddenCommandCannotBeAllowedFromTheKeyboardUntilExpanded(t *testing.T)
 	a.State = NeedsYou
 	a.Pending = []*Pending{{ReqID: "42", Tool: "Bash", Summary: cmd, Input: map[string]any{"command": cmd}, CanAlways: true}}
 	a.mu.Unlock()
-	v := &View{tiles: map[*Agent]*tile{}}
+	v := &View{hub: &Hub{}, tiles: map[*Agent]*tile{}}
 	tl := newTile(v, a)
 	v.tiles[a], v.sel = tl, a
 	tl.update(a.Snapshot())
@@ -66,7 +66,7 @@ func TestDenyStillWorksFromTheKeyboardWhenTheCommandIsCut(t *testing.T) {
 	a.State = NeedsYou
 	a.Pending = []*Pending{{ReqID: "42", Tool: "Bash", Summary: cmd, Input: map[string]any{"command": cmd}}}
 	a.mu.Unlock()
-	v := &View{tiles: map[*Agent]*tile{}}
+	v := &View{hub: &Hub{}, tiles: map[*Agent]*tile{}}
 	tl := newTile(v, a)
 	v.tiles[a], v.sel = tl, a
 	tl.update(a.Snapshot())

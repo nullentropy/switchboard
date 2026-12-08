@@ -329,13 +329,18 @@ func (f *focusView) headEnds(snap Snapshot) []*caution.Node {
 			caution.Button("Remove…").W(labelW("Remove…", 13, 600) + 32).OnClick(func() { f.v.confirmRemove(a) }),
 		}
 	}
-	return append(f.talkHeader(snap),
+	ends := append(f.talkHeader(snap),
 		f.chg.chip,
 		f.term.chip,
 		f.web.chip,
 		f.effortBox,
 		f.modeSel.W(modeW(snap)),
 		iconButton(icPause, "Interrupt the turn ("+platform.ModLabel+".)", a.Interrupt),
+	)
+	if a == f.v.hub.Dispatcher {
+		return ends
+	}
+	return append(ends,
 		iconButton(icArchive, "Archive…", func() { f.v.archiveSession(a) }),
 		iconButton(icPower, "End session…", func() { f.v.confirmEnd(a) }),
 	)

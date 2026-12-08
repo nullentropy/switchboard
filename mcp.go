@@ -1096,6 +1096,9 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		if err != nil {
 			return "", err
 		}
+		if a == m.hub.Dispatcher {
+			return "", fmt.Errorf("the dispatcher cannot be stopped")
+		}
 		if err := reachable(a); err != nil {
 			return "", err
 		}
@@ -1109,6 +1112,9 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		a, err := m.find(str("session"))
 		if err != nil {
 			return "", err
+		}
+		if a == m.hub.Dispatcher {
+			return "", fmt.Errorf("the dispatcher cannot be archived")
 		}
 		if err := reachable(a); err != nil {
 			return "", err
@@ -1135,6 +1141,9 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		a, err := m.findAny(str("session"))
 		if err != nil {
 			return "", err
+		}
+		if a == m.hub.Dispatcher {
+			return "", fmt.Errorf("the dispatcher cannot be removed")
 		}
 		if err := reachable(a); err != nil {
 			return "", err

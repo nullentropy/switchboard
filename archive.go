@@ -22,6 +22,9 @@ func (h *Hub) isArchived(a *Agent) bool {
 }
 
 func (h *Hub) Archive(a *Agent) {
+	if a == h.Dispatcher {
+		return
+	}
 	h.wrapUp(a, "archived", func() { h.archive(a) }, false)
 }
 
@@ -136,6 +139,9 @@ func (h *Hub) readArchived(a *Agent) {
 }
 
 func (v *View) archiveSession(a *Agent) {
+	if a == v.hub.Dispatcher {
+		return
+	}
 	s := a.Snapshot()
 	if finished(s.State) && !a.reflecting() && !a.reflectsOnEnd() {
 		go v.hub.Archive(a)
