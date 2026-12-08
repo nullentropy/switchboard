@@ -5,6 +5,7 @@
 - Archived session search
 - Changelog display after update
 - Restarting to update now shows its progress
+- Don't show the operators select if none are involved
 
 ## 0.31.0
 

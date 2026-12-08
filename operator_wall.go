@@ -99,16 +99,27 @@ func (v *View) syncOperatorUI() {
 	v.syncOperators()
 }
 
+func (v *View) wallOperators() []Operator {
+	var ops []Operator
+	for _, o := range v.set.Operators {
+		if slices.ContainsFunc(v.order, func(a *Agent) bool {
+			t := v.tiles[a]
+			return t != nil && t.snap.Meta.Operator == o.ID
+		}) {
+			ops = append(ops, o)
+		}
+	}
+	return ops
+}
+
 func (v *View) syncOperators() {
 	if v.opBox == nil {
 		return
 	}
-	ops := v.set.Operators
-	if v.opOnly != "" {
-		if _, ok := v.set.operator(v.opOnly); !ok {
-			v.opOnly = ""
-			v.layoutWall()
-		}
+	ops := v.wallOperators()
+	if v.opOnly != "" && !slices.ContainsFunc(ops, func(o Operator) bool { return o.ID == v.opOnly }) {
+		v.opOnly = ""
+		v.layoutWall()
 	}
 	var keys []string
 	for _, o := range ops {
@@ -130,7 +141,7 @@ func (v *View) syncOperators() {
 }
 
 func (v *View) operatorSelect() *caution.Node {
-	ops := v.set.Operators
+	ops := v.wallOperators()
 	opts := []string{"All operators"}
 	for _, o := range ops {
 		opts = append(opts, o.Name)
@@ -148,7 +159,7 @@ func (v *View) operatorSelect() *caution.Node {
 }
 
 func (v *View) opIndex() int {
-	if i := slices.IndexFunc(v.set.Operators, func(o Operator) bool { return o.ID == v.opOnly }); i >= 0 && v.opOnly != "" {
+	if i := slices.IndexFunc(v.wallOperators(), func(o Operator) bool { return o.ID == v.opOnly }); i >= 0 && v.opOnly != "" {
 		return i + 1
 	}
 	return 0

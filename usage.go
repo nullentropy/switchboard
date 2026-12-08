@@ -390,7 +390,7 @@ func (v *View) openUsage() {
 		box.Add(sel.W(240))
 		h += 72
 	}
-	if len(v.set.Operators) > 0 {
+	if len(v.wallOperators()) > 0 {
 		box.Add(caution.Label("Operator").FontSize(12).Weight(600).Color("$ink"))
 		box.Add(v.operatorSelect().W(240))
 		h += 72
