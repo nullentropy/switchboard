@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	caution "github.com/nullentropy/caution"
@@ -165,6 +166,8 @@ func (v *View) archiveSession(a *Agent) {
 
 func (v *View) openArchived() {
 	if v.archScreen == nil {
+		v.archField = caution.TextField("").Placeholder("Search titles and prompts").
+			OnInput(func(q string) { v.archQuery = q; v.drawArchived() })
 		v.archList = caution.VStack().Gap(8).Pad(wallPad).Align("stretch").
 			Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
 		v.archScreen = caution.Panel().Bg("$bg").Anchor(fill()).Kids(caution.DockPanel().Anchor(fill()).Kids(
@@ -173,6 +176,10 @@ func (v *View) openArchived() {
 					caution.Button("Back").Tip("Back to the wall (Esc)").OnClick(v.closeArchived),
 					icon(icArchive, 16, "$inkDim"),
 					caution.Label("Archived sessions").FontSize(15).Weight(650),
+				),
+				caution.HStack().Gap(8).Align("center").W(320).Anchor(caution.A{Right: px(wallPad), CenterY: px(0)}).Kids(
+					icon(icSearch, 14, "$inkFaint"),
+					v.archField.Fill(1),
 				),
 				caution.Panel().H(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Bottom: px(0)}),
 			),
@@ -189,6 +196,7 @@ func (v *View) openArchived() {
 	if v.archScreen.Parent() == nil {
 		v.field.Add(v.archScreen)
 	}
+	v.archField.Focus()
 }
 
 func (v *View) closeArchived() {
@@ -228,8 +236,8 @@ func newestArchived(list []*Agent) []Snapshot {
 }
 
 type archRow struct {
-	node, where, left, ago *caution.Node
-	title                  string
+	node, text, where, snip, left, ago *caution.Node
+	title, shown                       string
 }
 
 func (v *View) drawArchived() {
@@ -251,9 +259,14 @@ func (v *View) drawArchived() {
 		byID[a.Snapshot().Meta.ID] = a
 	}
 	now := time.Now()
+	words := searchWords(v.archQuery)
 	rows := map[*Agent]*archRow{}
 	var kids []*caution.Node
 	for _, s := range newestArchived(list) {
+		ok, snip := searchSession(s, words)
+		if !ok {
+			continue
+		}
 		a, m := byID[s.Meta.ID], s.Meta
 		r := v.archRows[a]
 		if r == nil || r.title != m.Title {
@@ -263,11 +276,34 @@ func (v *View) drawArchived() {
 		r.where.SetText(archWhere(s))
 		r.left.SetText(left).Color(color)
 		r.ago.SetText("Archived " + agoLabel(m.Archived, now))
+		r.showSnippet(snip)
 		rows[a] = r
 		kids = append(kids, r.node)
 	}
 	v.archRows = rows
+	if len(kids) == 0 {
+		kids = append(kids, caution.VStack().Gap(6).Align("center").Pad(60).Kids(
+			icon(icSearch, 32, "$inkFaint"),
+			caution.Label("No archived sessions match").FontSize(17).Weight(650),
+			caution.Label(clip(strings.TrimSpace(v.archQuery), 80)).FontSize(13).Color("$inkDim"),
+		))
+	}
 	setKids(v.archList, kids)
+}
+
+func (r *archRow) showSnippet(s string) {
+	if s == r.shown {
+		return
+	}
+	r.shown = s
+	r.snip.Remove()
+	if s == "" {
+		r.node.H(60)
+		return
+	}
+	r.snip.SetText(s)
+	r.text.Add(r.snip)
+	r.node.H(80)
 }
 
 func archWhere(s Snapshot) string {
@@ -289,18 +325,20 @@ func (v *View) archRow(a *Agent, m Meta) *archRow {
 	r := &archRow{
 		title: m.Title,
 		where: caution.Label("").FontSize(12).Color("$inkDim"),
+		snip:  caution.Label("").FontSize(12).Color("$inkFaint"),
 		left:  caution.Label("").FontSize(12),
 		ago:   caution.Label("").FontSize(12).Color("$inkDim"),
 	}
+	r.text = caution.VStack().Gap(4).Fill(1).Clips().Kids(
+		caution.Label(clip(m.Title, 60)).FontSize(14).Weight(620),
+		r.where,
+	)
 	r.node = caution.Panel().H(60).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Clips().Kids(
 		caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(m.Title+"  ·  Read this session").
 			OnPick(func(_, _ float64, _ *caution.Node) { v.openArchivedSession(a) }),
 		caution.HStack().Gap(12).Align("center").Anchor(caution.A{Left: px(16), Right: px(12), CenterY: px(0)}).Kids(
 			icon(icArchive, 15, "$inkFaint"),
-			caution.VStack().Gap(4).Fill(1).Clips().Kids(
-				caution.Label(clip(m.Title, 60)).FontSize(14).Weight(620),
-				r.where,
-			),
+			r.text,
 			r.left,
 			r.ago,
 			caution.Button("Restore").Tip("Put "+m.Title+" back on the wall").OnClick(func() { go v.hub.Restore(a) }),

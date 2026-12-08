@@ -83,6 +83,8 @@ type View struct {
 	archChecked                map[*Agent]bool
 	archRows                   map[*Agent]*archRow
 	archEmpty                  *caution.Node
+	archField                  *caution.Node
+	archQuery                  string
 	emptyArch                  *caution.Node
 	emptyArchLabel             string
 	focus                      *focusView

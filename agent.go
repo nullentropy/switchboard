@@ -180,6 +180,7 @@ type Meta struct {
 	Shell        shellLines        `json:"shell,omitempty"`
 	Tools        map[string]string `json:"tools,omitempty"`
 	Brief        string            `json:"brief,omitempty"`
+	Prompt       string            `json:"prompt,omitempty"`
 	Held         bool              `json:"held,omitempty"`
 	Origins      map[string]string `json:"origins,omitempty"`
 	Operator     string            `json:"operator,omitempty"`
@@ -803,6 +804,13 @@ func (a *Agent) SendImages(text string, imgs []Image) { a.deliver(text, "", imgs
 
 func (a *Agent) deliver(text, from string, imgs []Image) {
 	text = strings.TrimSpace(text)
+	if text != "" && from != "switchboard" && !strings.HasPrefix(text, "[switchboard]") {
+		a.mu.Lock()
+		if a.Meta.Prompt == "" {
+			a.Meta.Prompt = text
+		}
+		a.mu.Unlock()
+	}
 	a.wakeHost(a.Snapshot().Meta.Host)
 	if a.Snapshot().Meta.Cloud != nil {
 		if len(imgs) > 0 {

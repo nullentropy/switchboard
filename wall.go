@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	caution "github.com/nullentropy/caution"
 	"github.com/nullentropy/caution/terminal/gfx"
@@ -1053,12 +1054,26 @@ func (v *View) openPalette() {
 			list.Add(caution.Label("Enter sends this to the dispatcher").FontSize(13).Color("$inkFaint").Pad(10))
 		}
 	}
+	archList := v.hub.Archived()
+	archived := newestArchived(archList)
+	byID := map[string]*Agent{}
+	for _, a := range archList {
+		byID[a.Snapshot().Meta.ID] = a
+	}
 	filter := func(q string) {
+		words := searchWords(q)
 		q = strings.ToLower(strings.TrimSpace(q))
 		matches = matches[:0]
 		for _, it := range all {
 			if q == "" || fuzzy(strings.ToLower(it.label), q) {
 				matches = append(matches, it)
+			}
+		}
+		for _, s := range archived {
+			if ok, _ := searchSession(s, words); ok && len(words) > 0 {
+				a := byID[s.Meta.ID]
+				matches = append(matches, paletteItem{s.Meta.Title + "  ·  Archived " + agoLabel(s.Meta.Archived, time.Now()),
+					"", icArchive, func() { v.openArchivedSession(a) }, "Archived"})
 			}
 		}
 		hi = 0
