@@ -16,7 +16,9 @@ var (
 	ruleRE    = regexp.MustCompile(`^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$`)
 )
 
-func markdownSpans(md string) []caution.Span {
+func markdownSpans(md string) []caution.Span { return (*fileLinker)(nil).markdown(md) }
+
+func (fl *fileLinker) markdown(md string) []caution.Span {
 	var out []caution.Span
 	lines := strings.Split(strings.TrimRight(md, "\n"), "\n")
 	inFence, inCode, inList := false, false, false
@@ -34,7 +36,7 @@ func markdownSpans(md string) []caution.Span {
 				inCode = true
 			}
 			if inCode {
-				out = append(out, linkSpans(caution.Span{Text: unindent(ln) + nl, Mono: true, Color: "$inkDim"})...)
+				out = append(out, fl.linkSpans(caution.Span{Text: unindent(ln) + nl, Mono: true, Color: "$inkDim"})...)
 				continue
 			}
 		}
@@ -43,7 +45,7 @@ func markdownSpans(md string) []caution.Span {
 			continue
 		}
 		if inFence {
-			out = append(out, linkSpans(caution.Span{Text: ln + nl, Mono: true, Color: "$inkDim"})...)
+			out = append(out, fl.linkSpans(caution.Span{Text: ln + nl, Mono: true, Color: "$inkDim"})...)
 			continue
 		}
 		if !blank(ln) && !indented(ln) {
@@ -54,7 +56,7 @@ func markdownSpans(md string) []caution.Span {
 			for end < len(lines) && strings.Contains(lines[end], "|") && !blank(lines[end]) {
 				end++
 			}
-			out = append(out, table(lines[i], lines[i+1], lines[i+2:end])...)
+			out = append(out, fl.table(lines[i], lines[i+1], lines[i+2:end])...)
 			if end < len(lines) {
 				out = append(out, caution.Span{Text: "\n", Mono: true})
 			}
@@ -62,14 +64,14 @@ func markdownSpans(md string) []caution.Span {
 			continue
 		}
 		if h := strings.TrimLeft(ln, "#"); len(h) < len(ln) && strings.HasPrefix(h, " ") {
-			out = append(out, linkSpans(caution.Span{Text: strings.TrimSpace(h) + nl, Bold: true})...)
+			out = append(out, fl.linkSpans(caution.Span{Text: strings.TrimSpace(h) + nl, Bold: true})...)
 			continue
 		}
 		if m := bulletRE.FindStringSubmatch(ln); m != nil {
 			out = append(out, caution.Span{Text: m[1] + "• ", Color: "$inkFaint"})
 			ln = ln[len(m[0]):]
 		}
-		out = append(out, inline(ln+nl)...)
+		out = append(out, fl.inline(ln+nl)...)
 	}
 	return out
 }
@@ -130,7 +132,7 @@ func cells(ln string) []string {
 	return append(out, strings.TrimSpace(b.String()))
 }
 
-func table(head, rule string, body []string) []caution.Span {
+func (fl *fileLinker) table(head, rule string, body []string) []caution.Span {
 	aligns := cells(rule)
 	n := len(cells(head))
 	var rows [][][]caution.Span
@@ -139,7 +141,7 @@ func table(head, rule string, body []string) []caution.Span {
 		row := make([][]caution.Span, n)
 		for c := range row {
 			if c < len(cs) {
-				row[c] = inline(cs[c])
+				row[c] = fl.inline(cs[c])
 			}
 		}
 		rows = append(rows, row)
@@ -197,41 +199,44 @@ func spanLen(spans []caution.Span) int {
 	return n
 }
 
-func inline(s string) []caution.Span {
+func (fl *fileLinker) inline(s string) []caution.Span {
 	var out []caution.Span
 	last := 0
 	for _, loc := range inlineRE.FindAllStringIndex(s, -1) {
 		if loc[0] > last {
-			out = append(out, textSpans(s[last:loc[0]])...)
+			out = append(out, fl.linkSpans(caution.Span{Text: s[last:loc[0]]})...)
 		}
 		tok := s[loc[0]:loc[1]]
 		switch {
 		case strings.HasPrefix(tok, "`"):
-			out = append(out, linkSpans(caution.Span{Text: tok[1 : len(tok)-1], Mono: true, Bg: "$codeBg"})...)
+			out = append(out, fl.linkSpans(caution.Span{Text: tok[1 : len(tok)-1], Mono: true, Bg: "$codeBg"})...)
 		case strings.HasPrefix(tok, "**"):
-			out = append(out, linkSpans(caution.Span{Text: tok[2 : len(tok)-2], Bold: true})...)
+			out = append(out, fl.linkSpans(caution.Span{Text: tok[2 : len(tok)-2], Bold: true})...)
 		default:
-			out = append(out, mdLink(tok))
+			out = append(out, fl.mdLink(tok))
 		}
 		last = loc[1]
 	}
 	if last < len(s) {
-		out = append(out, textSpans(s[last:])...)
+		out = append(out, fl.linkSpans(caution.Span{Text: s[last:]})...)
 	}
 	return out
 }
 
-func mdLink(tok string) caution.Span {
+func (fl *fileLinker) mdLink(tok string) caution.Span {
 	m := mdLinkRE.FindStringSubmatch(tok)
 	label, target := m[1], strings.TrimSpace(m[2])
 	if bare, _, titled := strings.Cut(target, " "); titled {
 		target = bare
 	}
 	target = strings.TrimSuffix(strings.TrimPrefix(target, "<"), ">")
-	if !openableURL(target) {
+	action, tip, ok := fl.target(target)
+	if !ok {
 		return caution.Span{Text: label}
 	}
-	return asLink(caution.Span{}, label, target)
+	sp := asLink(caution.Span{}, label, action)
+	sp.Tip = tip
+	return sp
 }
 
 func plain(md string) string {

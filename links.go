@@ -29,7 +29,9 @@ func openableURL(raw string) bool {
 func (v *View) openLink(raw string) {
 	if openableURL(raw) {
 		v.s.OpenURL(raw)
+		return
 	}
+	openFileLink(raw)
 }
 
 func trimURLTail(u string) string {

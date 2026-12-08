@@ -890,7 +890,7 @@ func (f *focusView) addEntry(es []Entry, i int) shown {
 		body.Add(caution.Label(e.Text).FontSize(12).Italic().Color("$inkFaint"))
 	case EntryAssistant:
 		gutter.SetText(f.name()).SetColor("$ink")
-		spans := markdownSpans(e.Text)
+		spans := newFileLinker(f.a.Snapshot().Meta).markdown(e.Text)
 		body.Add(linkText(spans, f.v.openLink).FontSize(14).Selectable())
 		f.list.Add(f.copyMenus(caution.HStack().Gap(12).Kids(gutter, body), e.Text, spans))
 		return shown{rev: e.Rev, gutter: gutter, body: body}
@@ -1267,7 +1267,7 @@ func (f *focusView) ask(p *Pending) {
 		plan, _ := p.Input["plan"].(string)
 		d := caution.Dialog("Review the plan").CardSize(720, 560).Kids(
 			caution.Scroll().Anchor(caution.A{Left: px(20), Right: px(20), Top: px(12), Bottom: px(64)}).Kids(
-				caution.VStack().Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).Kids(linkText(markdownSpans(plan), v.openLink).FontSize(14).Selectable()),
+				caution.VStack().Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).Kids(linkText(newFileLinker(a.Snapshot().Meta).markdown(plan), v.openLink).FontSize(14).Selectable()),
 			),
 			caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(18)}).Kids(
 				caution.Button("Keep planning").OnClick(func() { v.closeDialog(); a.Answer(p.ReqID, false, false, nil) }),
