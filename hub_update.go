@@ -163,7 +163,7 @@ func (h *Hub) restartWhenIdle() {
 		for h.idleRestart.Load() {
 			if !h.restartBusy() && h.idleRestart.CompareAndSwap(true, false) {
 				if err := h.RestartToUpdate(); err != nil {
-					h.each(func(v *View) { v.updateChanged(); v.restartFailed(err) })
+					h.each(func(v *View) { v.restartFailed(err) })
 				}
 				return
 			}
@@ -184,7 +184,14 @@ func (h *Hub) RestartToUpdate() error {
 	if h.restart == nil {
 		return errors.New("this window cannot restart Switchboard")
 	}
-	return h.restart()
+	if !h.restarting.CompareAndSwap(false, true) {
+		return nil
+	}
+	h.each(func(v *View) { v.updateChanged() })
+	err := h.restart()
+	h.restarting.Store(false)
+	h.each(func(v *View) { v.updateChanged() })
+	return err
 }
 
 func (h *Hub) setLaunchUpdateFailure(msg string) {

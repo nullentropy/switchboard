@@ -121,6 +121,7 @@ type Hub struct {
 	watchingUsage atomic.Bool
 	quitting      atomic.Bool
 	idleRestart   atomic.Bool
+	restarting    atomic.Bool
 	procMu        sync.Mutex
 	procs         map[*os.Process]struct{}
 	interrupted   []*Agent

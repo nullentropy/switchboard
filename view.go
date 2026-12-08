@@ -983,6 +983,8 @@ func expandHome(p string) string {
 func (v *View) updateChanged() {
 	v.s.Update(func() {
 		v.drawUpdate()
+		v.drawUpdateInline()
+		v.syncUpdateRestart()
 		v.refreshUI()
 	})
 }
@@ -990,7 +992,10 @@ func (v *View) updateChanged() {
 func (v *View) drawUpdate() {
 	v.updateBox.Clear()
 	v.updateLabel = ""
-	if tag := v.hub.UpdateReady(); tag != "" && v.hub.idleRestart.Load() {
+	if v.hub.restarting.Load() {
+		v.updateLabel = "Restarting…"
+		v.updateBox.Add(caution.Button(v.updateLabel).SetDisabled(true))
+	} else if tag := v.hub.UpdateReady(); tag != "" && v.hub.idleRestart.Load() {
 		v.updateLabel = "Restarts when idle"
 		v.updateBox.Add(caution.Button(v.updateLabel).Tip("Restarts into " + strings.TrimPrefix(tag, "v") + " once every session is idle").OnClick(v.restartToUpdate))
 	} else if tag != "" {
@@ -1011,6 +1016,7 @@ type updateRun struct {
 	err                    error
 	dlg, bar, pctLabel     *caution.Node
 	box, ctl               *caution.Node
+	readyDlg, restartBtn   *caution.Node
 }
 
 func (v *View) checkForUpdates()       { v.runUpdate(false, false) }
@@ -1113,9 +1119,10 @@ func (v *View) finishUpdate(tag string, ready bool, err error) {
 	case tag == "":
 		v.updateDialog("Switchboard is up to date.", have)
 	case ready:
+		u.restartBtn = v.restartButton(tag)
 		v.updateDialog("Switchboard "+next+" is ready", have+" Restart Switchboard to update.",
-			caution.Button("Later").OnClick(v.closeDialog),
-			caution.Button("Restart").Primary().OnClick(func() { v.confirmRestart(tag) }))
+			caution.Button("Later").OnClick(v.closeDialog), u.restartBtn)
+		u.readyDlg = v.dialog
 	default:
 		v.updateDialog("Switchboard "+next+" is available", have+" Automatic updates are off.",
 			caution.Button("Later").OnClick(v.closeDialog),
@@ -1165,12 +1172,31 @@ func (v *View) drawUpdateInline() {
 	switch {
 	case u.busy || u.err != nil || u.tag == "":
 	case u.ready:
-		tag := u.tag
-		u.ctl.Add(caution.Button("Restart").Primary().OnClick(func() { v.confirmRestart(tag) }))
+		u.ctl.Add(v.restartButton(u.tag))
 	default:
 		u.ctl.Add(caution.Button("Update").Primary().OnClick(v.downloadUpdateInline))
 	}
 	u.ctl.Add(caution.Button("Check now").OnClick(v.checkForUpdatesInline))
+}
+
+func (v *View) restartButton(tag string) *caution.Node {
+	b := caution.Button("Restart").Primary().OnClick(func() { v.confirmRestart(tag) })
+	if v.hub.restarting.Load() {
+		b.SetLabel("Restarting…").SetDisabled(true)
+	}
+	return b
+}
+
+func (v *View) syncUpdateRestart() {
+	u := &v.upd
+	if u.restartBtn == nil || v.dialog == nil || v.dialog != u.readyDlg {
+		return
+	}
+	if v.hub.restarting.Load() {
+		u.restartBtn.SetLabel("Restarting…").SetDisabled(true)
+	} else {
+		u.restartBtn.SetLabel("Restart").SetDisabled(false)
+	}
 }
 
 func plainUpdateErr(err error) string {
@@ -1215,12 +1241,14 @@ func (v *View) updateDialog(title, body string, buttons ...*caution.Node) {
 func (v *View) restartToUpdate() { v.confirmRestart(v.hub.UpdateReady()) }
 
 func (v *View) confirmRestart(tag string) {
-	if tag == "" {
+	if tag == "" || v.hub.restarting.Load() {
 		return
 	}
 	names := v.hub.midTurn()
 	if len(names) == 0 && !v.hub.restartBusy() {
-		v.closeDialog()
+		if v.dialog == nil || v.dialog != v.upd.readyDlg {
+			v.closeDialog()
+		}
 		go v.restartNow()
 		return
 	}
