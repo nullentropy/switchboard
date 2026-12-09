@@ -138,10 +138,6 @@ type View struct {
 	look                       themeLook
 	lookSet                    Settings
 	backdrop, overlay          *caution.Node
-	clean                      cleanPlan
-	cleanKey                   string
-	cleanAt                    time.Time
-	cleaning                   bool
 	recapping                  bool
 	recapKey                   string
 	recapList                  []goalRecap
@@ -776,10 +772,6 @@ func (v *View) settingsChanged() {
 		if v.settings != nil {
 			v.settings.refresh(set)
 		}
-		if v.clean.archive != set.cleanArchives() {
-			v.cleanKey = ""
-			v.checkCleanup(false)
-		}
 		if v.loadUI() {
 			v.applyUI()
 		} else {
@@ -821,7 +813,7 @@ func (v *View) applyTheme(set Settings) {
 
 func (v *View) refreshSummary() {
 	count := v.showTotals()
-	v.checkCleanup(false)
+	v.checkCleanup()
 	v.checkRecaps()
 	if !v.sample {
 		v.winTitle = windowTitle(count["need"])
@@ -894,7 +886,6 @@ func (v *View) showTotals() map[string]int {
 }
 
 func (v *View) tick() {
-	v.checkCleanup(true)
 	v.checkNews()
 	for _, t := range v.tiles {
 		t.tickClock()

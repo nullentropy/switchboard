@@ -2,106 +2,163 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	caution "github.com/nullentropy/caution"
+
+	"switchboard/platform"
 )
 
 type cleanSession struct {
 	a           *Agent
 	title, goal string
 	finished    bool
-	open        string
+	keep        []string
+}
+
+type cleanRow struct {
+	goal     string
+	sessions []cleanSession
 }
 
 type cleanPlan struct {
-	archive  bool
-	goals    []string
-	sessions []cleanSession
-	kept     []cleanSession
+	archive bool
+	rows    []cleanRow
 }
 
-func (p cleanPlan) any() bool { return len(p.goals)+len(p.sessions) > 0 }
+type cleanFacts struct {
+	open       string
+	openPR     string
+	pushedNoPR string
+	asks       bool
+	servers    []platform.Server
+	unchecked  []string
+}
 
-func planCleanup(list []cleanSession) cleanPlan {
-	var p cleanPlan
+func keepReasons(f cleanFacts) []string {
+	var out []string
+	if f.open != "" {
+		out = append(out, f.open)
+	}
+	if f.openPR != "" {
+		out = append(out, "open PR "+f.openPR)
+	}
+	if f.pushedNoPR != "" {
+		out = append(out, f.pushedNoPR+" is pushed with no PR")
+	}
+	if f.asks {
+		out = append(out, "its last reply asks you something")
+	}
+	for _, s := range f.servers {
+		out = append(out, s.Name+" is serving on port "+strconv.Itoa(s.Port))
+	}
+	if len(f.unchecked) > 0 {
+		out = append(out, "could not check "+andList(f.unchecked))
+	}
+	return out
+}
+
+func (r cleanRow) title() string {
+	if r.goal != "" {
+		return r.goal
+	}
+	return r.sessions[0].title
+}
+
+func (r cleanRow) reasons() []string {
+	var out []string
+	for _, s := range r.sessions {
+		for _, k := range s.keep {
+			if r.goal != "" {
+				k = s.title + ": " + k
+			}
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+func (r cleanRow) clear() bool { return len(r.reasons()) == 0 }
+
+func planCleanup(list []cleanSession) []cleanRow {
+	var rows []cleanRow
 	byGoal := map[string][]cleanSession{}
 	for _, s := range list {
 		if s.goal != "" {
 			byGoal[s.goal] = append(byGoal[s.goal], s)
-		} else if s.finished && s.open != "" {
-			p.kept = append(p.kept, s)
 		} else if s.finished {
-			p.sessions = append(p.sessions, s)
+			rows = append(rows, cleanRow{sessions: []cleanSession{s}})
 		}
 	}
 	for _, g := range slices.Sorted(maps.Keys(byGoal)) {
-		var unsaved []cleanSession
-		done := true
-		for _, s := range byGoal[g] {
-			done = done && s.finished
-			if s.open != "" {
-				unsaved = append(unsaved, s)
-			}
-		}
-		switch {
-		case !done:
-		case len(unsaved) > 0:
-			p.kept = append(p.kept, unsaved...)
-		default:
-			p.goals = append(p.goals, g)
+		if !slices.ContainsFunc(byGoal[g], func(s cleanSession) bool { return !s.finished }) {
+			rows = append(rows, cleanRow{goal: g, sessions: byGoal[g]})
 		}
 	}
-	byTitle := func(a, b cleanSession) int { return strings.Compare(a.title, b.title) }
-	slices.SortFunc(p.sessions, byTitle)
-	slices.SortFunc(p.kept, byTitle)
-	return p
+	sortRows(rows)
+	return rows
 }
 
-func (p cleanPlan) tip() string {
-	verb := map[bool]string{true: "archive", false: "remove"}[p.archive]
-	var lines []string
-	if len(p.goals) > 0 {
-		lines = append(lines, "Close "+andList(p.goals)+" and "+verb+" "+map[bool]string{true: "its", false: "their"}[len(p.goals) == 1]+" sessions.")
-	}
-	if len(p.sessions) > 0 {
-		var titles []string
-		for _, s := range p.sessions {
-			titles = append(titles, s.title)
+func sortRows(rows []cleanRow) {
+	slices.SortStableFunc(rows, func(a, b cleanRow) int {
+		if a.clear() != b.clear() {
+			return map[bool]int{true: -1, false: 1}[a.clear()]
 		}
-		lines = append(lines, strings.ToUpper(verb[:1])+verb[1:]+" "+andList(titles)+".")
-	}
-	if len(p.kept) > 0 {
-		var details []string
-		for _, s := range p.kept {
-			details = append(details, s.title+" has "+s.open)
-		}
-		lines = append(lines, "Left alone because of unsaved work: "+strings.Join(details, "; ")+".")
-	}
-	return strings.Join(lines, " ")
+		return strings.Compare(a.title(), b.title())
+	})
 }
 
-func keptReason(open string) string {
-	if strings.Contains(open, "could not check") {
-		return "could not be checked"
-	}
-	var reasons []string
-	for _, k := range [][2]string{{"uncommitted", "uncommitted changes"}, {"not merged", "unmerged commits"}, {"git-ignored", "ignored files"}} {
-		if strings.Contains(open, k[0]) {
-			reasons = append(reasons, k[1])
+var (
+	askPhrases = []string{"open question", "questions for you", "question for you", "decisions for you", "decision for you",
+		"decisions needed", "decision needed", "decisions to make", "needs a decision", "need a decision", "for you to decide",
+		"need your", "needs your", "your call", "let me know", "want me to", "would you like", "do you want", "should i ",
+		"please confirm", "before i proceed", "waiting on you", "awaiting your"}
+	askHeading = regexp.MustCompile(`(?i)^(#+|\*\*|__)\s*(open )?(decisions?|questions?)\b`)
+)
+
+func replyAsks(text string) bool {
+	lower := strings.ToLower(text)
+	for _, p := range askPhrases {
+		if strings.Contains(lower, p) {
+			return true
 		}
 	}
-	if len(reasons) == 0 {
-		return "unsaved work"
+	fence := false
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "```") {
+			fence = !fence
+			continue
+		}
+		if fence {
+			continue
+		}
+		if askHeading.MatchString(line) || strings.HasSuffix(strings.TrimRight(line, "*_)\" "), "?") {
+			return true
+		}
 	}
-	return andList(reasons)
+	return false
+}
+
+func lastReplyAsks(entries []Entry) bool {
+	for i := len(entries) - 1; i >= 0; i-- {
+		switch entries[i].Kind {
+		case EntryUser:
+			return false
+		case EntryAssistant:
+			return replyAsks(entries[i].Text)
+		}
+	}
+	return false
 }
 
 func andList(xs []string) string {
@@ -174,122 +231,286 @@ func ownFiles(files []fileWork, mine map[string]bool) []fileWork {
 	return out
 }
 
+func (h *Hub) branchState(m Meta) (openPR, pushedNoPR string, err error) {
+	if m.Worktree == "" || m.Repo == "" || m.Cloud != nil {
+		return "", "", nil
+	}
+	ops := metaOps(m)
+	out, err := ops.Git(worktreeTop(m), nil, "rev-parse", "--abbrev-ref", "HEAD")
+	branch := strings.TrimSpace(out)
+	if err != nil || branch == "" || branch == "HEAD" {
+		return "", "", err
+	}
+	remote := "refs/remotes/origin/" + branch
+	if _, err := ops.Git(m.Repo, nil, "rev-parse", "--verify", "--quiet", remote); err != nil {
+		return "", "", nil
+	}
+	files, err := ops.Git(m.Repo, nil, "diff", "--name-only", "HEAD..."+remote)
+	if err != nil {
+		return "", "", err
+	}
+	if strings.TrimSpace(files) == "" {
+		return "", "", nil
+	}
+	left, err := ops.Git(m.Repo, nil, append([]string{"diff", "--name-only", "HEAD", remote, "--"}, strings.Fields(files)...)...)
+	if err != nil {
+		return "", "", err
+	}
+	if strings.TrimSpace(left) == "" {
+		return "", "", nil
+	}
+	url, _ := ops.Git(m.Repo, nil, "remote", "get-url", "origin")
+	cli := forgeCLI(url)
+	if cli == "" {
+		return "", branch, nil
+	}
+	if p, err := whichOn(m.Host, nil, cli); err != nil || p == "" {
+		return "", "", errors.New(cli + " is not installed")
+	}
+	state, link, err := h.prState(m, cli, branch)
+	switch {
+	case err != nil:
+		return "", "", err
+	case state == "":
+		return "", branch, nil
+	case state == "open" || state == "opened":
+		return link, "", nil
+	}
+	return "", "", nil
+}
+
+func (h *Hub) prState(m Meta, cli, branch string) (state, url string, err error) {
+	var v struct {
+		State string `json:"state"`
+		URL   string `json:"url"`
+		Web   string `json:"web_url"`
+	}
+	var out string
+	if cli == "glab" {
+		out, err = h.forge(m, "", "glab", "mr", "view", branch, "--output", "json")
+		if err != nil && (strings.Contains(err.Error(), "no open merge request") || strings.Contains(err.Error(), "not found")) {
+			return "", "", nil
+		}
+	} else {
+		out, err = h.forge(m, "", "gh", "pr", "view", branch, "--json", "state,url")
+		if err != nil && strings.Contains(err.Error(), "no pull requests found") {
+			return "", "", nil
+		}
+	}
+	if err != nil {
+		return "", "", err
+	}
+	if err := json.Unmarshal([]byte(out), &v); err != nil {
+		return "", "", err
+	}
+	if v.URL == "" {
+		v.URL = v.Web
+	}
+	return strings.ToLower(v.State), v.URL, nil
+}
+
+func (h *Hub) cleanFactsOf(a *Agent) cleanFacts {
+	s := a.Snapshot()
+	m := s.Meta
+	f := cleanFacts{open: h.openWork(a), asks: lastReplyAsks(s.Entries)}
+	if f.open == "work Switchboard could not check" {
+		f.open, f.unchecked = "", append(f.unchecked, "its git work")
+	}
+	var err error
+	if f.openPR, f.pushedNoPR, err = h.branchState(m); err != nil {
+		f.unchecked = append(f.unchecked, "its PR")
+	}
+	if m.Host == "" && m.Worktree != "" && m.Cloud == nil {
+		if f.servers, err = platform.ServersIn(m.Worktree); err != nil {
+			f.unchecked = append(f.unchecked, "for running servers")
+		}
+	}
+	return f
+}
+
 func (h *Hub) cleanupPlan() cleanPlan {
-	archive := h.Settings().cleanArchives()
 	var list []cleanSession
-	busy := map[string]bool{}
 	for _, a := range h.Agents() {
 		if a == h.Dispatcher {
 			continue
 		}
 		s := a.Snapshot()
 		list = append(list, cleanSession{a: a, title: s.Meta.Title, goal: s.Meta.Goal, finished: finished(s.State)})
-		busy[s.Meta.Goal] = busy[s.Meta.Goal] || !finished(s.State)
 	}
-	for i, s := range list {
-		if !archive && s.finished && (s.goal == "" || !busy[s.goal]) {
-			list[i].open = h.openWork(s.a)
+	rows := planCleanup(list)
+	var wg sync.WaitGroup
+	gate := make(chan struct{}, 6)
+	for i := range rows {
+		for j := range rows[i].sessions {
+			wg.Add(1)
+			go func(s *cleanSession) {
+				defer wg.Done()
+				gate <- struct{}{}
+				defer func() { <-gate }()
+				s.keep = keepReasons(h.cleanFactsOf(s.a))
+			}(&rows[i].sessions[j])
 		}
 	}
-	p := planCleanup(list)
-	p.archive = archive
-	return p
+	wg.Wait()
+	sortRows(rows)
+	return cleanPlan{archive: h.Settings().cleanArchives(), rows: rows}
 }
 
-func (h *Hub) cleanWall() string {
-	p := h.cleanupPlan()
+func (h *Hub) cleanRows(rows []cleanRow, archive bool) string {
 	n, waiting := 0, 0
-	for _, g := range p.goals {
-		if p.archive {
-			n += h.ArchiveGoal(g, true)
-		} else {
-			n += h.RemoveGoal(g, true, true)
+	for _, r := range rows {
+		if r.goal != "" {
+			if archive {
+				n += h.ArchiveGoal(r.goal, true)
+			} else {
+				n += h.RemoveGoal(r.goal, true, true)
+			}
+			waiting += len(h.goalSessions(r.goal))
+			continue
 		}
-		waiting += len(h.goalSessions(g))
-	}
-	for _, s := range p.sessions {
-		if p.archive {
-			if h.archiveInBulk(s.a) {
+		a := r.sessions[0].a
+		if archive {
+			if h.archiveInBulk(a) {
 				n++
 			} else {
 				waiting++
 			}
 			continue
 		}
-		m := s.a.Snapshot().Meta
+		m := a.Snapshot().Meta
 		drop := false
 		if m.Worktree != "" {
 			left, err := worktreeLeftovers(m)
 			drop = err == nil && left == ""
 		}
-		if h.removeInBulk(s.a, drop) {
+		if h.removeInBulk(a, drop) {
 			n++
 		} else {
 			waiting++
 		}
 	}
-	return p.result(n, waiting)
+	return cleanResult(archive, n, waiting)
 }
 
-const keptListMax = 6
+func (h *Hub) cleanWall() string {
+	p := h.cleanupPlan()
+	var rows []cleanRow
+	for _, r := range p.rows {
+		if r.clear() {
+			rows = append(rows, r)
+		}
+	}
+	return h.cleanRows(rows, p.archive)
+}
 
-func (p cleanPlan) result(removed, reflecting int) string {
-	kept := len(p.kept)
-	leaves := func(more string) string {
-		if reflecting == 1 {
-			return "1" + more + " leaves once it reflects"
-		}
-		return strconv.Itoa(reflecting) + more + " leave once they reflect"
-	}
-	done := "Cleared "
-	if p.archive {
-		done = "Archived "
-	}
-	var head string
+func cleanResult(archive bool, done, reflecting int) string {
+	verb := map[bool]string{true: "Archived ", false: "Cleared "}[archive]
 	switch {
-	case removed > 0 && kept > 0 && reflecting > 0:
-		head = done + plural(removed, "session") + ", kept " + strconv.Itoa(kept) + ", and " + leaves(" more") + "."
-	case removed > 0 && kept > 0:
-		head = done + plural(removed, "session") + " and kept " + strconv.Itoa(kept) + "."
-	case removed > 0 && reflecting > 0:
-		head = done + plural(removed, "session") + ", and " + leaves(" more") + "."
-	case removed > 0:
-		head = done + plural(removed, "session") + "."
-	case kept > 0 && reflecting > 0:
-		head = "Kept " + plural(kept, "session") + ", and " + leaves("") + "."
-	case kept > 0:
-		head = "Kept " + plural(kept, "session") + " and cleared none."
+	case done > 0 && reflecting > 0:
+		return verb + plural(done, "session") + ". " + leaveAfterReflecting(reflecting)
+	case done > 0:
+		return verb + plural(done, "session") + "."
 	case reflecting > 0:
-		head = leaveAfterReflecting(reflecting)
-	default:
-		head = "Nothing to clean up."
+		return leaveAfterReflecting(reflecting)
 	}
-	lines := []string{head}
-	for i, s := range p.kept {
-		if i == keptListMax {
-			lines = append(lines, "and "+strconv.Itoa(len(p.kept)-i)+" more")
-			break
-		}
-		lines = append(lines, s.title+": "+keptReason(s.open))
-	}
-	return strings.Join(lines, "\n")
+	return "Nothing to clean up."
 }
 
 func (v *View) cleanUp() {
 	if v.cleanBusy {
 		return
 	}
-	v.cleanBusy = true
-	v.drawClean()
+	status := caution.Label("Checking finished sessions for unfinished work…").FontSize(13).Color("$inkDim").Wrap().
+		Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)})
+	d := caution.Dialog("Clean up").CardSize(560, 180).Kids(status,
+		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(18)}).Kids(caution.Button("Cancel").OnClick(v.closeDialog)))
+	v.showDialog(d)
 	go func() {
-		msg := v.hub.cleanWall()
+		p := v.hub.cleanupPlan()
 		v.s.Update(func() {
-			v.cleanBusy = false
-			v.drawClean()
-			v.checkCleanup(false)
-			v.toast(msg)
+			if v.dialog == d {
+				v.showCleanPlan(p)
+			}
 		})
 	}()
+}
+
+func (v *View) showCleanPlan(p cleanPlan) {
+	verb := map[bool]string{true: "Archive", false: "Remove"}[p.archive]
+	if len(p.rows) == 0 {
+		v.showDialog(caution.Dialog("Clean up").CardSize(440, 150).Kids(
+			caution.Label("No finished sessions to clean up.").FontSize(13).Color("$inkDim").Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)}),
+			caution.HStack().Anchor(caution.A{Right: px(20), Bottom: px(18)}).Kids(caution.Button("Close").Primary().OnClick(v.closeDialog))))
+		return
+	}
+	picked := make([]bool, len(p.rows))
+	act := caution.Button(verb).Primary()
+	count := func() {
+		n := 0
+		for _, b := range picked {
+			if b {
+				n++
+			}
+		}
+		act.SetLabel(map[bool]string{true: verb, false: verb + " " + strconv.Itoa(n)}[n == 0])
+	}
+	list := caution.VStack().Gap(10).Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
+	height := 104.0
+	heading := func(text string) {
+		list.Add(caution.Label(text).FontSize(12).Weight(650).Color("$inkDim"))
+		height += 28
+	}
+	for i, r := range p.rows {
+		if i == 0 && r.clear() {
+			heading("Finished, nothing left to do")
+		}
+		if !r.clear() && (i == 0 || p.rows[i-1].clear()) {
+			heading("Kept, unless you tick them")
+		}
+		picked[i] = r.clear()
+		label := r.title()
+		if r.goal != "" {
+			label = "Goal: " + r.goal + " (" + plural(len(r.sessions), "session") + ")"
+		}
+		row := caution.VStack().Gap(2).Align("stretch").Kids(
+			caution.Checkbox(label, picked[i]).OnToggle(func(b bool) { picked[i] = b; count() }))
+		for _, why := range r.reasons() {
+			row.Add(caution.HStack().Align("start").Kids(caution.Panel().W(26).H(1),
+				caution.Label(why).FontSize(12).Color("$stNeed").Wrap().Fill(1)))
+			height += 20
+		}
+		list.Add(row)
+		height += 36
+	}
+	count()
+	act.OnClick(func() {
+		var rows []cleanRow
+		for i, r := range p.rows {
+			if picked[i] {
+				rows = append(rows, r)
+			}
+		}
+		if len(rows) == 0 {
+			return
+		}
+		v.closeDialog()
+		v.cleanBusy = true
+		v.drawClean()
+		go func() {
+			msg := v.hub.cleanRows(rows, p.archive)
+			v.s.Update(func() {
+				v.cleanBusy = false
+				v.drawClean()
+				v.checkCleanup()
+				v.toast(msg)
+			})
+		}()
+	})
+	v.showDialog(caution.Dialog("Clean up").CardSize(560, min(600, height)).Kids(
+		caution.Scroll().Anchor(caution.A{Left: px(20), Right: px(20), Top: px(12), Bottom: px(64)}).Kids(list),
+		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(18)}).Kids(
+			caution.Button("Cancel").OnClick(v.closeDialog), act),
+	))
 }
 
 const cleanIconW = 28.0
@@ -311,33 +532,19 @@ func (v *View) drawClean() {
 		v.cleanPick.Tip("Cleaning up…")
 	} else {
 		v.cleanIcon.set(v.set, icBroom, "$inkDim")
-		v.cleanPick.Tip(v.clean.tip())
+		v.cleanPick.Tip("Clean up finished sessions")
 	}
 }
 
-const cleanRecheck = time.Minute
-
-func (v *View) checkCleanup(timed bool) {
-	var key strings.Builder
+func (v *View) checkCleanup() {
+	var list []cleanSession
 	for _, a := range v.order {
-		if t := v.tiles[a]; t != nil {
-			fmt.Fprintf(&key, "%s\x00%s\x00%v\x00", t.snap.Meta.ID, t.snap.Meta.Goal, finished(t.state))
+		if t := v.tiles[a]; t != nil && a != v.hub.Dispatcher {
+			list = append(list, cleanSession{title: t.snap.Meta.Title, goal: t.snap.Meta.Goal, finished: finished(t.state)})
 		}
 	}
-	stale := strings.Contains(key.String(), "true") && time.Since(v.cleanAt) > cleanRecheck
-	if v.cleaning || key.String() == v.cleanKey && !stale || timed && !stale {
-		return
+	if some := len(planCleanup(list)) > 0; some != v.cleanable {
+		v.cleanable = some
+		v.fitHeader()
 	}
-	v.cleanKey, v.cleaning, v.cleanAt = key.String(), true, time.Now()
-	go func() {
-		p := v.hub.cleanupPlan()
-		v.s.Update(func() {
-			// timed from the end, so a pass longer than cleanRecheck does not start the next one at once
-			v.cleaning, v.cleanAt = false, time.Now()
-			v.clean, v.cleanable = p, p.any()
-			v.drawClean()
-			v.fitHeader()
-			v.checkCleanup(false)
-		})
-	}()
 }
