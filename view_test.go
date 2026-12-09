@@ -22,7 +22,7 @@ func demoHeaderLayout(width, inset float64, slim bool) headerLayout {
 	return headerLayout{width: width, inset: inset, slim: slim,
 		titleW: textW(appName, 15, false), bigW: 3*(statW+statGap) + max(statW, textW("$0.34", 22, false)),
 		compactW: spacedTextW("● Needs you 1     ● Working 5     $0.34", 12),
-		limitWs:  []float64{160, 160}, projW: projSelW, chipW: 130}
+		limitsW:  2*160 + limitsGap, projW: projSelW, chipW: 130}
 }
 
 func headerItems(s headerShow) int {
@@ -43,7 +43,7 @@ func TestHeaderNeverOverlapsAtAnyWidth(t *testing.T) {
 				for w := 0.0; w <= 3000; w++ {
 					l := demoHeaderLayout(w, inset, slim)
 					if crowded {
-						l.limitWs = []float64{160, 160, 160, 160, 160}
+						l.limitsW = 3*160 + 2*limitsGap
 						l.updateW = buttonW("Update 42.0.0 ready")
 						l.cleanW = cleanIconW
 					}

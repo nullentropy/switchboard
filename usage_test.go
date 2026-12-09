@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 )
 
@@ -36,5 +37,30 @@ func TestEachProvidersLimitsAndASessionsContextAreReadFromWhatItReports(t *testi
 	codexLimits(h, "codex", json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":45,"windowDurationMins":300}}}`))
 	if l := h.Limits()["codex"]; l.Five != 45 || l.Week != 7 || l.FiveResets.Unix() != 1795467600 {
 		t.Fatalf("codex limits %+v", l)
+	}
+}
+
+func TestLimitGroupsSitSideBySideUpToTwoThenStackInColumnsOfTwo(t *testing.T) {
+	cases := map[int]string{0: "[]", 1: "[[0]]", 2: "[[0] [1]]", 3: "[[0 1] [2]]", 4: "[[0 1] [2 3]]", 5: "[[0 1] [2 3] [4]]"}
+	for n, want := range cases {
+		if got := fmt.Sprint(limitColumns(n)); got != want {
+			t.Errorf("%d groups: %s, want %s", n, got, want)
+		}
+	}
+}
+
+func TestStackedLimitGroupsTakeTheWidthOfTheirWidestColumns(t *testing.T) {
+	a := limitSize{name: 40, five: 60, week: 60}
+	b := limitSize{name: 30, five: 70, week: 80}
+	one := func(s limitSize) float64 { return s.name + s.five + s.week + 2*limitGroupGap }
+	if got, want := limitsWidth([]limitSize{a, b}), one(a)+limitsGap+one(b); got != want {
+		t.Errorf("two side by side: %v, want %v", got, want)
+	}
+	ab := 40 + 70 + 80 + 2*limitGroupGap + 0.0
+	if got := limitColumn([]limitSize{a, b}); got != ab {
+		t.Errorf("stacked column: %v, want %v", got, ab)
+	}
+	if got, want := limitsWidth([]limitSize{a, b, a}), ab+limitsGap+one(a); got != want {
+		t.Errorf("three: %v, want %v", got, want)
 	}
 }

@@ -145,12 +145,12 @@ type View struct {
 	recapGoal                  string
 	recapChip                  *caution.Node
 	updateLabel                string
-	limitGroups                []*caution.Node
+	limitCols, limitColNodes   []*caution.Node
 	limitDrawn                 map[string]*limitGroup
 	chipW                      float64
 	chip                       *caution.Node
 	chipKey                    chipKey
-	limitWs                    []float64
+	limitsW                    float64
 	spentW, compactW           float64
 	idle                       idleFX
 	recapSeen                  map[string]bool

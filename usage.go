@@ -208,6 +208,7 @@ const (
 	limitBarW     = 32
 	limitLabelGap = 5
 	limitGroupGap = 10
+	limitRowGap   = 2
 )
 
 func limitBar(window string, used float64, resets, now time.Time) (float64, string) {
@@ -400,31 +401,69 @@ func (v *View) openUsage() {
 }
 
 type limitGroup struct {
-	node, name *caution.Node
-	five, week *limitGauge
+	name, noFive, noWeek *caution.Node
+	five, week           *limitGauge
+	cells                []*caution.Node
 }
+
+type limitSize struct{ name, five, week float64 }
 
 func newLimitGroup() *limitGroup {
-	g := &limitGroup{name: caution.Label("").FontSize(12).Color("$inkFaint"), five: newLimitGauge("5h"), week: newLimitGauge("7d")}
-	g.node = caution.HStack().Gap(limitGroupGap).Align("center").Kids(g.name)
-	return g
+	return &limitGroup{name: caution.Label("").FontSize(12).Color("$inkFaint"), five: newLimitGauge("5h"), week: newLimitGauge("7d"),
+		noFive: caution.Panel(), noWeek: caution.Panel()}
 }
 
-func (g *limitGroup) show(key string, l Limits, now time.Time) float64 {
+func (g *limitGroup) show(key string, l Limits, now time.Time) limitSize {
 	setChanged(g.name, "text", limitName(key))
-	w := textW(limitName(key), 12, false)
-	kids := []*caution.Node{g.name}
+	size := limitSize{name: textW(limitName(key), 12, false)}
+	g.cells = []*caution.Node{g.name, g.noFive, g.noWeek}
 	if l.HasFive {
 		g.five.show("5-hour", l.Five, l.FiveResets, now)
-		kids = append(kids, g.five.row)
-		w += limitGroupGap + limitMeterW("5h", l.Five)
+		g.cells[1] = g.five.row
+		size.five = limitMeterW("5h", l.Five)
 	}
 	if l.HasWeek {
 		g.week.show("Weekly", l.Week, l.WeekResets, now)
-		kids = append(kids, g.week.row)
-		w += limitGroupGap + limitMeterW("7d", l.Week)
+		g.cells[2] = g.week.row
+		size.week = limitMeterW("7d", l.Week)
 	}
-	setKids(g.node, kids)
+	return size
+}
+
+func limitColumns(n int) [][]int {
+	per := 1
+	if n >= 3 {
+		per = 2
+	}
+	var cols [][]int
+	for i := 0; i < n; i += per {
+		var col []int
+		for j := i; j < min(i+per, n); j++ {
+			col = append(col, j)
+		}
+		cols = append(cols, col)
+	}
+	return cols
+}
+
+func limitColumn(sizes []limitSize) float64 {
+	var name, five, week float64
+	for _, s := range sizes {
+		name, five, week = max(name, s.name), max(five, s.five), max(week, s.week)
+	}
+	return name + five + week + 2*limitGroupGap
+}
+
+func limitsWidth(sizes []limitSize) float64 {
+	cols := limitColumns(len(sizes))
+	w := float64(max(len(cols)-1, 0)) * limitsGap
+	for _, col := range cols {
+		var in []limitSize
+		for _, i := range col {
+			in = append(in, sizes[i])
+		}
+		w += limitColumn(in)
+	}
 	return w
 }
 
@@ -432,8 +471,8 @@ func (v *View) drawLimits() {
 	all := v.hub.Limits()
 	now := time.Now()
 	drawn := map[string]*limitGroup{}
-	var groups []*caution.Node
-	var ws []float64
+	var groups []*limitGroup
+	var sizes []limitSize
 	for _, p := range limitKeys(all) {
 		l, ok := all[p]
 		if !ok || (!l.HasFive && !l.HasWeek) {
@@ -444,12 +483,25 @@ func (v *View) drawLimits() {
 			g = newLimitGroup()
 		}
 		drawn[p] = g
-		ws = append(ws, g.show(p, l, now))
-		groups = append(groups, g.node)
+		sizes = append(sizes, g.show(p, l, now))
+		groups = append(groups, g)
 	}
 	v.limitDrawn = drawn
-	moved := !slices.Equal(groups, v.limitGroups) || !slices.Equal(ws, v.limitWs)
-	v.limitGroups, v.limitWs = groups, ws
+	var cols []*caution.Node
+	for i, col := range limitColumns(len(groups)) {
+		if i == len(v.limitColNodes) {
+			v.limitColNodes = append(v.limitColNodes, caution.Grid([]caution.GridCol{{}, {}, {}}).ColGap(limitGroupGap).RowGap(limitRowGap))
+		}
+		var kids []*caution.Node
+		for _, j := range col {
+			kids = append(kids, groups[j].cells...)
+		}
+		setKids(v.limitColNodes[i], kids)
+		cols = append(cols, v.limitColNodes[i])
+	}
+	w := limitsWidth(sizes)
+	moved := !slices.Equal(cols, v.limitCols) || w != v.limitsW
+	v.limitCols, v.limitsW = cols, w
 	if v.header == nil || v.s == nil {
 		return
 	}
