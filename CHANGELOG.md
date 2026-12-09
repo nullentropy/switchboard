@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.35.0
+
+- Added timestamps and a way to see what's new in sessions when they were
+  not the focused window
+- Fixed a ui glitch
+
 ## 0.34.0
 
 - Switched up the styles of some of the buttons because things felt too
