@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.33.0
+
+- Made the usage bars stack when there are more than 2 accounts
+- Cleanup should be less aggressive about archiving/removing things
+
 ## 0.32.0
 
 - Archived session search
