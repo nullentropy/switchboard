@@ -623,13 +623,11 @@ func claudeReplayUntil(a *Agent, b []byte, until time.Time) {
 		if side, _ := m["isSidechain"].(bool); side {
 			continue
 		}
-		if ts, _ := m["timestamp"].(string); ts != "" {
-			if at, err := time.Parse(time.RFC3339, ts); err == nil {
-				if !until.IsZero() && !at.Before(until) {
-					break
-				}
-				a.lastAt = at
+		if at, ok := lineTime(m); ok {
+			if !until.IsZero() && !at.Before(until) {
+				break
 			}
+			a.lastAt = at
 		}
 		n := len(a.Entries)
 		claudeReplayLine(a, m)
@@ -639,6 +637,12 @@ func claudeReplayUntil(a *Agent, b []byte, until time.Time) {
 	}
 	a.State = Ended
 	a.Activity = ""
+}
+
+func lineTime(m map[string]any) (time.Time, bool) {
+	ts, _ := m["timestamp"].(string)
+	at, err := time.Parse(time.RFC3339, ts)
+	return at, err == nil
 }
 
 func claudeReplayLine(a *Agent, m map[string]any) {

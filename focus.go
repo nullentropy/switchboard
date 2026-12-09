@@ -32,6 +32,8 @@ type shown struct {
 	wid    string
 	drawn  time.Time
 	due    bool
+	at     time.Time
+	tip    string
 }
 
 type focusView struct {
@@ -96,6 +98,9 @@ type focusView struct {
 	subv       *subView
 	host       *subView
 	workRows   map[string]*caution.Node
+	newAt      int
+	newLine    *caution.Node
+	viewing    bool
 }
 
 type workTimer struct {
@@ -134,12 +139,13 @@ func (v *View) showFocus(a *Agent) bool {
 		v.focus.cancelEdit()
 		v.focus.keepDraft()
 		v.focus.web.stop()
+		v.focus.depart()
 		v.focus.node.Remove()
 		v.focus = nil
 	}
 	v.closeDialog()
 	v.setCompact(true)
-	f := &focusView{v: v, a: a, state: -1, archived: v.hub.isArchived(a)}
+	f := &focusView{v: v, a: a, state: -1, newAt: -1, archived: v.hub.isArchived(a)}
 	f.build()
 	v.focus = f
 	v.syncMenus()
@@ -152,6 +158,7 @@ func (v *View) showFocus(a *Agent) bool {
 	}
 	caretToEnd(f.composer)
 	v.layoutRail()
+	f.arrive()
 	f.update(a.Snapshot())
 	f.measureHead()
 	v.syncIdle()
@@ -166,6 +173,7 @@ func (v *View) closeFocus() {
 	v.focus.cancelEdit()
 	v.focus.keepDraft()
 	v.focus.web.stop()
+	v.focus.depart()
 	back := v.focus.archived
 	v.focus.node.Remove()
 	v.shell.Remove()
@@ -436,6 +444,7 @@ func (f *focusView) send(text string) {
 		return
 	}
 	f.say("")
+	f.dropNew()
 	imgs := f.tray.take()
 	go f.a.SendImages(text, imgs)
 }
@@ -504,6 +513,7 @@ func (f *focusView) sendNow() {
 	f.composer.ClearValue()
 	f.mention.input("")
 	f.say("")
+	f.dropNew()
 	imgs := f.tray.take()
 	f.keepDraft()
 	go f.a.SendNowImages(text, imgs)
@@ -640,6 +650,7 @@ func (f *focusView) update(s Snapshot) {
 	f.activity.SetColor(map[bool]string{true: tok, false: "$inkDim"}[s.State == NeedsYou || s.State == Failed || s.State == Interrupted || s.State == Waiting || s.State == Background])
 	f.showWork(s.Subs)
 	f.syncFeed(s)
+	f.keepSeen(s.Entries)
 	f.markRestores(s.Meta.Checkpoints)
 
 	f.showQueued(s.Queued, s.State)
@@ -663,6 +674,9 @@ func (f *focusView) update(s Snapshot) {
 }
 
 func (f *focusView) syncFeed(s Snapshot) {
+	if f.opened && s.Cleared != f.cleared {
+		f.newLine, f.newAt = nil, -1
+	}
 	if !f.opened || s.Cleared != f.cleared {
 		f.opened, f.cleared = true, s.Cleared
 		f.startFeed(s.Entries)
@@ -870,7 +884,9 @@ func toolName(t string) string {
 }
 
 func (f *focusView) tickClock() {
+	now := time.Now()
 	for i := range f.shown {
+		f.shown[i].stampTip(now)
 		if f.shown[i].end.IsZero() {
 			f.shown[i].tickTimer()
 		}
@@ -911,6 +927,7 @@ func (f *focusView) addEntry(es []Entry, i int) shown {
 	}
 	gutter := caution.Label("").FontSize(12).Weight(600).W(72)
 	body := caution.VStack().Gap(4).Fill(1).Align("stretch")
+	f.newBefore(i)
 	switch e.Kind {
 	case EntryUser:
 		text := e.Text
@@ -936,7 +953,7 @@ func (f *focusView) addEntry(es []Entry, i int) shown {
 		row := f.copyMenus(caution.HStack().Gap(12).Kids(gutter, body), text, []caution.Span{{Text: text}})
 		f.list.Add(row)
 		f.asks = append(f.asks, userRow{row: row, text: e.Text, n: userIndex(es, i)})
-		return shown{rev: e.Rev, gutter: gutter, body: body}
+		return shown{rev: e.Rev, gutter: gutter, body: body, at: e.At}
 	case EntryNote:
 		gutter.SetText("")
 		body.Add(caution.Label(e.Text).FontSize(12).Italic().Color("$inkFaint"))
@@ -945,12 +962,12 @@ func (f *focusView) addEntry(es []Entry, i int) shown {
 		spans := newFileLinker(f.a.Snapshot().Meta).markdown(e.Text)
 		body.Add(linkText(spans, f.v.openLink).FontSize(14).Selectable())
 		f.list.Add(f.copyMenus(caution.HStack().Gap(12).Kids(gutter, body), e.Text, spans))
-		return shown{rev: e.Rev, gutter: gutter, body: body}
+		return shown{rev: e.Rev, gutter: gutter, body: body, at: e.At}
 	case EntryError:
 		gutter.SetText("Error").SetColor("$stFail")
 		body.Add(caution.RichText(caution.Span{Text: e.Text, Mono: true}).FontSize(13).Color("$stFail").Selectable())
 		f.list.Add(f.copyMenus(caution.HStack().Gap(12).Kids(gutter, body), e.Text, []caution.Span{{Text: e.Text, Mono: true}}))
-		return shown{rev: e.Rev, gutter: gutter, body: body}
+		return shown{rev: e.Rev, gutter: gutter, body: body, at: e.At}
 	}
 	f.list.Add(caution.HStack().Gap(12).Kids(gutter, body))
 	return shown{rev: e.Rev, gutter: gutter, body: body}

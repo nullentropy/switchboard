@@ -356,6 +356,16 @@ func (v *View) build() *caution.Node {
 
 	v.root = caution.DockPanel().Anchor(fill()).Kids(v.header, v.uiBar, v.rule, v.body)
 	v.refreshUI()
+	v.s.OnFocus(func(on bool) {
+		if v.focus == nil {
+			return
+		}
+		if on {
+			v.focus.arrive()
+		} else {
+			v.focus.depart()
+		}
+	})
 	if !v.sample {
 		v.watchIdle()
 		if l := v.hub.takeLink(); l != nil {

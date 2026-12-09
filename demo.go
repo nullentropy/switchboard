@@ -380,6 +380,10 @@ func (h *Hub) runDemo(n int) {
 				Entry{Kind: EntryAssistant, Text: j.done},
 			)
 		}
+		demoStamp(a.Entries, now.Add(-30*time.Minute))
+		if i == 0 {
+			a.Meta.Seen = a.Entries[2].At
+		}
 		h.agents = append(h.agents, a)
 		if len(a.Meta.Checkpoints) > 0 {
 			if _, err := a.Annotate(map[string]any{"path": demoRedirectPath, "start": 7,
@@ -416,7 +420,15 @@ func (h *Hub) runDemo(n int) {
 		{Kind: EntryAssistant, Text: "Started fix-login-redirect, sso-callback and sso-docs on Ship SSO. sso-callback has a question for you about orgs without SAML."},
 		{Kind: EntryUser, Text: "[switchboard] fix-login-redirect (claude, 4d87b603) finished its turn after your message.", From: "switchboard"},
 	}
+	demoStamp(h.Dispatcher.Entries, now.Add(-25*time.Minute))
+	h.Dispatcher.Meta.Seen = h.Dispatcher.Entries[4].At
 	h.settings.Interfaces = map[string]json.RawMessage{"Focus": json.RawMessage(demoInterface)}
+}
+
+func demoStamp(es []Entry, from time.Time) {
+	for i := range es {
+		es[i].At = from.Add(time.Duration(i) * 2 * time.Minute)
+	}
 }
 
 func (j demoJob) question() *Pending {

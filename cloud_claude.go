@@ -344,7 +344,13 @@ func (a *Agent) replayCloud(entries []map[string]any) {
 		if a.cloudEchoed(m) {
 			continue
 		}
+		n := len(a.Entries)
 		claudeReplayLine(a, m)
+		if at, ok := lineTime(m); ok {
+			for i := n; i < len(a.Entries); i++ {
+				a.Entries[i].At = at
+			}
+		}
 	}
 }
 

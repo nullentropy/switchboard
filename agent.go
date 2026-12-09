@@ -187,6 +187,7 @@ type Meta struct {
 	Operator     string            `json:"operator,omitempty"`
 	Unreflected  bool              `json:"unreflected,omitempty"`
 	Archived     time.Time         `json:"archived,omitzero"`
+	Seen         time.Time         `json:"seen,omitzero"`
 }
 
 type driver interface {
