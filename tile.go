@@ -19,7 +19,7 @@ type tile struct {
 	icon, miniIcon                                                *stateMark
 	node, title, agent, status, trail, where, meta, action, pulse *caution.Node
 	card, row, fix, mini, miniTitle, miniAgent, miniLine          *caution.Node
-	miniHost                                                      *caution.Node
+	miniHost, dot, miniDot                                        *caution.Node
 	trailRow, diff, files                                         *caution.Node
 	statusFX                                                      glint
 	op, miniOp                                                    *opSlot
@@ -122,6 +122,7 @@ func newTile(v *View, a *Agent) *tile {
 	t.icon = newMark(v.set, v.later(), "", 18, "$stWork")
 	t.title = caution.Label("").FontSize(14).Weight(620)
 	t.op = newOpSlot(12, 14)
+	t.dot, t.miniDot = caution.HStack().Align("center"), caution.HStack().Align("center")
 	t.miniOp = newOpSlot(11, 12)
 	t.agent = caution.HStack().Gap(6)
 	t.flags = newFlagRow()
@@ -138,7 +139,7 @@ func newTile(v *View, a *Agent) *tile {
 	t.trailRow = caution.HStack().Align("center").H(18).Clips().Kids(t.trail)
 
 	content := caution.VStack().Gap(8).Pad(14).Align("stretch").Anchor(fill()).Kids(
-		caution.HStack().Gap(8).Align("center").Kids(t.icon.box, t.op.after(t.title), t.agent, t.flags.box),
+		caution.HStack().Gap(8).Align("center").Kids(t.icon.box, caution.HStack().Align("center").Kids(t.op.after(t.title), t.dot), t.agent, t.flags.box),
 		t.statBox,
 		t.fix,
 		t.trailRow,
@@ -157,7 +158,7 @@ func newTile(v *View, a *Agent) *tile {
 	t.mini = caution.Panel().H(64).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Clips().Kids(
 		caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { open() }),
 		caution.VStack().Gap(5).Anchor(caution.A{Left: px(12), Right: px(12), CenterY: px(0)}).Align("stretch").Kids(
-			caution.HStack().Gap(7).Align("center").Kids(t.miniIcon.box, t.miniOp.after(t.miniTitle), t.miniAgent, t.miniHost),
+			caution.HStack().Gap(7).Align("center").Kids(t.miniIcon.box, caution.HStack().Align("center").Kids(t.miniOp.after(t.miniTitle), t.miniDot), t.miniAgent, t.miniHost),
 			caution.HStack().Kids(caution.Panel().W(19), t.miniLine),
 		),
 	).Context(ctx...)
@@ -178,6 +179,7 @@ func (t *tile) update(s Snapshot) {
 	t.op.show(t.v, s.Meta.Operator)
 	t.miniOp.show(t.v, s.Meta.Operator)
 	t.showAgent(s)
+	t.showUnseen(s)
 	status, color := statusSpans(s)
 	shown := clipSpans(status, 58)
 	t.status.SetSpans(shown...).SetColor(color)
@@ -307,6 +309,12 @@ func (t *tile) showAgent(s Snapshot) {
 	if where != "" {
 		t.agent.Add(chip(where, icTerminal))
 	}
+}
+
+func (t *tile) showUnseen(s Snapshot) {
+	on := unseen(s)
+	unseenDot(t.dot, on)
+	unseenDot(t.miniDot, on)
 }
 
 func (t *tile) setSelected(on bool) {

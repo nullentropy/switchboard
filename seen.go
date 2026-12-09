@@ -30,6 +30,29 @@ func newSince(es []Entry, seen time.Time) int {
 	return -1
 }
 
+func unseen(s Snapshot) bool { return newSince(s.Entries, s.Meta.Seen) >= 0 }
+
+func unseenDot(box *caution.Node, on bool) {
+	if on == (len(box.Children()) > 0) {
+		return
+	}
+	box.Clear()
+	if on {
+		box.Kids(caution.Panel().W(7), caution.Panel().W(7).H(7).Radius(3.5).Bg("$accent").Tip("New messages since you last looked"))
+	}
+}
+
+func (v *View) showSeen(a *Agent) {
+	s := a.Snapshot()
+	if t := v.tiles[a]; t != nil {
+		t.snap.Meta.Seen = s.Meta.Seen
+		t.showUnseen(t.snap)
+	}
+	if r := v.rows[a]; r != nil && v.focus != nil {
+		r.showAgent(v, a, s)
+	}
+}
+
 func newestAt(es []Entry) time.Time {
 	var t time.Time
 	for _, e := range es {
@@ -115,8 +138,8 @@ func (f *focusView) depart() {
 }
 
 func (f *focusView) keepSeen(es []Entry) {
-	if f.viewing {
-		f.a.markSeen(newestAt(es))
+	if f.viewing && f.a.markSeen(newestAt(es)) {
+		f.v.showSeen(f.a)
 	}
 }
 

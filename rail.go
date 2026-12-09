@@ -179,6 +179,9 @@ func (r *railRow) showAgent(v *View, a *Agent, s Snapshot) {
 	if a == v.hub.Dispatcher {
 		glyph, ink = icSparkles, "$inkFaint"
 	}
+	if unseen(s) {
+		ink = "$accent"
+	}
 	r.agent.SetText(glyph).SetColor(ink)
 }
 
