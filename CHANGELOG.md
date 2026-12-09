@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.34.0
+
+- Switched up the styles of some of the buttons because things felt too
+  boxy
+- Cursors changed to more native style
+
 ## 0.33.0
 
 - Made the usage bars stack when there are more than 2 accounts
