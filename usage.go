@@ -295,10 +295,7 @@ func (v *View) chipLabel() (string, float64) {
 	if label, used := worstLimit(v.hub.Limits()); label != "" {
 		return label, used
 	}
-	if v.project != "" {
-		return v.project, -1
-	}
-	return "All projects", -1
+	return "Usage", -1
 }
 
 func (v *View) measureChip() {
@@ -310,21 +307,20 @@ func (v *View) measureChip() {
 }
 
 type chipKey struct {
-	label    string
-	used, w  float64
-	projects bool
+	label   string
+	used, w float64
 }
 
 func (v *View) drawChip() *caution.Node {
 	label, used := v.chipLabel()
-	key := chipKey{label, used, v.chipW, v.projSel != nil}
+	key := chipKey{label, used, v.chipW}
 	if v.chip != nil && key == v.chipKey {
 		return v.chip
 	}
 	v.chipKey = key
 	row := caution.HStack().Gap(limitLabelGap).Align("center").Anchor(caution.A{Left: px(controlPadX), CenterY: px(0)}).Kids(
 		caution.Label(label).FontSize(12).Color("$inkDim"))
-	tip := "Projects"
+	tip := "Usage limits"
 	if used >= 0 {
 		fill, _ := limitBar("", used, time.Time{}, time.Now())
 		bar := caution.Panel().W(limitBarW).H(5).Radius(2.5).Bg("$edgeSoft")
@@ -333,10 +329,6 @@ func (v *View) drawChip() *caution.Node {
 		}
 		row.Add(bar)
 		row.Add(caution.Label(limitPct(used)).FontSize(11).Mono().Color(limitColor(used)))
-		tip = "Usage limits"
-		if v.projSel != nil {
-			tip += " and projects"
-		}
 	}
 	v.chip = caution.Panel().W(v.chipW).H(28).Radius(6).Bg("$panelAlt").Border("$edgeSoft", 1).Kids(
 		row,
@@ -371,31 +363,7 @@ func (v *View) openUsage() {
 			h += 30
 		}
 	}
-	if names := v.projNames; len(names) >= 2 {
-		opts := append([]string{"All projects"}, names...)
-		sel := caution.Select(opts, v.projIndex()).OnSelect(func(i int) {
-			name := ""
-			if i > 0 {
-				name = names[i-1]
-			}
-			v.project = name
-			v.layoutWall()
-			if v.projSel != nil {
-				v.projSel.SetSelected(v.projIndex())
-			}
-			v.closeDialog()
-			v.fitHeader()
-		})
-		box.Add(caution.Label("Project").FontSize(12).Weight(600).Color("$ink"))
-		box.Add(sel.W(240))
-		h += 72
-	}
-	if len(v.wallOperators()) > 0 {
-		box.Add(caution.Label("Operator").FontSize(12).Weight(600).Color("$ink"))
-		box.Add(v.operatorSelect().W(240))
-		h += 72
-	}
-	v.showDialog(caution.Dialog("Usage and projects").CardSize(380, h).Kids(box,
+	v.showDialog(caution.Dialog("Usage").CardSize(380, h).Kids(box,
 		caution.Button("Done").Primary().Anchor(caution.A{Right: px(20), Bottom: px(16)}).OnClick(v.closeDialog)))
 }
 

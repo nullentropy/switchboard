@@ -59,7 +59,8 @@ type View struct {
 	goalLines                  []*caution.Node
 	briefs                     *caution.Node
 	briefKey                   string
-	notesSlot, goalsSlot       wallSlot
+	filterSlot, notesSlot      wallSlot
+	goalsSlot                  wallSlot
 	sections                   []*section
 	stats                      map[string]*caution.Node
 	console                    *caution.Node
@@ -92,9 +93,8 @@ type View struct {
 	project                    string
 	hostOnly                   string
 	projNames                  []string
-	projBox, projSel           *caution.Node
-	opOnly, opSelKey           string
-	opBox, opSel               *caution.Node
+	railFilt, wallFilt         filterSlot
+	opOnly, opKey              string
 	opMenus                    bool
 	barPick                    *barPicker
 	limitsBox                  *caution.Node
@@ -281,8 +281,6 @@ func (v *View) build() *caution.Node {
 	}
 
 	v.stats = map[string]*caution.Node{}
-	v.projBox = caution.HStack()
-	v.opBox = caution.HStack()
 	v.opMenus = len(v.set.Operators) > 0
 	v.limitsBox = caution.HStack().Gap(limitsGap).Align("center")
 	v.updateBox = caution.HStack().Align("center")

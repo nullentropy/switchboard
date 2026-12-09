@@ -75,6 +75,10 @@ func (v *View) layoutRail() {
 	}
 	kids = append(kids, v.rows[d].node)
 	kids = append(kids, caution.Panel().H(6))
+	if f := v.filterRow(&v.railFilt); f != nil {
+		kids = append(kids, f)
+		kids = append(kids, caution.Panel().H(4))
+	}
 	if f := v.railFilter(); f != nil {
 		kids = append(kids, f)
 		kids = append(kids, caution.Panel().H(4))
@@ -258,9 +262,6 @@ func (v *View) railFilter() *caution.Node {
 	if v.goal != "" {
 		parts = append(parts, "Goal: "+v.goal)
 	}
-	if v.project != "" {
-		parts = append(parts, "Project: "+v.project)
-	}
 	if v.hostOnly != "" {
 		parts = append(parts, "Host: "+v.hostOnly)
 	}
@@ -281,11 +282,5 @@ func (v *View) railFilter() *caution.Node {
 
 func (v *View) clearFilter() {
 	v.goal, v.project, v.hostOnly, v.opOnly = "", "", "", ""
-	if v.projSel != nil {
-		v.projSel.SetSelected(0)
-	}
-	if v.opSel != nil {
-		v.opSel.SetSelected(0)
-	}
 	v.layoutWall()
 }

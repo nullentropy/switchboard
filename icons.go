@@ -65,6 +65,7 @@ const (
 	icBrain    = "\ue3c6"
 	icServer   = "\ue153"
 	icHeadset  = "\ue5bd"
+	icFunnel   = "\ue0dc"
 )
 
 func stateIcon(s State) string {

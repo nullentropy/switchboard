@@ -96,6 +96,7 @@ func (v *View) buildWall() *caution.Node {
 	v.goals = caution.VStack().Gap(8).Align("start")
 	v.goalChips, v.goalLines = nil, nil
 	v.notesSlot, v.goalsSlot = newWallSlot(), newWallSlot()
+	v.filterSlot = wallSlot{caution.VStack().Gap(16).Align("stretch"), caution.Panel().H(0)}
 	v.sections = nil
 	for _, sc := range wallSections {
 		s := &section{key: sc.key, title: sc.title, inbox: sc.key == "need", slot: newWallSlot()}
@@ -130,7 +131,7 @@ func (v *View) buildWall() *caution.Node {
 	}
 	v.wallStack = caution.VStack().Pad(wallPad).Gap(0).Align("stretch").
 		Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).
-		Kids(v.notesSlot.box, v.goalsSlot.box)
+		Kids(v.filterSlot.box, v.notesSlot.box, v.goalsSlot.box)
 	for _, s := range v.sections {
 		v.wallStack.Add(s.slot.box)
 	}
@@ -138,13 +139,16 @@ func (v *View) buildWall() *caution.Node {
 }
 
 func (v *View) fillWall(notes []*caution.Node) {
-	slots := []wallSlot{v.notesSlot, v.goalsSlot}
-	content := [][]*caution.Node{notes, nil}
+	slots := []wallSlot{v.filterSlot, v.notesSlot, v.goalsSlot}
+	content := [][]*caution.Node{nil, notes, nil}
+	if f := v.filterRow(&v.wallFilt); f != nil {
+		content[0] = []*caution.Node{f}
+	}
 	if len(v.goals.Children()) > 0 {
-		content[1] = []*caution.Node{v.goals}
+		content[2] = []*caution.Node{v.goals}
 	}
 	if b := v.goalBriefs(); b != nil {
-		content[1] = append(content[1], b)
+		content[2] = append(content[2], b)
 	}
 	for _, s := range v.sections {
 		slots = append(slots, s.slot)

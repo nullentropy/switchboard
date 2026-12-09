@@ -12,8 +12,6 @@ import (
 	"switchboard/opmem"
 )
 
-const opSelW = 150.0
-
 func operatorKey(set Settings, id string) (Operator, string) {
 	o, ok := set.operator(id)
 	if !ok {
@@ -29,7 +27,7 @@ func operatorMark(o Operator, size float64) *caution.Node {
 func (v *View) operatorName(o Operator, size float64, clipAt int) *caution.Node {
 	id, name := o.ID, clip(o.Name, clipAt)
 	w, _ := v.s.MeasureText(name, size, caution.TextOpts{Weight: 600})
-	return caution.Panel().W(w+1).H(size + 6).Kids(
+	return caution.Panel().W(w+1).H(size+6).Kids(
 		caution.Label(name).FontSize(size).Weight(600).Color(operatorInk(o)).Anchor(caution.A{Left: px(0), CenterY: px(0)}),
 		caution.Glass().Anchor(fill()).Tip("Open "+o.Name+"'s page").OnPick(func(_, _ float64, _ *caution.Node) { v.openOperator(id) }),
 	)
@@ -113,9 +111,6 @@ func (v *View) wallOperators() []Operator {
 }
 
 func (v *View) syncOperators() {
-	if v.opBox == nil {
-		return
-	}
 	ops := v.wallOperators()
 	if v.opOnly != "" && !slices.ContainsFunc(ops, func(o Operator) bool { return o.ID == v.opOnly }) {
 		v.opOnly = ""
@@ -125,44 +120,10 @@ func (v *View) syncOperators() {
 	for _, o := range ops {
 		keys = append(keys, o.ID+"\x00"+o.Name)
 	}
-	key := strings.Join(keys, "\x01")
-	if key == v.opSelKey && v.opSel != nil {
-		v.opSel.SetSelected(v.opIndex())
-		return
-	}
-	v.opSelKey = key
-	v.opBox.Clear()
-	v.opSel = nil
-	if len(ops) == 0 {
-		return
-	}
-	v.opSel = v.operatorSelect().Tip("Show one operator's sessions")
-	v.opBox.Add(v.opSel.W(opSelW))
-}
-
-func (v *View) operatorSelect() *caution.Node {
-	ops := v.wallOperators()
-	opts := []string{"All operators"}
-	for _, o := range ops {
-		opts = append(opts, o.Name)
-	}
-	return caution.Select(opts, v.opIndex()).OnSelect(func(i int) {
-		v.opOnly = ""
-		if i > 0 && i <= len(ops) {
-			v.opOnly = ops[i-1].ID
-		}
+	if key := strings.Join(keys, "\x01"); key != v.opKey {
+		v.opKey = key
 		v.layoutWall()
-		if v.opSel != nil {
-			v.opSel.SetSelected(v.opIndex())
-		}
-	})
-}
-
-func (v *View) opIndex() int {
-	if i := slices.IndexFunc(v.wallOperators(), func(o Operator) bool { return o.ID == v.opOnly }); i >= 0 && v.opOnly != "" {
-		return i + 1
 	}
-	return 0
 }
 
 func (v *View) filterOperator(id string) {
@@ -171,9 +132,6 @@ func (v *View) filterOperator(id string) {
 	}
 	v.opOnly = id
 	v.layoutWall()
-	if v.opSel != nil {
-		v.opSel.SetSelected(v.opIndex())
-	}
 }
 
 func (v *View) openSession() *Agent {

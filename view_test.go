@@ -22,12 +22,12 @@ func demoHeaderLayout(width, inset float64, slim bool) headerLayout {
 	return headerLayout{width: width, inset: inset, slim: slim,
 		titleW: textW(appName, 15, false), bigW: 3*(statW+statGap) + max(statW, textW("$0.34", 22, false)),
 		compactW: spacedTextW("● Needs you 1     ● Working 5     $0.34", 12),
-		limitsW:  2*160 + limitsGap, projW: projSelW, chipW: 130}
+		limitsW:  2*160 + limitsGap, chipW: 130}
 }
 
 func headerItems(s headerShow) int {
 	n := 0
-	for _, on := range []bool{s.bigStats, s.stats, s.brand, s.title, s.limits, s.projects, s.update, s.chip, s.clean} {
+	for _, on := range []bool{s.bigStats, s.stats, s.brand, s.title, s.limits, s.update, s.chip, s.clean} {
 		if on {
 			n++
 		}
@@ -48,7 +48,7 @@ func TestHeaderNeverOverlapsAtAnyWidth(t *testing.T) {
 						l.cleanW = cleanIconW
 					}
 					s := l.fit()
-					if !l.fits(s) && (s.brand || s.stats || s.projects || s.limits || s.update || s.chip || s.clean) {
+					if !l.fits(s) && (s.brand || s.stats || s.limits || s.update || s.chip || s.clean) {
 						t.Fatalf("crowded %v inset %v slim %v width %v: %+v overlaps", crowded, inset, slim, w, s)
 					}
 					if n := headerItems(s); n < prev {
@@ -67,9 +67,8 @@ func TestHeaderCompactsStatsBeforeDroppingAnything(t *testing.T) {
 		w    float64
 		want headerShow
 	}{
-		{1900, headerShow{bigStats: true, stats: true, brand: true, title: true, limits: true, projects: true, update: true}},
-		{1200, headerShow{stats: true, brand: true, title: true, limits: true, projects: true, update: true}},
-		{1000, headerShow{stats: true, brand: true, title: true, projects: true, update: true, chip: true}},
+		{1900, headerShow{bigStats: true, stats: true, brand: true, title: true, limits: true, update: true}},
+		{1000, headerShow{stats: true, brand: true, title: true, limits: true, update: true}},
 		{800, headerShow{stats: true, brand: true, title: true, update: true, chip: true}},
 		{640, headerShow{stats: true, brand: true, update: true, chip: true}},
 		{300, headerShow{brand: true}},
@@ -81,7 +80,7 @@ func TestHeaderCompactsStatsBeforeDroppingAnything(t *testing.T) {
 	}
 }
 
-func TestANarrowHeaderFoldsEveryMeterAndThePickerIntoOneChip(t *testing.T) {
+func TestANarrowHeaderFoldsEveryMeterIntoOneChip(t *testing.T) {
 	for w := 0.0; w <= 2000; w++ {
 		l := demoHeaderLayout(w, 72, false)
 		s := l.fit()
@@ -90,9 +89,6 @@ func TestANarrowHeaderFoldsEveryMeterAndThePickerIntoOneChip(t *testing.T) {
 		}
 		if !s.limits && !s.chip {
 			t.Fatalf("width %v: the meters are gone and no chip stands in for them: %+v", w, s)
-		}
-		if !s.projects && !s.chip {
-			t.Fatalf("width %v: the project picker is gone and no chip leads to it: %+v", w, s)
 		}
 	}
 }

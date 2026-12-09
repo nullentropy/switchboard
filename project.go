@@ -1,8 +1,10 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	caution "github.com/nullentropy/caution"
 )
@@ -37,25 +39,10 @@ func (v *View) syncProjects() {
 		v.project = ""
 		v.layoutWall()
 	}
-	if slices.Equal(names, v.projNames) && v.projSel != nil {
-		v.projSel.SetSelected(v.projIndex())
-		return
-	}
-	v.projNames = names
-	v.projBox.Clear()
-	if len(names) < 2 {
-		v.projSel = nil
-		return
-	}
-	opts := append([]string{"All projects"}, names...)
-	v.projSel = caution.Select(opts, v.projIndex()).Tip("Show one project's sessions").OnSelect(func(i int) {
-		v.project = ""
-		if i > 0 {
-			v.project = names[i-1]
-		}
+	if !slices.Equal(names, v.projNames) {
+		v.projNames = names
 		v.layoutWall()
-	})
-	v.projBox.Add(v.projSel.W(170))
+	}
 }
 
 func (v *View) filterProject(name string) {
@@ -64,14 +51,92 @@ func (v *View) filterProject(name string) {
 	}
 	v.project = name
 	v.layoutWall()
-	if v.projSel != nil {
-		v.projSel.SetSelected(v.projIndex())
-	}
 }
 
-func (v *View) projIndex() int {
-	if i := slices.Index(v.projNames, v.project); i >= 0 && v.project != "" {
-		return i + 1
+type filterPick struct {
+	title, project, op string
+	checked, sep, isOp bool
+}
+
+func filterPicks(projects []string, ops []Operator, project, op string) []filterPick {
+	var out []filterPick
+	if len(projects) >= 2 {
+		out = append(out, filterPick{title: "All projects", checked: project == ""})
+		for _, p := range projects {
+			out = append(out, filterPick{title: p, project: p, checked: p == project})
+		}
 	}
-	return 0
+	if len(ops) > 0 {
+		if len(out) > 0 {
+			out = append(out, filterPick{sep: true})
+		}
+		out = append(out, filterPick{title: "All operators", isOp: true, checked: op == ""})
+		for _, o := range ops {
+			out = append(out, filterPick{title: o.Name, op: o.ID, isOp: true, checked: o.ID == op})
+		}
+	}
+	return out
+}
+
+func filterLabel(picks []filterPick) string {
+	var parts []string
+	for _, p := range picks {
+		if p.checked && (p.project != "" || p.op != "") {
+			parts = append(parts, p.title)
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+const filterMaxW = 180.0
+
+type filterSlot struct {
+	row *caution.Node
+	key string
+}
+
+func (v *View) filterRow(s *filterSlot) *caution.Node {
+	picks := filterPicks(v.projNames, v.wallOperators(), v.project, v.opOnly)
+	if len(picks) == 0 {
+		return nil
+	}
+	key := fmt.Sprint(picks)
+	if s.row != nil && s.key == key {
+		return s.row
+	}
+	label := filterLabel(picks)
+	items := make([]caution.ContextItem, len(picks))
+	for i, p := range picks {
+		if p.sep {
+			items[i] = caution.ContextItem{Sep: true}
+			continue
+		}
+		items[i] = caution.ContextItem{Title: p.title, Checked: p.checked, OnPick: func() {
+			if p.isOp {
+				v.opOnly = p.op
+			} else {
+				v.project = p.project
+			}
+			v.layoutWall()
+		}}
+	}
+	w, border, color, tip := 30.0, "$edgeSoft", "$inkFaint", "Filter sessions by project"
+	if len(v.projNames) < 2 {
+		tip = "Filter sessions by operator"
+	}
+	if label != "" {
+		w, border, color, tip = min(textW(label, 12, false)+50, filterMaxW), "$accent", "$accent", "Filtered to "+label
+	}
+	b := caution.Panel().W(w).H(26).Bg("$panelAlt").Radius(6).Border(border, 1).Tip(tip).PopMenu(items...).
+		Kids(icon(icFunnel, 13, color).Anchor(caution.A{Left: px(8), CenterY: px(0)}))
+	if label != "" {
+		b.Add(caution.Label(label).FontSize(12).Color("$inkDim").SingleLine().
+			Anchor(caution.A{Left: px(28), Right: px(10), CenterY: px(0)}))
+	}
+	if s.row == nil {
+		s.row = caution.HStack().Align("center")
+	}
+	s.row.Clear().Kids(b, caution.Panel().Fill(1))
+	s.key = key
+	return s.row
 }
