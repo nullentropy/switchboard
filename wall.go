@@ -92,6 +92,7 @@ func groupOf(s State) string {
 func miniGroup(g string) bool { return g == "done" || g == "ended" }
 
 func (v *View) buildWall() *caution.Node {
+	v.wallPark = caution.Panel().H(wallParkH)
 	v.goals = caution.VStack().Gap(8).Align("start")
 	v.goalChips, v.goalLines = nil, nil
 	v.notesSlot, v.goalsSlot = newWallSlot(), newWallSlot()
@@ -223,7 +224,8 @@ func (v *View) layoutWall() {
 			waiting++
 		}
 	}
-	for _, s := range v.sections {
+	bodies := make([][]*caution.Node, len(v.sections))
+	for i, s := range v.sections {
 		n := 0
 		var kids []*caution.Node
 		for _, a := range disp {
@@ -250,11 +252,24 @@ func (v *View) layoutWall() {
 			s.moreText.SetText(fmt.Sprintf("%d more waiting", n-5))
 			kids = append(kids, s.more)
 		}
-		setKids(s.body, kids)
+		bodies[i] = kids
 		s.shown = n > 0
 		if s.shown {
 			s.count.SetText(fmt.Sprint(n))
 		}
+	}
+	for i, s := range v.sections {
+		if len(bodies[i]) > 0 && s.node.Parent() == nil {
+			v.wallPark.Add(s.node)
+		}
+		for _, k := range bodies[i] {
+			if k.Parent() != s.body {
+				s.body.Add(k)
+			}
+		}
+	}
+	for i, s := range v.sections {
+		setKids(s.body, bodies[i])
 	}
 	if v.sel != nil && v.tiles[v.sel] == nil {
 		v.sel = nil

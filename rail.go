@@ -68,17 +68,16 @@ func (v *View) layoutRail() {
 	if v.focus == nil {
 		return
 	}
-	v.railList.Clear()
 	d := v.hub.Dispatcher
+	var kids []*caution.Node
 	if v.rows[d] == nil {
 		v.rows[d] = v.newRow(d)
 	}
-	v.railList.Add(v.rows[d].node)
-	v.railList.Add(caution.Panel().H(6))
-	v.updateRow(d, d.Snapshot())
+	kids = append(kids, v.rows[d].node)
+	kids = append(kids, caution.Panel().H(6))
 	if f := v.railFilter(); f != nil {
-		v.railList.Add(f)
-		v.railList.Add(caution.Panel().H(4))
+		kids = append(kids, f)
+		kids = append(kids, caution.Panel().H(4))
 	}
 	list, head := v.railOrder()
 	var scripted map[*Agent]*caution.Node
@@ -96,22 +95,22 @@ func (v *View) layoutRail() {
 			scripted[a] = out
 		}
 		if first != "" {
-			v.railList.Add(uiNotice(v.ui.name, "railRow", first))
-			v.railList.Add(caution.Panel().H(4))
+			kids = append(kids, uiNotice(v.ui.name, "railRow", first))
+			kids = append(kids, caution.Panel().H(4))
 		}
 	}
 	cur := ""
 	for _, a := range list {
 		if p := projectOf(v.tiles[a].snap.Meta); head && p != cur {
 			cur = p
-			v.railList.Add(caution.Panel().H(30).NoFade().Kids(
+			kids = append(kids, caution.Panel().H(30).NoFade().Kids(
 				caution.HStack().Gap(6).Align("center").Anchor(caution.A{Left: px(12), Right: px(12), Bottom: px(4)}).Kids(
 					icon(icFolder, 12, "$inkFaint"),
 					caution.Label(p).FontSize(11).Weight(650).Color("$inkFaint").Fill(1),
 				)))
 		}
 		if n := scripted[a]; n != nil {
-			v.railList.Add(n)
+			kids = append(kids, n)
 			continue
 		}
 		r := v.rows[a]
@@ -119,8 +118,12 @@ func (v *View) layoutRail() {
 			r = v.newRow(a)
 			v.rows[a] = r
 		}
-		v.railList.Add(r.node)
-		if t := v.tiles[a]; t != nil {
+		kids = append(kids, r.node)
+	}
+	setKids(v.railList, kids)
+	v.updateRow(d, d.Snapshot())
+	for _, a := range list {
+		if t := v.tiles[a]; t != nil && scripted[a] == nil {
 			v.updateRow(a, t.snap)
 		}
 	}

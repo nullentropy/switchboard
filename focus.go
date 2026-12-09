@@ -249,6 +249,9 @@ func (f *focusView) showMode(mode string) {
 }
 
 func (f *focusView) loadAllowedModes() {
+	if f.v.s == nil {
+		return
+	}
 	m := f.a.Snapshot().Meta
 	go func() {
 		allowed := f.v.hub.allowedModes(m.Host, m.Cwd, m.Repo)

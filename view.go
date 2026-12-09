@@ -309,7 +309,6 @@ func (v *View) build() *caution.Node {
 	v.loadUI()
 
 	v.cols = colsFor(s.Viewport())
-	v.wallPark = caution.Panel().H(wallParkH)
 	v.wall = caution.Scroll().Anchor(fill()).Kids(v.buildWall(), park(v.wallPark))
 	v.emptyGo = v.buildEmpty()
 	v.empty = v.emptyGo

@@ -59,7 +59,6 @@ func uiSlotFixture(t *testing.T, sessions bool, ifaces map[string]string, on str
 	}
 	h.settings.Interface = on
 	v := &View{hub: h, set: h.Settings(), tiles: map[*Agent]*tile{}, cols: 3, stats: map[string]*caution.Node{}}
-	v.wallPark = caution.Panel().H(wallParkH)
 	v.wall = caution.Scroll().Kids(v.buildWall(), park(v.wallPark))
 	v.emptyGo = caution.VStack().Kids(caution.Label("No sessions yet"))
 	v.empty = v.emptyGo
