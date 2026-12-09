@@ -97,7 +97,6 @@ type focusView struct {
 	archived   bool
 	subv       *subView
 	host       *subView
-	workRows   map[string]*caution.Node
 	newAt      int
 	newLine    *caution.Node
 	viewing    bool
@@ -793,7 +792,7 @@ func (f *focusView) showWork(subs []Sub) {
 	}
 	f.workKey = key
 	f.work.Clear()
-	f.workTimers, f.workSteps, f.workRows = nil, nil, map[string]*caution.Node{}
+	f.workTimers, f.workSteps = nil, nil
 	if len(subs) == 0 {
 		f.work.H(0)
 		return
@@ -817,9 +816,8 @@ func (f *focusView) showWork(subs []Sub) {
 		row := caution.Panel().H(20).Kids(line)
 		if f.subsOK {
 			s := s
-			f.workRows[s.ID] = row
 			row.Add(caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Open it").
-				OnPick(func(_, _ float64, _ *caution.Node) { f.openSub(s, row) }))
+				OnPick(func(_, _ float64, _ *caution.Node) { f.openSub(s) }))
 		}
 		rows.Add(row)
 	}
@@ -1042,7 +1040,7 @@ func (f *focusView) addTool(e Entry, idx int) shown {
 	if (e.Tool == "Agent" || e.Tool == "Task") && e.ID != "" && f.subsOK {
 		s := Sub{ID: e.ID, Kind: "agent", Desc: text, BG: e.BG}
 		hit = caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Open this sub-agent").
-			OnPick(func(_, _ float64, _ *caution.Node) { f.openSub(s, row) })
+			OnPick(func(_, _ float64, _ *caution.Node) { f.openSub(s) })
 	}
 	row = caution.Panel().H(22).Kids(
 		mark.box.Anchor(caution.A{Left: px(-2), CenterY: px(0)}),

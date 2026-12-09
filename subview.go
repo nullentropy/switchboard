@@ -17,7 +17,7 @@ import (
 const (
 	subKeep    = 200
 	subBackLog = 256 << 10
-	subMorph   = 220 * time.Millisecond
+	subSlide   = 220 * time.Millisecond
 )
 
 func subAgentFile(metas map[string][]byte, toolUseID string) string {
@@ -119,8 +119,8 @@ type subView struct {
 	f      *focusView
 	up     *subView
 	sel    Sub
-	row    *caution.Node
 	node   *caution.Node
+	sheet  *caution.Node
 	stateL *caution.Node
 	note   *caution.Node
 	inner  *focusView
@@ -157,10 +157,10 @@ func (v *View) openSubs(a *Agent, id string) {
 			s = x
 		}
 	}
-	f.openSub(s, f.workRows[s.ID])
+	f.openSub(s)
 }
 
-func (f *focusView) openSub(s Sub, row *caution.Node) {
+func (f *focusView) openSub(s Sub) {
 	root, up := f, (*subView)(nil)
 	if f.host != nil {
 		root, up = f.host.f, f.host
@@ -168,14 +168,10 @@ func (f *focusView) openSub(s Sub, row *caution.Node) {
 	if root.subv != up {
 		return
 	}
-	sv := &subView{f: root, up: up, sel: s, row: row}
+	sv := &subView{f: root, up: up, sel: s}
 	sv.build()
 	root.subv = sv
-	root.v.morph(row, root.node, false, sv.ghost(), func() {
-		if root.subv == sv && sv.node.Parent() == nil {
-			root.node.Add(sv.node)
-		}
-	})
+	root.node.Add(sv.node)
 	sv.tick()
 }
 
@@ -222,18 +218,14 @@ func (sv *subView) build() {
 			caution.Label("Viewing "+map[bool]string{true: "an ", false: "a "}[s.Kind == "agent" && s.BG]+strings.ToLower(subKind(s))+" of "+clip(sv.parentName(), 60)+". It does not take messages.").FontSize(13).Color("$inkDim"),
 			caution.Panel().Fill(1),
 			hints([][2]string{{"Esc", "back"}})))
-	sv.node = caution.Panel().Bg("$bg").Anchor(fill()).Kids(caution.DockPanel().Anchor(fill()).Kids(
+	sv.sheet = caution.Panel().Bg("$bg").Anchor(fill()).SlideIn(subSlide).Kids(caution.DockPanel().Anchor(fill()).Kids(
 		top,
 		caution.Panel().Dock("top").H(1).Bg("$edgeSoft"),
 		foot,
 		caution.Panel().Dock("bottom").H(1).Bg("$edgeSoft"),
 		caution.Scroll().StickBottom().NoFade().Kids(body),
 	))
-}
-
-func (sv *subView) ghost() *caution.Node {
-	return caution.Panel().NoFade().Bg("$bg").Border("$accent", 1).Radius(6).Clips().Kids(
-		caution.Label(sv.sel.Desc).FontSize(12).Color("$ink").Anchor(caution.A{Left: px(20), Top: px(3)}))
+	sv.node = caution.Panel().Anchor(fill()).Clips().NoFade().Kids(sv.sheet)
 }
 
 func (sv *subView) live() bool {
@@ -268,8 +260,9 @@ func (sv *subView) back() {
 	if f.subv != sv {
 		return
 	}
-	sv.drop()
-	f.v.morph(sv.row, f.node, true, sv.ghost(), func() {})
+	f.subv = sv.up
+	sv.sheet.SlideOut(subSlide)
+	f.v.later()(2*subSlide, sv.node.Remove)
 }
 
 func (sv *subView) running() bool {
@@ -426,59 +419,4 @@ func (sv *subView) drawLog(t *subTail, err error, lines [][]byte, reset bool, pa
 	default:
 		sv.note.SetText("")
 	}
-}
-
-func (v *View) morph(from, over *caution.Node, back bool, ghost *caution.Node, done func()) {
-	fired := false
-	finish := func() {
-		if !fired {
-			fired = true
-			done()
-		}
-	}
-	if from == nil || from.Parent() == nil || over.Parent() == nil || v.s == nil || reduceMotion() {
-		finish()
-		return
-	}
-	later := v.later()
-	var a, b [4]float64
-	left := 2
-	got := func() {
-		if left--; left != 0 || fired {
-			return
-		}
-		if a[2] <= 0 || b[2] <= 0 {
-			finish()
-			return
-		}
-		r0 := [4]float64{a[0] - b[0], a[1] - b[1], a[2], a[3]}
-		r1 := [4]float64{0, 0, b[2], b[3]}
-		if back {
-			r0, r1 = r1, r0
-		}
-		over.Add(ghost)
-		start := time.Now()
-		var step func()
-		step = func() {
-			p := min(1, float64(time.Since(start))/float64(subMorph))
-			e := ease(p)
-			at := func(i int) float64 { return r0[i] + (r1[i]-r0[i])*e }
-			ghost.Anchor(caution.A{Left: px(at(0)), Top: px(at(1))}).W(at(2)).H(at(3))
-			if p >= 1 {
-				ghost.Remove()
-				finish()
-				return
-			}
-			later(15*time.Millisecond, step)
-		}
-		step()
-	}
-	from.Bounds(func(x, y, w, h float64) { a = [4]float64{x, y, w, h}; got() })
-	over.Bounds(func(x, y, w, h float64) { b = [4]float64{x, y, w, h}; got() })
-	later(400*time.Millisecond, func() {
-		if left > 0 {
-			left = -1
-			finish()
-		}
-	})
 }
