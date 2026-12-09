@@ -106,6 +106,20 @@ func (s Settings) account(on, name string) (Account, bool) {
 	return list[i], true
 }
 
+func (s Settings) covers(on, name, provider string) bool {
+	a, ok := s.account(on, name)
+	return !ok || accountTouches(a, provider)
+}
+
+func (s Settings) coversKey(key string) bool {
+	p, rest, ok := strings.Cut(key, "@")
+	if !ok {
+		return true
+	}
+	on, name, _ := strings.Cut(rest, "/")
+	return s.covers(on, name, p)
+}
+
 func (s Settings) resolveAccount(on, name string) (string, bool) {
 	if name == "" || strings.EqualFold(name, defaultAccount) {
 		return "", true
@@ -484,6 +498,9 @@ func (h *Hub) hostRows() []map[string]any {
 		for _, name := range append([]string{""}, accountNamesOf(list)...) {
 			usage := map[string]any{}
 			for _, p := range providers {
+				if !set.covers(on, name, p) {
+					continue
+				}
 				key := accountKey(Meta{Provider: p, Host: on, Account: name})
 				l, ok := limits[key]
 				why := h.usageWhy(key)

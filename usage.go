@@ -1,18 +1,14 @@
 package main
 
 import (
-	"cmp"
 	"encoding/json"
 	"fmt"
-	"log"
 	"maps"
 	"math"
 	"slices"
 	"sort"
 	"strings"
 	"time"
-
-	"switchboard/host"
 
 	caution "github.com/nullentropy/caution"
 )
@@ -28,9 +24,12 @@ type Limits struct {
 }
 
 func (h *Hub) Limits() map[string]Limits {
+	set := h.Settings()
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	return maps.Clone(h.limits)
+	out := maps.Clone(h.limits)
+	h.mu.Unlock()
+	maps.DeleteFunc(out, func(k string, _ Limits) bool { return !set.coversKey(k) })
+	return out
 }
 
 func (h *Hub) setLimits(provider string, fn func(*Limits)) {
@@ -587,41 +586,4 @@ func limitRow(l Limits, ok bool, why string, now time.Time) any {
 		row["read"] = l.Read.Format(time.RFC3339)
 	}
 	return row
-}
-
-func (h *Hub) readCodexLimits(on string) {
-	set := h.Settings()
-	for _, name := range append([]string{""}, accountNamesOf(set.accounts(on))...) {
-		env := set.accountEnv(on, name)
-		bin := h.binFor(on, "codex")
-		if on != "" {
-			if p, err := whichOn(on, env, "codex"); err != nil || p == "" {
-				continue
-			}
-		} else if checkBin(h, "codex") != nil {
-			return
-		}
-		lines := []string{
-			`{"id":1,"method":"initialize","params":{"clientInfo":{"name":"switchboard","title":"Switchboard","version":"0.1"}}}`,
-			`{"method":"initialized"}`,
-			`{"id":2,"method":"account/rateLimits/read"}`,
-		}
-		var reply struct {
-			ID     int             `json:"id"`
-			Result json.RawMessage `json:"result"`
-		}
-		line, err := h.oneShot(on, env, []string{bin, "app-server"}, "", lines, 30*time.Second, func(b []byte) bool {
-			return json.Unmarshal(b, &reply) == nil && reply.ID == 2
-		})
-		key := accountKey(Meta{Provider: "codex", Host: on, Account: name})
-		if err != nil {
-			log.Printf("codex limits on %s for %s: %v", hostLabel(on), cmp.Or(name, "the default account"), err)
-			h.setUsageWhy(key, "could not run codex to read usage: "+host.Redact(err.Error()))
-			continue
-		}
-		_ = json.Unmarshal(line, &reply)
-		if reply.Result != nil {
-			codexLimits(h, key, reply.Result)
-		}
-	}
 }

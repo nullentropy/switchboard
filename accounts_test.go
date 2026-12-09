@@ -103,3 +103,27 @@ func TestTheAccountEditorTurnsItsFieldsIntoVariables(t *testing.T) {
 		}
 	}
 }
+
+func TestUsageSkipsAgentsAnAccountDoesNotCover(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	h := newHub(nil, "")
+	h.UpdateSettings(func(s *Settings) {
+		s.Accounts = []Account{{Name: "work2", Env: map[string]string{"CLAUDE_CONFIG_DIR": "~/.claude-work2"}}}
+	})
+	for _, k := range []string{"codex", "claude", "claude@/work2", "codex@/work2"} {
+		h.setLimits(k, func(l *Limits) { l.HasWeek, l.Week = true, 10 })
+	}
+	got := h.Limits()
+	if _, ok := got["codex@/work2"]; ok {
+		t.Fatal("work2 sets only the Claude folder but shows Codex usage")
+	}
+	for _, k := range []string{"codex", "claude", "claude@/work2"} {
+		if _, ok := got[k]; !ok {
+			t.Fatalf("%s is missing", k)
+		}
+	}
+	rows := h.accountRooms("", "codex")
+	if len(rows) != 2 || rows[1].room != -1 {
+		t.Fatalf("picker rooms %+v", rows)
+	}
+}

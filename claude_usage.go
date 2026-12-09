@@ -174,6 +174,9 @@ func (h *Hub) readClaudeLimits(on string) {
 	}()
 	set := h.Settings()
 	for _, name := range append([]string{""}, accountNamesOf(set.accounts(on))...) {
+		if !set.covers(on, name, "claude") {
+			continue
+		}
 		key := accountKey(Meta{Provider: "claude", Host: on, Account: name})
 		env := set.accountEnv(on, name)
 		if err := h.claudeReady(on, env); err != nil {

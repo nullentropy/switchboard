@@ -135,6 +135,20 @@ func (h *Hub) checkPolicyModeAt(on, root, mode string) error {
 	return nil
 }
 
+func (h *Hub) allowedModes(on, dir, root string) []string {
+	if on != "" && hostState(on) != host.Connected {
+		return nil
+	}
+	if root == "" {
+		root = repoRoot(on, dir)
+	}
+	p, err := readPolicy(on, root)
+	if err != nil {
+		return nil
+	}
+	return p.AllowedModes
+}
+
 func (h *Hub) policyMode(on, dir, mode string) string {
 	p, err := readPolicy(on, repoRoot(on, dir))
 	mode = cmp.Or(mode, "default")
@@ -364,7 +378,8 @@ func (f *focusView) pickMode(mode string) {
 			} else {
 				f.say("")
 			}
-			syncSelected(f.modeSel, indexOf(modes, cur))
+			f.showMode(cur)
+			f.fitHead()
 		})
 	}()
 }

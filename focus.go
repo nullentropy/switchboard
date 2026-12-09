@@ -43,7 +43,9 @@ type focusView struct {
 	note, noteBar                                                                           *caution.Node
 	pend                                                                                    *caution.Node
 	icon                                                                                    *stateMark
-	modeSel, agentChip, effortBox                                                           *caution.Node
+	modeBox, agentChip, effortBox                                                           *caution.Node
+	modeKey                                                                                 string
+	allowedModes                                                                            []string
 	head, mem                                                                               *caution.Node
 	top, row, titleRow, ends, back                                                          *caution.Node
 	topW                                                                                    float64
@@ -212,12 +214,57 @@ func (f *focusView) showAgent(s Snapshot) {
 		return
 	}
 	names, cur := effortChoices(opts, effort)
-	sel := caution.Select(names, cur).Tip("Reasoning effort").OnSelect(func(i int) {
-		if slices.Contains(opts, names[i]) {
-			go f.a.SetEffort(names[i])
-		}
-	})
-	f.effortBox.W(110).Add(sel.Anchor(fill()))
+	items := make([]caution.ContextItem, len(names))
+	for i, n := range names {
+		items[i] = caution.ContextItem{Title: n, Checked: i == cur, OnPick: func() {
+			if slices.Contains(opts, n) {
+				go f.a.SetEffort(n)
+			}
+		}}
+	}
+	chip := menuChip(icBrain, names[cur], "Reasoning effort", items)
+	f.effortBox.W(propW(chip)).Add(chip)
+}
+
+func (f *focusView) showMode(mode string) {
+	key := mode + "|" + strings.Join(f.allowedModes, ",")
+	if key == f.modeKey {
+		return
+	}
+	f.modeKey = key
+	if f.a.Snapshot().Meta.About != nil {
+		f.modeBox.Clear().W(0)
+		return
+	}
+	cur := indexOf(modes, mode)
+	items := make([]caution.ContextItem, len(modes))
+	for i, m := range modes {
+		items[i] = caution.ContextItem{Title: modeLabels[i], Checked: i == cur,
+			Disabled: f.allowedModes != nil && !slices.Contains(f.allowedModes, m),
+			OnPick:   func() { f.pickMode(m) }}
+	}
+	c := menuChip(icHand, modeLabels[cur], "Permission mode", items)
+	f.modeBox.Clear()
+	f.modeBox.W(propW(c)).Add(c)
+}
+
+func (f *focusView) loadAllowedModes() {
+	m := f.a.Snapshot().Meta
+	go func() {
+		allowed := f.v.hub.allowedModes(m.Host, m.Cwd, m.Repo)
+		f.v.s.Update(func() {
+			f.allowedModes = allowed
+			f.showMode(f.a.Snapshot().Meta.Mode)
+			f.fitHead()
+		})
+	}()
+}
+
+func menuChip(glyph, text, tip string, items []caution.ContextItem) *caution.Node {
+	return caution.Panel().W(textW(text, 11, false)+30).H(22).Bg("$panelAlt").Radius(5).Border("$edgeSoft", 1).
+		Tip(tip).PopMenu(items...).Kids(
+		icon(glyph, 11, "$inkFaint").Anchor(caution.A{Left: px(7), CenterY: px(0)}),
+		caution.Label(text).FontSize(11).Weight(550).Color("$inkDim").SingleLine().Anchor(caution.A{Left: px(22), CenterY: px(0)}))
 }
 
 func effortChoices(opts []string, effort string) ([]string, int) {
@@ -234,12 +281,13 @@ func (f *focusView) build() {
 	f.stateL = caution.Label("").FontSize(12).Weight(550).Anchor(caution.A{Left: px(0), CenterY: px(0)})
 	f.stateBox = caution.Panel().H(18).Kids(f.stateL)
 	f.sub = caution.Label("").FontSize(12).Color("$inkFaint")
-	f.modeSel = caution.Select(modeLabels, indexOf(modes, snap.Meta.Mode)).Tip("Permission mode").
-		OnSelect(func(i int) { f.pickMode(modes[i]) })
+	f.modeBox = caution.Panel().H(22)
+	f.showMode(snap.Meta.Mode)
+	f.loadAllowedModes()
 
 	f.icon = newMark(f.v.set, f.v.later(), stateIcon(snap.State), 16, "$stWork")
 	f.agentChip = caution.Panel().H(20)
-	f.effortBox = caution.Panel().H(28)
+	f.effortBox = caution.Panel().H(22)
 	f.showAgent(snap)
 	f.chg = newChangesPane(f)
 	f.term = newTermPane(f)
@@ -337,7 +385,7 @@ func (f *focusView) headEnds(snap Snapshot) []*caution.Node {
 		f.term.chip,
 		f.web.chip,
 		f.effortBox,
-		f.modeSel.W(modeW(snap)),
+		f.modeBox,
 		iconButton(icPause, "Interrupt the turn ("+platform.ModLabel+".)", a.Interrupt),
 	)
 	if a == f.v.hub.Dispatcher {
@@ -557,6 +605,7 @@ func (f *focusView) update(s Snapshot) {
 	}
 	f.flags.set(f.v.hub.sessionFlags(f.a, s, false))
 	f.showAgent(s)
+	f.showMode(s.Meta.Mode)
 	f.fitHead()
 	f.turnFrom, f.cost = s.TurnFrom, shownCost(s)
 	f.ctxUsed, f.ctxWindow = s.CtxUsed, s.CtxWindow
@@ -1092,13 +1141,6 @@ func (f *focusView) showDiff(sh *shown, e Entry) *diffView {
 	sh.body.Add(sh.detail)
 	sh.open, sh.isDiff = true, true
 	return dv
-}
-
-func modeW(s Snapshot) float64 {
-	if s.Meta.About != nil {
-		return 0
-	}
-	return 150
 }
 
 func (f *focusView) dismissNote(id string) {
