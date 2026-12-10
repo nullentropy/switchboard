@@ -95,7 +95,7 @@ type filterSlot struct {
 	key string
 }
 
-func (v *View) filterRow(s *filterSlot) *caution.Node {
+func (v *View) filterRow(s *filterSlot, right bool) *caution.Node {
 	picks := filterPicks(v.projNames, v.wallOperators(), v.project, v.opOnly)
 	if len(picks) == 0 {
 		return nil
@@ -128,7 +128,7 @@ func (v *View) filterRow(s *filterSlot) *caution.Node {
 		w, border, color, tip = min(textW(label, 12, false)+50, filterMaxW), "$accent", "$accent", "Filtered to "+label
 	}
 	b := caution.Panel().W(w).H(26).Bg("$panelAlt").Radius(6).Border(border, 1).Tip(tip).PopMenu(items...).
-		Kids(icon(icFunnel, 13, color).Anchor(caution.A{Left: px(8), CenterY: px(0)}))
+		Kids(icon(icFilter, 13, color).Anchor(caution.A{Left: px(8), CenterY: px(0)}))
 	if label != "" {
 		b.Add(caution.Label(label).FontSize(12).Color("$inkDim").SingleLine().
 			Anchor(caution.A{Left: px(28), Right: px(10), CenterY: px(0)}))
@@ -136,7 +136,11 @@ func (v *View) filterRow(s *filterSlot) *caution.Node {
 	if s.row == nil {
 		s.row = caution.HStack().Align("center")
 	}
-	s.row.Clear().Kids(b, caution.Panel().Fill(1))
+	if right {
+		s.row.Clear().Kids(caution.Panel().Fill(1), b)
+	} else {
+		s.row.Clear().Kids(b, caution.Panel().Fill(1))
+	}
 	s.key = key
 	return s.row
 }

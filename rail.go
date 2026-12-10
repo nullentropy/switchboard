@@ -75,7 +75,7 @@ func (v *View) layoutRail() {
 	}
 	kids = append(kids, v.rows[d].node)
 	kids = append(kids, caution.Panel().H(6))
-	if f := v.filterRow(&v.railFilt); f != nil {
+	if f := v.filterRow(&v.railFilt, true); f != nil {
 		kids = append(kids, f)
 		kids = append(kids, caution.Panel().H(4))
 	}

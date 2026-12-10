@@ -141,7 +141,7 @@ func (v *View) buildWall() *caution.Node {
 func (v *View) fillWall(notes []*caution.Node) {
 	slots := []wallSlot{v.filterSlot, v.notesSlot, v.goalsSlot}
 	content := [][]*caution.Node{nil, notes, nil}
-	if f := v.filterRow(&v.wallFilt); f != nil {
+	if f := v.filterRow(&v.wallFilt, false); f != nil {
 		content[0] = []*caution.Node{f}
 	}
 	if len(v.goals.Children()) > 0 {
