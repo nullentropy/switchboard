@@ -165,6 +165,31 @@ pre {
 
 pre code { padding: 0; background: none; box-shadow: none; color: var(--ink); white-space: pre; }
 
+.copyable { position: relative; }
+.copyable pre { padding-right: 5.5rem; }
+
+.copy {
+  position: absolute;
+  top: 50%;
+  right: 0.625rem;
+  transform: translateY(-50%);
+  padding: 0.3rem 0.7rem;
+  border: 0;
+  border-radius: var(--radiusButton);
+  background: var(--control);
+  color: var(--inkDim);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 560;
+  line-height: 1.25;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--controlEdge), inset 0 1px 0 rgb(255 255 255 / 0.06);
+  transition: color 0.15s ease, box-shadow 0.15s ease;
+}
+.copy:hover { color: var(--ink); }
+.copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.copy.done { color: var(--stReady); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--stReady) 55%, transparent); }
+
 .links { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.5rem; }
 
 .button {
@@ -369,6 +394,6 @@ footer { border-top: 1px solid rgb(255 255 255 / 0.06); padding: 2rem var(--gutt
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .button { transition: none; }
+  .button, .copy { transition: none; }
   .button:hover { transform: none; }
 }

@@ -214,6 +214,39 @@ void main() {
     }
   }
 
+  function addCopyButtons() {
+    for (const pre of document.querySelectorAll("#install pre")) {
+      const wrap = document.createElement("div");
+      wrap.className = "copyable";
+      pre.replaceWith(wrap);
+      wrap.append(pre);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "copy";
+      btn.textContent = "Copy";
+      btn.setAttribute("aria-live", "polite");
+      wrap.append(btn);
+      let timer = 0;
+      btn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(pre.textContent.trim());
+          btn.textContent = "Copied";
+          btn.classList.add("done");
+        } catch {
+          btn.textContent = "Press Ctrl+C";
+          getSelection().selectAllChildren(pre);
+        }
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          btn.textContent = "Copy";
+          btn.classList.remove("done");
+        }, 1500);
+      });
+    }
+  }
+
+  addCopyButtons();
+
   if (document.readyState === "complete") startClips();
   else addEventListener("load", startClips);
 

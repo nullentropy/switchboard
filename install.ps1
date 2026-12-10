@@ -42,8 +42,13 @@
 		$shortcut.WorkingDirectory = $dest
 		$shortcut.Save()
 		Write-Host "Installed Switchboard to $target"
-		if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
-			Write-Warning 'Switchboard needs Claude Code. Install it with: irm https://claude.ai/install.ps1 | iex'
+		if (-not (Get-Command claude, codex, gemini -ErrorAction SilentlyContinue)) {
+			Write-Warning (@(
+				'Switchboard needs Claude Code, Codex or Gemini. Install one of them:'
+				'  Claude Code: irm https://claude.ai/install.ps1 | iex'
+				'  Codex: powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"'
+				'  Gemini: npm install -g @google/gemini-cli'
+			) -join "`n")
 		}
 		if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 			Write-Warning 'Switchboard needs git for worktrees and checkpoints. Install it with: winget install --id Git.Git -e'

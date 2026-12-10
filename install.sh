@@ -109,8 +109,21 @@ install_linux() {
 }
 
 check_tools() {
-	if ! command -v claude >/dev/null 2>&1; then
-		echo "Switchboard needs Claude Code. Install it with: curl -fsSL https://claude.ai/install.sh | bash" >&2
+	if ! command -v claude >/dev/null 2>&1 && ! command -v codex >/dev/null 2>&1 && ! command -v gemini >/dev/null 2>&1; then
+		case $os in
+		macos)
+			codex_cmd="brew install --cask codex"
+			gemini_cmd="brew install gemini-cli"
+			;;
+		linux)
+			codex_cmd="curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh"
+			gemini_cmd="npm install -g @google/gemini-cli"
+			;;
+		esac
+		echo "Switchboard needs Claude Code, Codex or Gemini. Install one of them:" >&2
+		echo "  Claude Code: curl -fsSL https://claude.ai/install.sh | bash" >&2
+		echo "  Codex: $codex_cmd" >&2
+		echo "  Gemini: $gemini_cmd" >&2
 	fi
 	if ! command -v git >/dev/null 2>&1; then
 		case $os in
