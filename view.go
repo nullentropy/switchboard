@@ -120,6 +120,11 @@ type View struct {
 	headBrand, headRight       *caution.Node
 	emptyGo                    *caution.Node
 	emptyAgents                *caution.Node
+	emptyBody, emptyTop        *caution.Node
+	emptyIcon, emptyLead       *caution.Node
+	emptyWide                  []*caution.Node
+	emptyCards                 [][2]*caution.Node
+	emptyIconOn                bool
 	uiHeadOn                   bool
 	uiHead                     *caution.Node
 	fullscreen                 bool
@@ -374,6 +379,7 @@ func (v *View) build() *caution.Node {
 
 func (v *View) resized(w, h float64) {
 	v.fitHeader()
+	v.fitEmpty()
 	if v.bar != nil && v.bar.open() {
 		v.bar.refit()
 	}
@@ -595,8 +601,8 @@ func (v *View) updateDispatcher(s Snapshot) {
 	}
 	if s.State == Working || s.State == Starting {
 		line, color = "Dispatcher: "+strings.TrimPrefix(s.Activity, "mcp__switchboard__"), "$inkDim"
-	} else if len(v.hub.agentsHere()) == 0 {
-		line, color = noAgentText(), "$stNeed"
+	} else if w := v.hub.dispatcherWarning(); w != "" {
+		line, color = w, "$stNeed"
 	}
 	if len(s.Pending) > 0 {
 		p := s.Pending[0]
@@ -657,6 +663,9 @@ func (v *View) syncEmpty() {
 	if len(v.order) == 0 && v.empty.Parent() == nil {
 		v.wall.Remove()
 		v.field.Insert(1, v.empty)
+		if later := v.later(); later != nil {
+			later(0, v.fitEmpty)
+		}
 	} else if len(v.order) > 0 && v.empty.Parent() != nil {
 		v.empty.Remove()
 		v.field.Insert(1, v.wall)

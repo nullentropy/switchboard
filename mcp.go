@@ -235,10 +235,12 @@ func (h *Hub) sessionMCPURL(a *Agent) string {
 	if m == nil {
 		return ""
 	}
+	var url string
 	if a == h.Dispatcher {
-		return m.launchURL(nil)
+		url = m.launchURL(nil)
+	} else {
+		url = m.launchURL(a)
 	}
-	url := m.launchURL(a)
 	if on := a.Snapshot().Meta.Host; on != "" {
 		return m.relayed(on, url)
 	}
@@ -290,7 +292,15 @@ func (h *Hub) dispatcherMCPArgs() []string {
 	if m == nil {
 		return nil
 	}
-	return append(m.configArgs(m.launchURL(nil)), "--allowedTools", "mcp__switchboard",
+	var cfg []string
+	if on := h.dispatcherHost(); on != "" {
+		if url := h.sessionMCPURL(h.Dispatcher); url != "" {
+			cfg = m.remoteConfigArgs(on, url)
+		}
+	} else {
+		cfg = m.configArgs(m.launchURL(nil))
+	}
+	return append(cfg, "--allowedTools", "mcp__switchboard",
 		"--append-system-prompt", dispatcherPrompt)
 }
 

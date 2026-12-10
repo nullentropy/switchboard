@@ -66,6 +66,7 @@ const (
 	icServer   = "\ue153"
 	icHeadset  = "\ue5bd"
 	icFilter   = "\ue460"
+	icCopy     = "\ue09e"
 )
 
 func stateIcon(s State) string {

@@ -55,6 +55,7 @@ type Settings struct {
 	Hosts             []HostConfig                 `json:"hosts,omitempty"`
 	Accounts          []Account                    `json:"accounts,omitempty"`
 	DispatcherAccount string                       `json:"dispatcherAccount,omitempty"`
+	DispatcherHost    string                       `json:"dispatcherHost,omitempty"`
 	Cloud             CloudSettings                `json:"cloud,omitzero"`
 	Operators         []Operator                   `json:"operators,omitempty"`
 	CleanUp           string                       `json:"cleanUp,omitempty"`
@@ -111,6 +112,7 @@ type Hub struct {
 	launchUpdateFailure string
 
 	Dispatcher    *Agent
+	disp          dispCheck
 	reports       []string
 	reportTimer   *time.Timer
 	reportedAt    time.Time
@@ -191,9 +193,6 @@ func newHub(bins map[string]string, path string) *Hub {
 				if t := s.Drafts[s.Dispatcher.ID]; t != "" {
 					h.drafts[h.Dispatcher] = Draft{Text: t}
 				}
-				if s.Dispatcher.Launched {
-					h.Dispatcher.drv.history(h.Dispatcher)
-				}
 			}
 			for _, m := range s.Sessions {
 				a := newAgent(h, m)
@@ -241,7 +240,13 @@ func newHub(bins map[string]string, path string) *Hub {
 		home, _ := os.UserHomeDir()
 		h.Dispatcher = newAgent(h, Meta{ID: newID(), Title: "Dispatcher", Cwd: home, Mode: "default", Created: time.Now()})
 	}
-	h.Dispatcher.Meta.Host, h.Dispatcher.Meta.Account = "", h.settings.DispatcherAccount
+	fixDispatcherPlace(&h.settings)
+	if d := h.Dispatcher; d.Meta.Host != h.settings.DispatcherHost {
+		d.Meta.ID, d.Meta.Thread, d.Meta.Launched, d.Meta.HostProc = newID(), "", false, ""
+		d.Meta.Cwd = dispatcherHome(h.settings.DispatcherHost)
+	}
+	h.Dispatcher.Meta.Host, h.Dispatcher.Meta.Account = h.settings.DispatcherHost, h.settings.DispatcherAccount
+	h.restoreDispatcher()
 	return h
 }
 
@@ -265,15 +270,13 @@ func (h *Hub) updateSettings(fn func(*Settings), endSkip bool) {
 	h.mu.Lock()
 	accounts := accountsOf(h.settings)
 	fn(&h.settings)
+	fixDispatcherPlace(&h.settings)
 	accountsChanged := accounts != accountsOf(h.settings)
 	if endSkip {
 		h.uiSkip = false
 	}
-	d := h.settings.DispatcherAccount
 	h.mu.Unlock()
-	h.Dispatcher.mu.Lock()
-	h.Dispatcher.Meta.Account = d
-	h.Dispatcher.mu.Unlock()
+	h.placeDispatcher()
 	h.save()
 	if h.hostConfs != nil {
 		go h.applyHosts()
@@ -709,7 +712,7 @@ func (h *Hub) StopAll() {
 	all := append(h.Agents(), h.Dispatcher)
 	for _, a := range all {
 		a.mu.Lock()
-		if !a.stopAsked && a.refl == nil && h.keepsRunning(a.Meta) {
+		if a != h.Dispatcher && !a.stopAsked && a.refl == nil && h.keepsRunning(a.Meta) {
 			kept[a.Meta.Host] = true
 		} else if a.Meta.HostProc != "" {
 			h.mu.Lock()
@@ -919,6 +922,7 @@ func (h *Hub) done(a *Agent) {
 	h.each(func(v *View) { v.cue(a, cueDone) })
 	if a == h.Dispatcher {
 		h.flushReports()
+		h.placeDispatcher()
 		return
 	}
 	h.refreshChanges(a)

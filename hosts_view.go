@@ -217,8 +217,23 @@ func (p *settingsPane) hosts() {
 
 	p.section("Accounts on "+here, "An account is a set of environment variables, such as CLAUDE_CONFIG_DIR=~/.claude-work, that selects a login. Sign in once in a terminal with those variables set. Values must be folders, not tokens.")
 	p.row("Accounts", accountsLine(p.set.Accounts), caution.Button("Edit").OnClick(func() { v.editAccounts("") }))
+
+	p.section("Dispatcher", "Where the dispatcher runs and which login it uses. Pick a host to keep coding agents off "+here+". A change starts a new dispatcher conversation once its current turn ends.")
+	places := []string{hostLabel("")}
+	for _, c := range p.set.Hosts {
+		places = append(places, c.Name)
+	}
+	hsel := caution.Select(places, max(0, indexOf(places, hostLabel(p.set.DispatcherHost)))).OnSelect(func(i int) {
+		on := ""
+		if i > 0 {
+			on = places[i]
+		}
+		v.hub.UpdateSettings(func(s *Settings) { s.DispatcherHost, s.DispatcherAccount = on, "" })
+		v.openSettings()
+	})
+	p.row("Dispatcher host", "The machine the dispatcher runs on, with that machine's agent and login. It reaches Switchboard through the host connection.", hsel)
 	names := []string{"Default"}
-	for _, a := range p.set.Accounts {
+	for _, a := range p.set.accounts(p.set.DispatcherHost) {
 		names = append(names, a.Name)
 	}
 	dsel := caution.Select(names, max(0, indexOf(names, p.set.DispatcherAccount))).OnSelect(func(i int) {
@@ -228,7 +243,7 @@ func (p *settingsPane) hosts() {
 		}
 		v.hub.UpdateSettings(func(s *Settings) { s.DispatcherAccount = name })
 	})
-	p.row("Dispatcher account", "The account the dispatcher uses on "+here+". The change takes effect the next time the dispatcher starts.", dsel)
+	p.row("Dispatcher account", "The account the dispatcher uses on "+hostLabel(p.set.DispatcherHost)+".", dsel)
 
 	p.section("Cloud hand off", "Send a task to Claude Code on the web or Codex cloud and fetch its branch when it is done. Claude needs no setup here. A Claude session shows its replies, activity and prompts, which you answer on claude.ai. A Codex task shows only its status. Neither shows cost.")
 	env := caution.TextField(p.set.Cloud.CodexEnv).Placeholder("Environment id")
@@ -340,6 +355,9 @@ func (v *View) removeHost(name string) {
 	text := "Switchboard forgets " + name + " and closes its connection."
 	if busy > 0 {
 		text = fmt.Sprintf("%d sessions on the wall run on %s. They stay on the wall as offline until you add a host with the same name again.", busy, name)
+	}
+	if v.hub.Settings().DispatcherHost == name {
+		text += " The dispatcher moves back to " + here + " and starts a new conversation."
 	}
 	label := caution.Label(text).FontSize(13).Color("$inkDim").Wrap()
 	go func() {

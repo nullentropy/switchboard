@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -115,47 +114,21 @@ func (h *Hub) agentsHere() []string {
 	return out
 }
 
-func noAgentText() string {
-	var cmds []string
-	for _, p := range providers {
-		cmds = append(cmds, providerName(p)+" with `"+installCommand(p, runtime.GOOS)+"`")
-	}
-	return "No coding agent is installed, so the dispatcher cannot run. Install one in a terminal, then send again: " +
-		strings.Join(cmds[:len(cmds)-1], ", ") + " or " + cmds[len(cmds)-1] + "."
-}
-
-func (h *Hub) pickDispatcher() error {
-	if h.demo {
-		return nil
-	}
-	p := firstInstalled(h.installedHere)
-	if p == "" {
-		return errors.New(noAgentText())
-	}
-	d := h.Dispatcher
-	d.mu.Lock()
-	if providerOf(d.Meta) != p && d.p == nil {
-		d.Meta.Provider = p
-		if p == "claude" {
-			d.Meta.Provider = ""
-		}
-		d.Meta.ID, d.Meta.Thread, d.Meta.Launched = newID(), "", false
-		d.Meta.Model, d.Meta.Effort = "", ""
-		d.drv = driverFor(p)
-	}
-	d.mu.Unlock()
-	return nil
-}
-
 func (h *Hub) watchAgents() {
 	last := strings.Join(h.agentsHere(), ",")
-	for range time.Tick(5 * time.Second) {
+	for i := 0; ; i++ {
+		time.Sleep(5 * time.Second)
+		if i%6 == 0 && h.dispatcherHost() != "" {
+			go h.checkDispatcher()
+		}
 		now := strings.Join(h.agentsHere(), ",")
 		if now == last {
 			continue
 		}
 		last = now
-		_ = h.pickDispatcher()
+		if h.dispatcherHost() == "" {
+			_ = h.pickDispatcher()
+		}
 		go h.loadClaudeModels()
 		go h.loadCodexModels()
 		h.Dispatcher.changed()

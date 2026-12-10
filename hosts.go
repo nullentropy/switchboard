@@ -408,6 +408,10 @@ func (a *Agent) hostChanged(st host.State) {
 }
 
 func (h *Hub) reconnected(name string) {
+	if h.dispatcherHost() == name {
+		go h.checkDispatcher()
+		go h.Dispatcher.flushQueued()
+	}
 	for _, a := range h.Agents() {
 		if a.Snapshot().Meta.Host == name {
 			go a.refreshBranch()

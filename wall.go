@@ -3,7 +3,7 @@ package main
 import (
 	"cmp"
 	"fmt"
-	"runtime"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -1284,30 +1284,58 @@ func (v *View) showRemove(a *Agent, m Meta, f removeFacts) {
 	v.showDialog(d)
 }
 
+const (
+	emptyW     = 480.0
+	emptyPad   = 24.0
+	emptyIconH = 56.0
+	emptyLead  = "Start one yourself, or give the dispatcher a goal and it starts the sessions for you."
+)
+
 func (v *View) fillEmptyAgents() {
 	agents := v.emptyAgents
 	agents.Clear()
+	v.emptyCards = nil
+	on, installed, goos, known := v.hub.dispatcherAgents()
 	for _, p := range providers {
-		ok := checkBin(v.hub, p) == nil
-		status, color, glyph := "Installed", "$stReady", icCheck
-		if !ok {
-			status, color, glyph = installCommand(p, runtime.GOOS), "$inkFaint", icCircle
+		title := providerName(p)
+		if on != "" {
+			title += " on " + on
 		}
-		agents.Add(caution.Panel().H(36).Bg("$panel").Radius(8).Border("$edgeSoft", 1).Kids(
-			caution.HStack().Gap(10).Align("center").Anchor(caution.A{Left: px(12), Right: px(12), CenterY: px(0)}).Kids(
-				icon(agentIcon(p), 14, "$inkDim"),
-				caution.Label(providerName(p)).FontSize(13).Weight(560).Fill(1),
-				icon(glyph, 13, color),
-				caution.Label(status).FontSize(12).Color(color),
-			)))
+		head := caution.HStack().Gap(10).Align("center").Kids(
+			icon(agentIcon(p), 14, "$inkDim"),
+			caution.Label(title).FontSize(13).Weight(560).Fill(1),
+		)
+		body := caution.VStack().Gap(8).Pad(10).Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0)}).Kids(head)
+		card := caution.Panel().H(36).Bg("$panel").Radius(8).Border("$edgeSoft", 1).Kids(body)
+		if !known {
+			head.Add(caution.Label("Unknown until " + on + " connects").FontSize(12).Color("$inkFaint"))
+		} else if slices.Contains(installed, p) {
+			head.Add(icon(icCheck, 13, "$stReady"))
+			head.Add(caution.Label("Installed").FontSize(12).Color("$stReady"))
+		} else {
+			cmd, name := installCommand(p, goos), providerName(p)
+			head.Add(icon(icCircle, 13, "$inkFaint"))
+			head.Add(caution.Label("Not installed").FontSize(12).Color("$inkFaint"))
+			body.Add(caution.HStack().Gap(10).Align("center").Kids(
+				caution.Label(cmd).FontSize(12).Mono().Color("$ink").Wrap().Selectable().Fill(1),
+				iconButton(icCopy, "Copy the install command", func() {
+					v.s.WriteClipboard(cmd)
+					v.toast("Copied the " + name + " install command.")
+				}),
+			))
+			card.H(84)
+		}
+		v.emptyCards = append(v.emptyCards, [2]*caution.Node{card, body})
+		agents.Add(card)
 	}
+	v.fitEmpty()
 }
 
 func (v *View) buildEmpty() *caution.Node {
-	v.emptyAgents = caution.VStack().Gap(6).Align("stretch").W(480)
+	v.emptyAgents = caution.VStack().Gap(6).Align("stretch").W(emptyW)
 	agents := v.emptyAgents
 	v.fillEmptyAgents()
-	examples := caution.VStack().Gap(6).Align("stretch").W(480)
+	examples := caution.VStack().Gap(6).Align("stretch").W(emptyW)
 	for _, ex := range []string{
 		"Start a Claude session in ~/code/app to fix the failing tests",
 		"Split the settings page redesign across three Codex sessions",
@@ -1318,16 +1346,20 @@ func (v *View) buildEmpty() *caution.Node {
 			caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { v.cmd.SetValueNow(ex); v.keepBarDraft(); v.cmd.Focus() }),
 			caution.HStack().Gap(10).Align("center").Anchor(caution.A{Left: px(14), Right: px(14), CenterY: px(0)}).Kids(
 				icon(icSparkles, 14, "$accent"),
-				caution.Label(ex).FontSize(13).Color("$inkDim"),
+				caution.Label(ex).FontSize(13).Color("$inkDim").Wrap().Fill(1),
 			)))
 	}
 	v.emptyArch, v.emptyArchLabel = caution.HStack().Gap(8).Align("center"), "\x00"
 	v.syncEmptyArchived()
-	return caution.VStack().Gap(16).Align("center").Anchor(caution.A{CenterX: px(0), CenterY: px(-20)}).Kids(
-		icon(icLayers, 40, "$inkFaint"),
+	lead := caution.Label(emptyLead).FontSize(13).Color("$inkDim").Wrap()
+	v.emptyWide = []*caution.Node{agents, examples, lead}
+	v.emptyIcon, v.emptyIconOn = icon(icLayers, 40, "$inkFaint"), true
+	v.emptyTop = caution.Panel().H(0)
+	v.emptyBody = caution.VStack().Gap(16).Align("center").Kids(
+		v.emptyIcon,
 		caution.VStack().Gap(6).Align("center").Kids(
 			caution.Label("No sessions yet").FontSize(20).Weight(650),
-			caution.Label("Start one yourself, or give the dispatcher a goal and it starts the sessions for you.").FontSize(13).Color("$inkDim"),
+			lead,
 		),
 		caution.HStack().Gap(8).Align("center").Kids(
 			caution.Button("New session").Primary().OnClick(v.openNew), kbd(platform.ModLabel+"N"), shortcutsHint(v.openShortcuts),
@@ -1338,6 +1370,62 @@ func (v *View) buildEmpty() *caution.Node {
 		caution.Label("TRY THE DISPATCHER").FontSize(11).Weight(650).Color("$inkFaint"),
 		examples,
 	)
+	return caution.Scroll().Anchor(fill()).Kids(
+		caution.VStack().Pad(emptyPad).Align("center").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).Kids(v.emptyTop, v.emptyBody))
+}
+
+func (v *View) fitEmpty() { v.fitEmptyTry(20) }
+
+func (v *View) fitEmptyTry(tries int) {
+	if v.emptyBody == nil || v.emptyGo.Parent() == nil {
+		return
+	}
+	v.emptyGo.Bounds(func(_, _, w, h float64) {
+		if w <= 0 || h <= 0 {
+			if later := v.later(); later != nil && tries > 0 {
+				later(50*time.Millisecond, func() { v.fitEmptyTry(tries - 1) })
+			}
+			return
+		}
+		col := max(0, min(emptyW, w-2*emptyPad))
+		v.emptyWide[0].W(col)
+		v.emptyWide[1].W(col)
+		v.emptyWide[2].W(max(0, min(math.Ceil(drawnW(emptyLead, 13, gfx.FontOpts{}))+2, w-2*emptyPad)))
+		left := len(v.emptyCards)
+		for _, c := range v.emptyCards {
+			card := c[0]
+			c[1].Bounds(func(_, _, _, ch float64) {
+				card.H(ch)
+				if left--; left == 0 {
+					v.centerEmpty(h)
+				}
+			})
+		}
+		if left == 0 {
+			v.centerEmpty(h)
+		}
+	})
+}
+
+func (v *View) centerEmpty(h float64) {
+	v.emptyBody.Bounds(func(_, _, _, bh float64) {
+		if !v.emptyIconOn {
+			bh += emptyIconH
+		}
+		on := bh+2*emptyPad <= h
+		if on != v.emptyIconOn {
+			v.emptyIconOn = on
+			if on {
+				v.emptyBody.Insert(0, v.emptyIcon)
+			} else {
+				v.emptyIcon.Remove()
+			}
+		}
+		if !on {
+			bh -= emptyIconH
+		}
+		v.emptyTop.H(max(0, (h-bh)/2-emptyPad-20))
+	})
 }
 
 func (v *View) openShortcuts() {
