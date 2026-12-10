@@ -93,6 +93,7 @@ func oneLineSpans(spans []caution.Span) []caution.Span {
 			}
 		}
 		head, _, cut := strings.Cut(sp.Text, "\n")
+		sp.Bg = ""
 		out = append(out, withText(sp, head))
 		if cut {
 			out = append(out, caution.Span{Text: " …"})
@@ -143,6 +144,7 @@ func collapseSpans(spans []caution.Span) []caution.Span {
 			started = true
 		}
 		if b.Len() > 0 {
+			sp.Bg = ""
 			flat = append(flat, withText(sp, b.String()))
 		}
 	}
