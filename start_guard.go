@@ -22,6 +22,20 @@ func checkDispatcherMode(mode string) error {
 	return nil
 }
 
+type HostFolder struct {
+	Host string `json:"host,omitempty"`
+	Dir  string `json:"dir"`
+}
+
+func (h *Hub) rememberFolder(on, dir string) {
+	f := HostFolder{on, cmp.Or(repoRoot(on, dir), dir)}
+	h.UpdateSettings(func(s *Settings) {
+		if !slices.Contains(s.ApprovedFolders, f) {
+			s.ApprovedFolders = append(s.ApprovedFolders, f)
+		}
+	})
+}
+
 func (h *Hub) knownFolder(on, dir string) bool {
 	var roots []string
 	if on == "" {
@@ -34,7 +48,12 @@ func (h *Hub) knownFolder(on, dir string) bool {
 		}
 		roots = append(roots, c.Recent...)
 	}
-	for _, a := range h.Agents() {
+	for _, f := range h.Settings().ApprovedFolders {
+		if f.Host == on {
+			roots = append(roots, f.Dir)
+		}
+	}
+	for _, a := range append(h.Agents(), h.Archived()...) {
 		if m := a.Snapshot().Meta; m.Host == on {
 			roots = append(roots, m.Cwd, m.Repo, m.Worktree)
 		}
@@ -70,9 +89,9 @@ func (h *Hub) startReasons(on, dir, mode, granted string) []string {
 	}
 	if !h.knownFolder(on, dir) {
 		if on != "" {
-			why = append(why, dir+" on "+on+" is outside the repos of sessions on that host")
+			why = append(why, dir+" on "+on+" is outside the repos of sessions on that host, on the wall or archived")
 		} else {
-			why = append(why, dir+" is outside the repos of sessions on the wall")
+			why = append(why, dir+" is outside the repos of sessions on the wall or archived")
 		}
 	}
 	return why
@@ -105,6 +124,9 @@ func (h *Hub) approveStart(ctx context.Context, provider, on, dir, mode string, 
 	}
 	if !allowed {
 		return fmt.Errorf("the user declined starting a session (%s); do not try again unless the user asks", summary)
+	}
+	if len(why) == 1 && !h.knownFolder(on, dir) {
+		h.rememberFolder(on, dir)
 	}
 	return nil
 }

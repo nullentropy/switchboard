@@ -796,6 +796,10 @@ func (p *settingsPane) agents() {
 	})
 	p.syncs = append(p.syncs, func(set Settings) { syncSelected(mode, modeIndex(set)) })
 	p.row("Permissions", "What a session may do before it asks you.", mode)
+	if n := len(p.set.ApprovedFolders); n > 0 {
+		p.row("Approved folders", fmt.Sprintf("The dispatcher may start sessions in %d folders you allowed without asking again.", n),
+			caution.Button("Forget").OnClick(func() { update(func(s *Settings) { s.ApprovedFolders = nil }) }))
+	}
 
 	p.section("Limits", "Codex and Gemini sessions report no cost, so the goal spend cap cannot count them. A "+policyFile+" in a repo can lower these limits and the allowed permission modes for sessions there, but not raise them.")
 	capName := func(set Settings) string {

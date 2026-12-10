@@ -58,6 +58,7 @@ type Settings struct {
 	Cloud             CloudSettings                `json:"cloud,omitzero"`
 	Operators         []Operator                   `json:"operators,omitempty"`
 	CleanUp           string                       `json:"cleanUp,omitempty"`
+	ApprovedFolders   []HostFolder                 `json:"approvedFolders,omitempty"`
 	LastVersion       string                       `json:"lastVersion,omitempty"`
 }
 

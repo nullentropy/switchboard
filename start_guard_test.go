@@ -203,3 +203,21 @@ func TestStartSessionWithoutAnAbsoluteFolderIsRefusedBeforeAskingTheUser(t *test
 		t.Fatal("a start without an absolute folder started a session")
 	}
 }
+
+func TestKnownFolder(t *testing.T) {
+	repo, approved, other := t.TempDir(), t.TempDir(), t.TempDir()
+	h := &Hub{Dispatcher: &Agent{}, archived: []*Agent{{Meta: Meta{Repo: repo}}}}
+	if !h.knownFolder("", filepath.Join(repo, "sub")) {
+		t.Fatal("a folder in an archived session's repo is not known")
+	}
+	h.rememberFolder("", approved)
+	if !h.knownFolder("", approved) {
+		t.Fatal("a remembered folder is not known")
+	}
+	if h.knownFolder("vm", approved) {
+		t.Fatal("a folder remembered locally is known on another host")
+	}
+	if h.knownFolder("", other) {
+		t.Fatal("an unrelated folder is known")
+	}
+}
