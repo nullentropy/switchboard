@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.37.0
+
+- Added a pull request button to the session header
+- Changed filter icon
+- Folders already allowed won't ask for permission again
+- Session sorting hopefully makes more sense
+- Fixed dark boxes around code in session previews
+- Fixed the cursor changing when another app's window covers Switchboard
+- Added hooks and commands through scripting language
+- Added menu display in linux
+- Made dispatcher able to run on remote host
+- Hopefully fixes update restart hang
+
 ## 0.36.0
 
 - Moved project filter
