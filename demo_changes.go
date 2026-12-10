@@ -9,7 +9,7 @@ import (
 )
 
 func demoRepo() string {
-	dir := filepath.Join(os.TempDir(), "switchboard-demo", "web-app")
+	dir := filepath.Join(os.TempDir(), "switchboard-demo", "heart-of-gold")
 	if err := os.RemoveAll(dir); err != nil {
 		return ""
 	}
@@ -67,6 +67,7 @@ func buildDemoRepo(dir string) error {
 		{"init", "-q", "-b", "fix-login-redirect"},
 		{"add", "-A"},
 		{"-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "Before the redirect fix"},
+		{"remote", "add", "origin", "https://github.com/example/heart-of-gold.git"},
 	} {
 		if _, err := git(dir, env, args...); err != nil {
 			return err

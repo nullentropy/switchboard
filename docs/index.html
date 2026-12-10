@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Switchboard: all your agents on the same wall</title>
-<meta name="description" content="All your Claude Code, Codex and Gemini sessions on the same wall. Whichever one needs you is on top.">
+<title>Switchboard: run as many agents as you like</title>
+<meta name="description" content="Run as many Claude Code, Codex and Gemini sessions as you like.">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
@@ -22,112 +22,125 @@
 <main>
 <section class="intro">
   <span class="sprite hero-sprite" aria-hidden="true"></span>
-  <h2>All your agents on the same wall</h2>
-  <p class="lead">Whichever one needs you is on top. The rest are getting on with it.</p>
-  <p>Your agents do the work. You do the bits that need a person. Switchboard makes sure you know which bits those are.</p>
+  <h2>Run as many agents as you like.</h2>
+  <p class="lead">Switchboard keeps track of every Claude Code, Codex and Gemini session for you.</p>
   <p class="links">
     <a class="button" href="#install">Install</a>
     <a class="button quiet" href="https://github.com/nullentropy/switchboard">Source on GitHub</a>
   </p>
   <figure><video class="clip" muted loop playsinline disablepictureinpicture disableremoteplayback preload="none" width="1440" height="900"
-    poster="video/intro.webp" aria-label="A 40 second tour. Six agents in six terminals, one stuck waiting. Then Switchboard: every session on one wall, a session's question answered from the wall, one sentence to the dispatcher starting a swarm of three sessions, a diff with the agent's note on why, a Critique of that change, and the wall reshaped into a custom interface.">
-    <source src="video/intro.webm" type="video/webm">
+    poster="video/intro.webp" aria-label="A tour of Switchboard. The wall lifts the session that needs you to the top, and its question is answered from the wall. One sentence to the dispatcher starts three new sessions. A session shows a line where the new messages start. Settings lists the operators Marvin, Trillian, Ford and Zaphod.">
+    <source src="video/intro.webm" type='video/webm; codecs="vp09.02.10.08"'>
     <source src="video/intro.mp4" type="video/mp4"></video>
   </figure>
 </section>
 
-<section class="st st-need">
-  <h2>Nothing slips past you</h2>
-  <p>Claude Code, Codex and Gemini sessions all sit on one wall, each in its own tile.
-  Any session that's waiting on you goes to the top and stays there until you deal with it. This is more than most queues manage, and a great deal more than most inboxes.</p>
-  <figure><video class="clip" muted loop playsinline disablepictureinpicture disableremoteplayback preload="none" width="1440" height="900"
-    poster="video/wall.webp" aria-label="The Switchboard wall at work: three sessions wait with questions, the one on top is answered and goes back to work, and two others finish and move to Done.">
-    <source src="video/wall.webm" type="video/webm">
-    <source src="video/wall.mp4" type="video/mp4"></video>
+<section class="feature st st-need">
+  <figure><a href="img/wall.webp">
+    <img src="img/wall.webp" width="1600" height="1000" loading="lazy"
+      alt="The wall with sso-callback raised at the top, waiting for an answer, and five working sessions below it."></a>
   </figure>
+  <div>
+    <h2>Nothing slips past you</h2>
+    <p>Every session gets a tile on one wall. When one is waiting on you, it moves to the top, and you can answer it right there.</p>
+  </div>
 </section>
 
-<section class="st st-ready">
-  <h2>Undo is built in, just in case</h2>
-  <p>In a git repository, every message you send saves a checkpoint. It's a snapshot of the repository's files, tucked away in git where it won't touch your branch or index. If a turn goes sideways, and turns do, rewind to that message. Switchboard puts the files back the way they were just before it. The conversation stays, so you can at least remember what went wrong.</p>
-  <p>Rewind has limits, as most good things do. It covers files in the repository and nothing else. Files git ignores, files outside the repository, and whatever the agent's commands did to the wider world, such as installing packages or changing a database, stay as they are. Time travel only goes so far.</p>
+<section class="feature st st-work rev">
+  <figure><a href="img/dispatcher.webp">
+    <img src="img/dispatcher.webp" width="1600" height="1000" loading="lazy"
+      alt="The wall after one sentence to the dispatcher: three new sessions on the goal Speed up CI, and the dispatcher saying it started them."></a>
+  </figure>
+  <div>
+    <h2>Delegate the delegating <span class="sprite" aria-hidden="true"></span></h2>
+    <p>The dispatcher is a session that runs your other sessions. Tell it what you want done. It splits up the work, starts the sessions and tells you when they finish.</p>
+  </div>
+</section>
+
+<section class="feature st st-work">
+  <figure><a href="img/new.webp">
+    <img src="img/new.webp" width="1600" height="1000" loading="lazy"
+      alt="The fix-login-redirect session with the line marked new raised above its first unread message."></a>
+  </figure>
+  <div>
+    <h2>Pick up where you left off</h2>
+    <p>When you come back to a session, a line marked new shows where you stopped reading.</p>
+  </div>
+</section>
+
+<section class="feature st st-ready rev">
   <figure><a href="img/session.webp">
     <img src="img/session.webp" width="1600" height="1000" loading="lazy"
-      alt="An open Claude session showing its messages, tool calls and a running helper, with the list of other sessions on the left."></a>
+      alt="An open session with the dispatcher's request at the top and the rewind button beside it, and the list of other sessions on the left."></a>
   </figure>
+  <div>
+    <h2>Undo is built in</h2>
+    <p>Switchboard saves a checkpoint of your repository every time you send a message. If a turn goes wrong, rewind to before it. Rewind restores files in the repository. It can't undo what the agent's commands did elsewhere.</p>
+  </div>
 </section>
 
-<section>
-  <h2>The why, beside the diff</h2>
-  <p>While an agent works, it can pin a short note to the lines it changed, explaining why it did the thing you were about to ask it about. The note sits under those lines in Changes and in the edit itself. It never goes into your files. If the lines move, the note moves with them. If the lines change, the note is quietly dropped. So unlike most code comments, it can't go on cheerfully describing something that stopped being true last Tuesday.</p>
-  <p>Still not convinced? Pick a hunk and choose Explain, Critique or Ask. Switchboard starts a read-only session about that change and gives it the notes and the original request, so it isn't guessing. One click sends its answer back to the agent that made the change. What happens after that is between the two of them.</p>
-  <figure><video class="clip" muted loop playsinline disablepictureinpicture disableremoteplayback preload="none" width="1440" height="900"
-    poster="video/changes.webp" aria-label="A session's Changes: six files with their added and removed line counts, a diff of internal/auth/redirect.go with the agent's note on why under the changed line, then a Critique of that hunk that reads the code and replies.">
-    <source src="video/changes.webm" type="video/webm">
-    <source src="video/changes.mp4" type="video/mp4"></video>
+<section class="feature">
+  <figure><a href="img/changes.webp">
+    <img src="img/changes.webp" width="1600" height="1000" loading="lazy"
+      alt="The Changes view of fix-login-redirect with the agent's note raised under the changed line in redirect.go."></a>
   </figure>
+  <div>
+    <h2>The why, beside the diff</h2>
+    <p>An agent can leave a note on the lines it changed to say why. You read it right under the change.</p>
+  </div>
 </section>
 
-<section class="st st-work">
-  <h2>Delegate the delegating <span class="sprite" aria-hidden="true"></span></h2>
-  <p>The dispatcher is a session whose job is your other sessions. It starts them, steers them and reports back on how they're getting on. Tell it what you want. It staffs the job and lets you know when it's done. At no point does it schedule a meeting about it.</p>
-  <p>Bigger jobs run as a swarm. You give it one goal, and the wall groups that goal's sessions under a short name so you can see them together. The dispatcher splits the goal into tasks that don't touch the same files, on the reasonable grounds that two agents editing one file is how arguments start, and gives each task its own session. If a new session would share a repository with one already working there, it gets its own worktree: a separate git checkout on a new branch. If you'd rather it worked in the checkout itself, say so and it will.</p>
-  <p>Every move it makes is an MCP tool call into Switchboard. There's no magic involved, which is just as well.</p>
-  <p>The dispatcher and every session can show you screenshots, before and after shots and animated GIFs right in the conversation, instead of spending three paragraphs describing what a button looks like. Click one to see it bigger.</p>
-  <figure><video class="clip" muted loop playsinline disablepictureinpicture disableremoteplayback preload="none" width="1440" height="900"
-    poster="video/swarm.webp" aria-label="One sentence typed to the dispatcher starts three sessions on a new goal, Speed up CI, and the wall then shows just that goal.">
-    <source src="video/swarm.webm" type="video/webm">
-    <source src="video/swarm.mp4" type="video/mp4"></video>
+<section class="feature rev" id="operators">
+  <figure><a href="img/operators.webp">
+    <img src="img/operators.webp" width="1600" height="1000" loading="lazy"
+      alt="The Operators tab in Settings, listing Marvin, Trillian, Ford and Zaphod with their specialties and agency."></a>
   </figure>
+  <div>
+    <h2>Operators who remember</h2>
+    <p>An operator is an agent with a name, a specialty and a memory. It writes down what it learns about you and your code, and reads it back on its next job.</p>
+  </div>
 </section>
 
-<section>
-  <h2>Rearrange the furniture</h2>
-  <p>Don't like the layout? Tell the dispatcher what you'd rather see, and it will draw new custom components for you to keep. Nobody will ask you to fill in a form. The Appearance tab in Settings switches between the interfaces you've kept and between themes, and turns them back off once the novelty wears off. On macOS and Windows, hold <kbd>Shift</kbd> while Switchboard starts to get the default back. This is useful if you've redesigned things so thoroughly that you can no longer find Settings.</p>
-  <p>To share a theme or a busy animation, press Export beside it in the Appearance or Animations tab. It saves a small JSON file. To load one, drop the file on the Settings window or paste its path beside Import. You can also give it to the dispatcher.</p>
+<section class="feature">
   <figure><video class="clip" muted loop playsinline disablepictureinpicture disableremoteplayback preload="none" width="1440" height="900"
-    poster="video/interface.webp" aria-label="In Settings, the interface switches from Default to Focus, a reshaped wall, then the theme from Graphite to Phosphor and then to Amber.">
-    <source src="video/interface.webm" type="video/webm">
+    poster="video/interface.webp" aria-label="In Settings, the theme changes from Graphite to Phosphor, to Amber and back. Then the interface changes from Default to Focus, a reshaped wall.">
+    <source src="video/interface.webm" type='video/webm; codecs="vp09.02.10.08"'>
     <source src="video/interface.mp4" type="video/mp4"></video>
   </figure>
+  <div>
+    <h2>Rearrange the furniture</h2>
+    <p>Tell the dispatcher what you'd like to see, and it builds you a new interface.</p>
+  </div>
 </section>
 
-<section>
-  <h2>Kind to your machine</h2>
-  <p>Agents run at low priority, so your editor stays quick while they build.
-  Before the dispatcher starts more sessions, it checks how busy your machine is. If things get hot, it holds back the heaviest build until the fans calm down and the machine stops sounding like it's preparing for take off.</p>
+<section class="feature rev" id="hosts">
+  <figure><a href="img/hosts.webp">
+    <img src="img/hosts.webp" width="1600" height="1000" loading="lazy"
+      alt="The Hosts tab in Settings with two connected hosts raised: vogsphere over ssh with the helper, and betelgeuse, a Docker container."></a>
+  </figure>
+  <div>
+    <h2>Sessions somewhere else</h2>
+    <p>Sessions can run on other machines, in containers or in Codespaces. They keep working when your laptop sleeps or you quit Switchboard.</p>
+  </div>
 </section>
 
-<section id="cost">
-  <h2>What it costs, roughly</h2>
-  <p>Switchboard has no plan of its own, and so has nothing to upsell you. Each session runs your own <code>claude</code>, <code>codex</code> or <code>gemini</code> CLI on whatever account it's signed in to. This has the slightly sobering consequence that a swarm of three sessions uses about three times the quota of one.</p>
-  <p>The wall shows what you've spent wherever the CLI reports it, which Claude does. Codex and Gemini keep that sort of thing to themselves, so when the total leaves them out it gets a <code>+</code>, which is the wall's way of saying "at least". When a session hits its usage limit, Switchboard pauses it and starts it again once the limit resets. Nobody has to set an alarm.</p>
-</section>
-
-<section id="accounts">
-  <h2>Keeping count of your accounts</h2>
-  <p>Every five minutes, Switchboard checks the five-hour and weekly Claude usage for each account on each connected machine. These are the same numbers <code>/usage</code> shows, only you don't have to ask.</p>
-  <p>When the dispatcher starts a new session, it puts it on the account with the most room left. Two accounts that share one login count as one limit, because as far as the limit is concerned, they are one.</p>
-</section>
-
-<section id="hosts">
-  <h2>Sessions somewhere else</h2>
-  <p>A session doesn't have to run on the computer in front of you. It can run on a Linux box, another Mac or a cloud VM over ssh, in a Docker container or dev container, or in a GitHub Codespace or Coder workspace. Switchboard uses your own <code>ssh</code> and its config, so whatever you've set up there still applies. It starts a Codespace or Coder workspace before connecting. After 20 minutes with no session working, it closes the connection so the workspace can stop, which is what idle workspaces like to do.</p>
-  <p>On ssh hosts and in containers, a helper called <code>switchboard-hostd</code> runs the agents. So your sessions carry on working when the connection drops, your laptop goes to sleep or you quit Switchboard altogether. Anything you send while a host is away waits patiently until it's back. If an agent prints nothing at all for 24 hours while Switchboard is away, the helper ends it, on the grounds that it has probably stopped. Each host can set its own limit for that. On Linux, Test warns you if logind would end the helper when you log out. A host set to plain ssh has no helper, so if the connection drops, the turn goes with it.</p>
-  <p>To send a repo to a host, use Commands. Your uncommitted and untracked files travel with it, so nothing gets left behind. Fetch its branch, also in Commands, brings a session's branch back to this machine, and the host never needs git credentials to do it. If your local branch is checked out or has commits of its own, the host's branch arrives as <code>&lt;host&gt;/&lt;branch&gt;</code> instead of trampling on yours. Before you remove a session or a host, Switchboard warns you about commits that exist only there, since those are hard to get back once they're gone.</p>
-  <p>Each host has its own session cap, load report and accounts. The dispatcher only starts sessions on a remote host when you name it or the host allows it, which stops it wandering off onto machines you'd rather it left alone. In a container, Codex runs without its own sandbox, because the container already is one.</p>
-</section>
-
-<section id="cloud">
-  <h2>Hand it to the cloud</h2>
-  <p>Switchboard can hand a task off to Claude Code on the web or to Codex cloud, for when you'd like something done but would rather it happened somewhere else. A Claude session gets the repository from GitHub, so it can fetch other branches and push. It starts on your current branch if origin has it, and on origin's default branch if not. If the account's claude.ai login can't reach the repository on GitHub, Switchboard refuses the hand off and tells you why. It won't quietly send the cloud a copy of your working tree instead, which is the kind of helpfulness nobody wants.</p>
-  <p>The tile for a Claude cloud session follows along: its replies, the tools it runs, and its state. It says Working while the session runs. It says Needs you, along with what it's asking, when it's waiting on a question or a permission prompt. It says Done or Failed when its turn ends, and you'll know which. The dispatcher hears about it the same way it hears about a local session. Switchboard can't answer a cloud session's prompts for you, so the tile links to the session on claude.ai, where you can. The session pushes to its own branch. The tile shows when that branch turns up on origin, and Bring back starts a local session on it.</p>
-  <p>For Codex, go to Settings &gt; Hosts, add the cloud environment id and list the origins of its repos. A hand off from any other repo is refused. Codex cloud doesn't take follow ups, so say everything the first time.</p>
-  <p>The dispatcher only hands work off when you ask, and you approve the first hand off from each repo. A cloud session's cost is unknown, and it counts that way toward a goal's spend cap.</p>
+<section class="boxes">
+  <div class="box">
+    <h2>Kind to your machine</h2>
+    <p>Agents run at low priority. When your machine is busy, the dispatcher holds back heavy builds.</p>
+  </div>
+  <div class="box" id="cost">
+    <h2>What it costs</h2>
+    <p>Switchboard has no plan of its own. Each session runs your own <code>claude</code>, <code>codex</code> or <code>gemini</code> CLI on your account.</p>
+  </div>
+  <div class="box" id="cloud">
+    <h2>Hand it to the cloud</h2>
+    <p>You can hand a task to Claude Code on the web or to Codex cloud and follow it from its tile.</p>
+  </div>
 </section>
 
 <section id="install">
-  <h2>Install</h2>
+  <h2>Ready to try it out?</h2>
   <h3>macOS</h3>
   <pre><code>curl -fsSL https://raw.githubusercontent.com/nullentropy/switchboard/main/install.sh | sh</code></pre>
   <p>This downloads the latest release into <code>/Applications</code>.</p>
@@ -151,23 +164,6 @@
   </ul>
 </section>
 
-<section id="start">
-  <h2>First five minutes</h2>
-  <ol>
-    <li>Launch Switchboard, which is the easy part.</li>
-    <li>Try the demo. It fills the window with pretend sessions doing pretend work. It saves nothing and doesn't need <code>claude</code>, so poke at it as much as you like. You won't even need a towel.
-      <p>macOS:</p>
-      <pre><code>open -n -a Switchboard --args -demo</code></pre>
-      <p>Linux:</p>
-      <pre><code>~/.local/bin/switchboard -demo</code></pre>
-      <p>Windows, in PowerShell:</p>
-      <pre><code>&amp; "$env:LOCALAPPDATA\Programs\Switchboard\Switchboard.exe" -demo</code></pre>
-      <p>From a source checkout: <code>go run . -demo</code>.</p></li>
-    <li>Start a session. Click New session, pick a folder in a git repository, and say what you want done. Be specific, because agents are keen but not psychic.</li>
-    <li>Answer a question. When the session needs something from you, it jumps to the top of the wall and waits. Click Answer on its card to open the question, then reply. If you keep permission prompts turned on, they arrive the same way, and you choose Allow or Deny right on the card.</li>
-    <li>Look at Changes. Open the session and click Changes to see everything it changed since it started, along with any notes it left explaining itself.</li>
-  </ol>
-</section>
 </main>
 </body>
 </html>

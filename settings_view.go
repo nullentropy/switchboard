@@ -897,6 +897,9 @@ func (s *settingsView) galleryLoaded() {
 
 func (p *settingsPane) gallery(note string) *gallery {
 	s := p.s
+	if demoRun {
+		return nil
+	}
 	p.section("Gallery", note)
 	g, loading, err := galleryNow()
 	switch {

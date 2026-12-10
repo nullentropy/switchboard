@@ -16,29 +16,29 @@ type demoPlan struct {
 }
 
 var demoPlans = []demoPlan{
-	{"fix-login-redirect", "web-app", "fix-login-redirect", "", "Ship SSO"},
-	{"sso-callback", "web-app", "saml-callback", "codex", "Ship SSO"},
-	{"billing-api", "billing-service", "stripe-webhooks", "", ""},
-	{"invoice-pdf", "billing-service", "invoice-pdf-export", "gemini", ""},
-	{"sso-docs", "docs-site", "sso-setup-guide", "gemini", "Ship SSO"},
-	{"deploy-staging", "infra", "terraform-1.9", "codex", ""},
-	{"flaky-ci", "infra", "retry-flaky-tests", "", ""},
+	{"fix-login-redirect", "heart-of-gold", "fix-login-redirect", "", "Ship SSO"},
+	{"sso-callback", "heart-of-gold", "saml-callback", "codex", "Ship SSO"},
+	{"billing-api", "milliways", "payment-webhooks", "", ""},
+	{"invoice-pdf", "milliways", "invoice-pdf-export", "gemini", ""},
+	{"sso-docs", "the-guide", "sso-setup-guide", "gemini", "Ship SSO"},
+	{"deploy-staging", "deep-thought", "terraform-1.9", "codex", ""},
+	{"flaky-ci", "deep-thought", "retry-flaky-tests", "", ""},
 }
 
 var demoExtra = []demoPlan{
-	{"migrate-user-preferences-to-jsonb-and-backfill-old-rows", "web-app", "preferences-jsonb", "", ""},
-	{"rate-limit", "web-app", "login-rate-limit", "", ""},
-	{"dark-mode", "web-app", "dark-mode", "", ""},
-	{"search-index", "docs-site", "search-index", "", ""},
-	{"audit-log", "web-app", "audit-log", "", ""},
-	{"csv-export", "billing-service", "invoice-csv", "", ""},
-	{"webhooks", "billing-service", "webhook-retries", "", ""},
-	{"api-docs", "docs-site", "api-reference", "", ""},
-	{"onboarding", "web-app", "onboarding-checklist", "", ""},
-	{"cache-warmup", "infra", "cache-warmup", "", ""},
-	{"feature-flags", "web-app", "feature-flags", "", ""},
-	{"i18n", "web-app", "i18n-strings", "", ""},
-	{"retry-queue", "billing-service", "retry-queue", "", ""},
+	{"migrate-user-preferences-to-jsonb-and-backfill-old-rows", "heart-of-gold", "preferences-jsonb", "", ""},
+	{"rate-limit", "heart-of-gold", "login-rate-limit", "", ""},
+	{"dark-mode", "heart-of-gold", "dark-mode", "", ""},
+	{"search-index", "the-guide", "search-index", "", ""},
+	{"audit-log", "heart-of-gold", "audit-log", "", ""},
+	{"csv-export", "milliways", "invoice-csv", "", ""},
+	{"webhooks", "milliways", "webhook-retries", "", ""},
+	{"api-docs", "the-guide", "api-reference", "", ""},
+	{"onboarding", "heart-of-gold", "onboarding-checklist", "", ""},
+	{"cache-warmup", "deep-thought", "cache-warmup", "", ""},
+	{"feature-flags", "heart-of-gold", "feature-flags", "", ""},
+	{"i18n", "heart-of-gold", "i18n-strings", "", ""},
+	{"retry-queue", "milliways", "retry-queue", "", ""},
 }
 
 // demoJob is one pretend session's task: what it was asked, what it reads and edits, and what its commands print.
@@ -161,7 +161,7 @@ var demoJobs = map[string]demoJob{
 		old:    "\tu, err := url.Parse(next)\n\tif err != nil || u.IsAbs() {",
 		new:    "\tu, err := url.Parse(next)\n\tif err != nil || u.Scheme != \"\" || u.Host != \"\" {",
 		test:   "go test ./internal/auth/...",
-		ok:     "ok  	example.com/web-app/internal/auth	0.31s",
+		ok:     "ok  	example.com/heart-of-gold/internal/auth	0.31s",
 		fail:   "--- FAIL: TestSafeRedirect (0.00s)\n    redirect_test.go:8: SafeRedirect(\"//evil.example\") = \"//evil.example\", want \"/\"\nFAIL",
 		done:   "Fixed. Only same-host paths are allowed now, and `TestSafeRedirect` covers `//evil.example` and `https://evil.example`. The login form sends a path, docs/login.md states the rule, and I removed allowlist.go, which nothing called.",
 		helper: "Find the callers of SafeRedirect",
@@ -178,7 +178,7 @@ var demoJobs = map[string]demoJob{
 		plan:   "Routes are registered in internal/server/routes.go. I'll put the callback and the SAML check in internal/auth/sso.go and register the route. The request doesn't say what an org without SAML should get, so I'll ask.",
 		file:   demoSSOPath, new: demoSSO,
 		test:   "go test ./internal/auth/... -run SAML",
-		ok:     "ok  	example.com/web-app/internal/auth	0.22s",
+		ok:     "ok  	example.com/heart-of-gold/internal/auth	0.22s",
 		fail:   "--- FAIL: TestSAMLCallback (0.01s)\n    sso_test.go:31: status = 404, want 302\nFAIL",
 		done:   "The callback is at /auth/saml/callback and only runs for orgs with SAML set up. `TestSAMLCallback` covers both cases.",
 		helper: "Find the auth routes",
@@ -188,22 +188,22 @@ var demoJobs = map[string]demoJob{
 		}},
 	},
 	"billing-api": {
-		prompt: "Handle Stripe webhooks in billing-service. Check the signature, and mark the invoice paid on invoice.paid.",
+		prompt: "Handle payment webhooks in milliways. Check the signature, and mark the invoice paid on invoice.paid.",
 		grep:   "HandleWebhook",
-		hits:   "internal/billing/webhook.go:12:func HandleWebhook(w http.ResponseWriter, r *http.Request) {\ncmd/billing/main.go:40:	mux.HandleFunc(\"/webhooks/stripe\", billing.HandleWebhook)",
+		hits:   "internal/billing/webhook.go:12:func HandleWebhook(w http.ResponseWriter, r *http.Request) {\ncmd/billing/main.go:40:	mux.HandleFunc(\"/webhooks/payments\", billing.HandleWebhook)",
 		read:   "internal/billing/webhook.go",
-		plan:   "`HandleWebhook` parses the event but never checks the Stripe-Signature header, so anyone can post a fake event. I'll verify the signature first, then mark the invoice paid on invoice.paid.",
+		plan:   "`HandleWebhook` parses the event but never checks the Payment-Signature header, so anyone can post a fake event. I'll verify the signature first, then mark the invoice paid on invoice.paid.",
 		file:   "internal/billing/webhook.go", at: 13,
 		old:    "\tbody, _ := io.ReadAll(r.Body)\n\tevent, err := parseEvent(body)\n\tif err != nil {",
-		new:    "\tbody, _ := io.ReadAll(r.Body)\n\tevent, err := webhook.ConstructEvent(body, r.Header.Get(\"Stripe-Signature\"), secret)\n\tif err != nil {",
+		new:    "\tbody, _ := io.ReadAll(r.Body)\n\tevent, err := webhook.ConstructEvent(body, r.Header.Get(\"Payment-Signature\"), secret)\n\tif err != nil {",
 		test:   "go test ./internal/billing/...",
-		ok:     "ok  	example.com/billing-service/internal/billing	0.41s",
+		ok:     "ok  	example.com/milliways/internal/billing	0.41s",
 		fail:   "--- FAIL: TestWebhookSignature (0.02s)\n    webhook_test.go:41: signature mismatch\nFAIL",
 		done:   "Webhooks are verified now, and invoice.paid marks the invoice paid. `TestWebhookSignature` covers a good and a forged signature.",
 		helper: "Find where invoices are marked paid",
-		ask: Question{Header: "Secret", Question: "Where should the Stripe webhook signing secret live?", Options: []Option{
-			{Label: "Secrets manager", Description: "Read it at startup, like the Stripe API key."},
-			{Label: "Env var", Description: "STRIPE_WEBHOOK_SECRET in the service's environment."},
+		ask: Question{Header: "Secret", Question: "Where should the webhook signing secret live?", Options: []Option{
+			{Label: "Secrets manager", Description: "Read it at startup, like the payments API key."},
+			{Label: "Env var", Description: "PAYMENTS_WEBHOOK_SECRET in the service's environment."},
 		}},
 	},
 	"invoice-pdf": {
@@ -216,7 +216,7 @@ var demoJobs = map[string]demoJob{
 		old:    "func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {\n\tinv, err := h.store.Invoice(r.PathValue(\"id\"))",
 		new:    "func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {\n\tid, pdf := strings.CutSuffix(r.PathValue(\"id\"), \".pdf\")\n\tinv, err := h.store.Invoice(id)",
 		test:   "go test ./internal/invoice/...",
-		ok:     "ok  	example.com/billing-service/internal/invoice	0.57s",
+		ok:     "ok  	example.com/milliways/internal/invoice	0.57s",
 		fail:   "--- FAIL: TestInvoicePDF (0.12s)\n    pdf_test.go:27: total = \"118.00\", want \"118.80\"\nFAIL",
 		done:   "GET /v1/invoices/{id}.pdf returns the invoice as a PDF, and `TestInvoicePDF` checks the totals.",
 		helper: "Find where invoices are rendered",
@@ -239,7 +239,7 @@ var demoJobs = map[string]demoJob{
 		fail:   "docs/sso.md:9: broken link /security#saml\n1 broken link",
 		done:   "The guide is in docs/sso.md: connect the identity provider, map the email attribute, then test a sign-in. The security page links to it.",
 		helper: "Find pages that mention SSO",
-		ask: Question{Header: "Providers", Question: "Should the guide walk through Okta, Entra ID and Google Workspace one by one, or keep to generic steps?", Options: []Option{
+		ask: Question{Header: "Providers", Question: "Should the guide give each identity provider its own section, or keep to generic steps?", Options: []Option{
 			{Label: "One section each", Description: "Longer, but admins can follow it click by click."},
 			{Label: "Generic steps", Description: "Shorter, and it doesn't go stale when a provider moves a menu."},
 		}},
@@ -289,11 +289,11 @@ var demoJobs = map[string]demoJob{
 		"      - run: go test ./...",
 		"Find the lint steps"),
 	"release-notes": {
-		prompt: "Write the release notes for 2.4 from the PRs merged since 2.3.",
-		grep:   "## 2.3", hits: "CHANGELOG.md", read: "CHANGELOG.md", file: "CHANGELOG.md",
+		prompt: "Write the release notes for 42 from the PRs merged since 41.",
+		grep:   "## 41", hits: "CHANGELOG.md", read: "CHANGELOG.md", file: "CHANGELOG.md",
 		test: "npx markdownlint CHANGELOG.md", fail: "CHANGELOG.md:12 MD001 Heading levels should only increment by one level at a time",
-		done:   "The 2.4 notes are in CHANGELOG.md, grouped by area, with a link to each PR.",
-		helper: "List the PRs merged since 2.3",
+		done:   "The 42 notes are in CHANGELOG.md, grouped by area, with a link to each PR.",
+		helper: "List the PRs merged since 41",
 	},
 	"migrate-user-preferences-to-jsonb-and-backfill-old-rows": demoSmall("Move user preferences into one jsonb column and backfill the old rows.", "preferences", "migrations/0042_preferences_jsonb.sql", "go test ./internal/store/..."),
 	"rate-limit":    demoSmall("Rate limit login attempts per IP address.", "func Login", "internal/auth/limit.go", "go test ./internal/auth/..."),
@@ -304,7 +304,7 @@ var demoJobs = map[string]demoJob{
 	"webhooks":      demoSmall("Retry failed outgoing webhooks with backoff, up to five times.", "SendWebhook", "internal/billing/retry.go", "go test ./internal/billing/..."),
 	"api-docs":      demoSmall("Document the invoices API, with an example request for each endpoint.", "/v1/invoices", "docs/api/invoices.md", "npm run check-links"),
 	"onboarding":    demoSmall("Show new users a checklist of first steps until they finish it.", "Onboarding", "web/src/Onboarding.tsx", "npm test -- onboarding"),
-	"cache-warmup":  demoSmall("Warm the Redis cache after each deploy.", "redis", "k8s/cache-warmup.yaml", "kubectl apply --dry-run=client -f k8s/"),
+	"cache-warmup":  demoSmall("Warm the cache after each deploy.", "warmup", "k8s/cache-warmup.yaml", "kubectl apply --dry-run=client -f k8s/"),
 	"feature-flags": demoSmall("Read feature flags from the config service instead of env vars.", "os.Getenv(\"FLAG_", "internal/flags/flags.go", "go test ./internal/flags/..."),
 	"i18n":          demoSmall("Move the hard-coded strings on the settings page into the English locale file.", "Settings", "web/src/locales/en.json", "npm test -- i18n"),
 	"retry-queue":   demoSmall("Move failed charges to a retry queue instead of dropping them.", "Enqueue", "internal/queue/retry.go", "go test ./internal/queue/..."),
@@ -313,12 +313,22 @@ var demoJobs = map[string]demoJob{
 func (h *Hub) runDemo(n int) {
 	home, _ := os.UserHomeDir()
 	h.demo = true
+	demoRun = true
 	h.Dispatcher.drv = demoDriver{}
 	rng := rand.New(rand.NewSource(7))
 	now := time.Now()
 	h.limits = map[string]Limits{
 		"claude": {Five: 37, Week: 12, HasFive: true, HasWeek: true, FiveResets: now.Add(97 * time.Minute), WeekResets: now.Add(105 * time.Hour)},
 		"codex":  {Five: 74, Week: 93, HasFive: true, HasWeek: true, FiveResets: now.Add(3 * time.Hour)},
+	}
+	h.limits["claude@/ford"] = Limits{Five: 64, Week: 41, HasFive: true, HasWeek: true, FiveResets: now.Add(41 * time.Minute), WeekResets: now.Add(52 * time.Hour)}
+	h.limits["claude@vogsphere/"] = Limits{Five: 8, Week: 22, HasFive: true, HasWeek: true, FiveResets: now.Add(4 * time.Hour), WeekResets: now.Add(130 * time.Hour)}
+	h.settings.Operators = demoOperators(now)
+	h.settings.Finish = true
+	h.settings.Accounts = []Account{{Name: "ford", Env: map[string]string{"CLAUDE_CONFIG_DIR": "~/.claude-ford"}}}
+	h.settings.Hosts = []HostConfig{
+		{Name: "vogsphere", Kind: "ssh", Target: "vogsphere", Cap: 4, Placeable: true},
+		{Name: "betelgeuse", Kind: "docker", Container: "betelgeuse-dev"},
 	}
 	for i := range n {
 		p := demoPlans[i%len(demoPlans)]
@@ -334,6 +344,7 @@ func (h *Hub) runDemo(n int) {
 		if i == 0 && !h.sample {
 			if dir := demoRepo(); dir != "" {
 				a.Meta.Cwd, a.Meta.Repo = dir, dir
+				a.Meta.Worktree, a.Meta.WorkBranch = dir, p.branch
 				if sha, err := git(dir, nil, "rev-parse", "HEAD"); err == nil {
 					a.Meta.Checkpoints = []string{sha}
 				}
@@ -341,6 +352,13 @@ func (h *Hub) runDemo(n int) {
 		}
 		if p.goal != "" {
 			a.Meta.Goal = p.goal
+		}
+		a.Meta.Operator = demoCrew[p.title]
+		if p.title == "invoice-pdf" {
+			a.Meta.Host = "vogsphere"
+		}
+		if p.title == "billing-api" {
+			a.Meta.Account = "ford"
 		}
 		a.Meta.Parent = "dispatcher"
 		a.Entries = []Entry{{Kind: EntryUser, Text: j.prompt, From: "dispatcher"}}
@@ -399,20 +417,20 @@ func (h *Hub) runDemo(n int) {
 		return
 	}
 	nj := demoJobs["release-notes"]
-	notes := newAgent(h, Meta{ID: newID(), Title: "release-notes", Goal: "Release 2.4",
-		Cwd: filepath.Join(home, "code", "web-app"), Mode: "default", Created: now.Add(-40 * time.Minute)})
+	notes := newAgent(h, Meta{ID: newID(), Title: "release-notes", Goal: "Release 42",
+		Cwd: filepath.Join(home, "code", "heart-of-gold"), Mode: "default", Created: now.Add(-40 * time.Minute)})
 	notes.State = Done
-	notes.Branch = "release-2.4"
+	notes.Branch = "release-42"
 	notes.Cost = 0.84
 	notes.Entries = []Entry{
 		{Kind: EntryUser, Text: nj.prompt},
 		{Kind: EntryAssistant, Text: nj.done},
 	}
 	h.agents = append(h.agents, notes)
-	h.doneGoals["Release 2.4"] = now.Add(-12 * time.Minute)
+	h.doneGoals["Release 42"] = now.Add(-12 * time.Minute)
 	h.Dispatcher.State = Done
 	h.Dispatcher.Entries = []Entry{
-		{Kind: EntryUser, Text: "Ship SSO. Fix the login redirect in web-app, add the SAML callback, and write the setup guide."},
+		{Kind: EntryUser, Text: "Ship SSO. Fix the login redirect in heart-of-gold, add the SAML callback, and write the setup guide."},
 		{Kind: EntryTool, Tool: "mcp__switchboard__system_load", Detail: "load 2.1 of 10 cores"},
 		{Kind: EntryTool, Tool: "mcp__switchboard__start_session", Text: "fix-login-redirect", Detail: "started"},
 		{Kind: EntryTool, Tool: "mcp__switchboard__start_session", Text: "sso-callback", Detail: "started"},
@@ -423,6 +441,26 @@ func (h *Hub) runDemo(n int) {
 	demoStamp(h.Dispatcher.Entries, now.Add(-25*time.Minute))
 	h.Dispatcher.Meta.Seen = h.Dispatcher.Entries[4].At
 	h.settings.Interfaces = map[string]json.RawMessage{"Focus": json.RawMessage(demoInterface)}
+}
+
+var demoCrew = map[string]string{
+	"fix-login-redirect": "demo-trillian",
+	"sso-callback":       "demo-marvin",
+	"billing-api":        "demo-ford",
+	"flaky-ci":           "demo-marvin",
+}
+
+func demoOperators(now time.Time) []Operator {
+	return []Operator{
+		{ID: "demo-marvin", Name: "Marvin", Color: "$stFail", Icon: "ghost", Agency: agencyAdvisor, Created: now,
+			Specialty: "Test suites and CI", Personality: "Gloomy, thorough, and right about the edge cases."},
+		{ID: "demo-trillian", Name: "Trillian", Color: "$accent", Icon: "compass", Agency: agencyWorker, Created: now,
+			Specialty: "Auth and security", Personality: "Calm and precise. Explains the reason for each change."},
+		{ID: "demo-ford", Name: "Ford", Color: "$stReady", Icon: "rocket", Agency: agencyAutonomous, Created: now,
+			Specialty: "Payments and billing", Personality: "Quick, and always knows where the towel is."},
+		{ID: "demo-zaphod", Name: "Zaphod", Color: "$stNeed", Icon: "crown", Agency: agencyWorker, Created: now,
+			Specialty: "Frontend", Personality: "Bold ideas. Asks before anything big."},
+	}
 }
 
 func demoStamp(es []Entry, from time.Time) {
@@ -635,9 +673,9 @@ func (a *Agent) demoDone(text string) {
 }
 
 var demoSwarmTasks = []struct{ title, provider, prompt string }{
-	{"ci-module-cache", "", "In ~/code/infra, cache the Go module and build caches in .github/workflows/ci.yml, keyed on go.sum. Done when a second run restores the cache. Do not touch the test or lint jobs."},
-	{"ci-test-shards", "codex", "In ~/code/infra, split the test job in ci.yml into four shards by package. Done when all four pass and the job is under five minutes. Do not touch caching or lint."},
-	{"ci-lint-dedupe", "gemini", "In ~/code/infra, remove the lint step that runs twice in ci.yml and keep the one in the lint job. Done when lint runs once per push. Do not touch the test job."},
+	{"ci-module-cache", "", "In ~/code/deep-thought, cache the Go module and build caches in .github/workflows/ci.yml, keyed on go.sum. Done when a second run restores the cache. Do not touch the test or lint jobs."},
+	{"ci-test-shards", "codex", "In ~/code/deep-thought, split the test job in ci.yml into four shards by package. Done when all four pass and the job is under five minutes. Do not touch caching or lint."},
+	{"ci-lint-dedupe", "gemini", "In ~/code/deep-thought, remove the lint step that runs twice in ci.yml and keep the one in the lint job. Done when lint runs once per push. Do not touch the test job."},
 }
 
 func (a *Agent) demoSwarm() {
@@ -647,7 +685,7 @@ func (a *Agent) demoSwarm() {
 	var names []string
 	for _, t := range demoSwarmTasks {
 		time.Sleep(700 * time.Millisecond)
-		s, err := h.New(Meta{Provider: t.provider, Title: t.title, Cwd: filepath.Join(home, "code", "infra"),
+		s, err := h.New(Meta{Provider: t.provider, Title: t.title, Cwd: filepath.Join(home, "code", "deep-thought"),
 			Mode: "default", Parent: "dispatcher", Goal: "Speed up CI"}, false)
 		if err != nil {
 			log.Printf("demo swarm: %v", err)
@@ -673,4 +711,39 @@ func (a *Agent) demoTalk() {
 	a.demoSay(1200*time.Millisecond, "Grep \"SafeRedirect\"", Entry{Kind: EntryTool, Tool: "Grep", Text: "\"SafeRedirect\"", Detail: "internal/auth/login.go:58:\thttp.Redirect(w, r, SafeRedirect(next), http.StatusFound)"})
 	time.Sleep(1500 * time.Millisecond)
 	a.demoDone("The fix is right, and the note's reason holds: `//evil.example` is rejected now. One gap: some browsers treat `/\\evil.example` as `//evil.example`, and it parses as a plain path. Reject a `next` that starts with `/\\` too, and add both cases to `TestSafeRedirect`.")
+}
+
+func demoSubTranscript(s Sub) string {
+	grep, _ := strings.CutPrefix(s.Activity, "Grep ")
+	grep = strings.Trim(grep, "\"")
+	hits, read, line := "internal/auth/login.go:58\ninternal/auth/callback.go:31\ninternal/auth/redirect_test.go:7", "internal/auth/callback.go", "31\thttp.Redirect(w, r, SafeRedirect(state.Next), http.StatusFound)"
+	answer := "Two callers pass user input to SafeRedirect: the login handler at login.go:58 and the SSO callback at callback.go:31. Both go through the same check, so the fix covers them."
+	if grep != "SafeRedirect" {
+		hits, read, line = "docs/README.md:12", "docs/README.md", "12\t"+grep
+		answer = "Found one place that matters, docs/README.md line 12. Nothing else depends on it."
+	}
+	lines := []map[string]any{
+		{"type": "user", "message": map[string]any{"role": "user", "content": s.Desc + ". List each place with its file and line."}},
+		{"type": "assistant", "message": map[string]any{"role": "assistant", "content": []any{
+			map[string]any{"type": "tool_use", "id": "t1", "name": "Grep", "input": map[string]any{"pattern": grep, "output_mode": "content"}}}}},
+		{"type": "user", "message": map[string]any{"role": "user", "content": []any{
+			map[string]any{"type": "tool_result", "tool_use_id": "t1", "content": hits}}}},
+		{"type": "assistant", "message": map[string]any{"role": "assistant", "content": []any{
+			map[string]any{"type": "tool_use", "id": "t2", "name": "Read", "input": map[string]any{"file_path": read}}}}},
+		{"type": "user", "message": map[string]any{"role": "user", "content": []any{
+			map[string]any{"type": "tool_result", "tool_use_id": "t2", "content": line}}}},
+		{"type": "assistant", "message": map[string]any{"role": "assistant", "content": []any{
+			map[string]any{"type": "text", "text": answer}}}},
+	}
+	var b strings.Builder
+	for _, l := range lines {
+		j, _ := json.Marshal(l)
+		b.Write(j)
+		b.WriteByte('\n')
+	}
+	f := filepath.Join(os.TempDir(), "switchboard-demo", "helper-"+s.ID+".jsonl")
+	if err := os.WriteFile(f, []byte(b.String()), 0o644); err != nil {
+		return ""
+	}
+	return f
 }

@@ -77,6 +77,9 @@ func (t *subTail) poll(ctx context.Context) (lines [][]byte, reset bool, err err
 func subFind(h *Hub, m Meta, s Sub) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	if h.demo {
+		return demoSubTranscript(s)
+	}
 	conf := claudeConfigDir(h, m)
 	if m.Host == "" {
 		dir := filepath.Join(claudeProjectDirIn(conf, realPath(m.Cwd)), m.ID, "subagents")

@@ -338,8 +338,10 @@ func (h *Hub) hostStateChanged(name string, st host.State) {
 	h.each(func(v *View) { v.hostsChanged() })
 }
 
+var demoRun bool
+
 func hostState(name string) host.State {
-	if name == "" {
+	if name == "" || demoRun {
 		return host.Connected
 	}
 	return hosts.get(name).State()

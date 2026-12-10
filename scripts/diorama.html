@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../docs/style.css">
+<style>
+html, body { margin: 0; padding: 0; width: 1440px; height: 900px; overflow: hidden; max-width: none; background: #0b0d11; }
+#bg, #grain { position: absolute; inset: 0; width: 1440px; height: 900px; }
+#grain { z-index: 5; pointer-events: none; }
+#stage { position: absolute; inset: 0; perspective: 2200px; perspective-origin: 50% 46%; }
+#win { position: absolute; left: 0; top: 0; width: 1440px; height: 900px; transform-style: preserve-3d; border-radius: 14px;
+  background-size: 1440px 900px; overflow: visible; box-shadow: 0 70px 140px -30px rgb(0 0 0 / 0.85), 0 0 0 1px rgb(255 255 255 / 0.09); }
+#prev { position: absolute; inset: 0; border-radius: 14px; background-size: 1440px 900px; }
+.lift { position: absolute; display: none; background-size: 1440px 900px; border-radius: 10px;
+  box-shadow: 0 46px 70px -14px rgb(0 0 0 / 0.8), 0 0 0 2px rgb(var(--ring) / var(--on, 0)), 0 0 40px 2px rgb(var(--ring) / calc(var(--on, 0) * 0.35)); }
+.head { position: absolute; top: 50%; width: 500px; transform: translateY(-50%); color: var(--ink); font: 700 58px/1.04 Inter, sans-serif; letter-spacing: -0.035em; }
+.head i { font-style: normal; color: var(--stNeed); }
+.head small { display: block; margin-top: 22px; font: 500 24px/1.4 Inter, sans-serif; letter-spacing: -0.01em; color: var(--inkDim); }
+#card { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 18px; }
+#card img { width: 96px; height: 96px; margin: 0 auto 8px; }
+#card h1 { margin: 0; font: 700 92px/1 Inter, sans-serif; letter-spacing: -0.035em; color: var(--ink); }
+#card p { margin: 0; max-width: none; font: 500 34px/1.3 Inter, sans-serif; color: var(--inkDim); }
+</style>
+</head>
+<body>
+<canvas id="bg" width="2880" height="1800"></canvas>
+<div id="stage"><div id="win"><div id="prev"></div></div></div>
+<div class="head" id="head"></div>
+<div id="card"><img src="../docs/icon.svg" alt=""><h1>Switchboard</h1><p id="tag"></p></div>
+<canvas id="grain" width="2880" height="1800"></canvas>
+<script>
+// Renders one frame of a clip described by window.S, set by scripts/diorama.mjs.
+// A clip is a list of shots. Each shot shows frames of one recording on a window in 3D, or a title card.
+// The window never turns. Between shots it slides to its new side while the old frame dissolves into the new one.
+// Keyframes are [second, value] in the shot's own time and are eased with smoothstep.
+const ss = u => u * u * (3 - 2 * u);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+function key(ks, t) {
+  if (typeof ks === 'number') return ks;
+  if (t <= ks[0][0]) return ks[0][1];
+  for (let i = 0; i < ks.length - 1; i++) {
+    const [a, va] = ks[i], [b, vb] = ks[i + 1];
+    if (t < b) return va + (vb - va) * ss((t - a) / (b - a));
+  }
+  return ks[ks.length - 1][1];
+}
+
+// The backdrop is computed in floating point and dithered, because a CSS gradient this dark bands once it is encoded.
+// The grain over everything does the same for the window's shadow and the title card.
+(function () {
+  const W = 2880, H = 1800, c = document.getElementById('bg').getContext('2d'), im = c.createImageData(W, H), d = im.data;
+  const inner = [0x16, 0x1a, 0x22], outer = [0x08, 0x09, 0x0c], glow = [91, 140, 255];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const r = Math.hypot((x - W / 2) / 1300, (y - H / 2) / 950);
+    const g = Math.max(0, 1 - Math.hypot((x - W / 2) / 820, (y - H * 0.52) / 560) / 0.7);
+    const ga = 0.17 * ss(g);
+    const i = (y * W + x) * 4;
+    for (let k = 0; k < 3; k++) {
+      const base = inner[k] + (outer[k] - inner[k]) * clamp(r, 0, 1);
+      d[i + k] = clamp(Math.round(base + (glow[k] - base) * ga + Math.random() - Math.random()), 0, 255);
+    }
+    d[i + 3] = 255;
+  }
+  c.putImageData(im, 0, 0);
+  const n = document.getElementById('grain').getContext('2d'), gi = n.createImageData(W, H), gd = gi.data;
+  for (let i = 0; i < gd.length; i += 4) { gd[i] = gd[i + 1] = gd[i + 2] = 255; gd[i + 3] = Math.floor(Math.random() * 4); }
+  n.putImageData(gi, 0, 0);
+})();
+
+const rings = { need: '245 165 36', work: '91 140 255', ready: '62 207 142' };
+const sides = { right: 250, left: -250, center: 0 };
+const srcOf = (S, s, lt) => s.from === undefined ? `${S.work}/${s.src}.png` : `${S.work}/${s.src}/${String(Math.round((s.from + (s.hold ? 0 : lt)) * 25)).padStart(5, "0")}.png`;
+const slide = 1.0, mix = [0.25, 0.75];
+let lifts = [];
+
+function pose(s, prev, lt) {
+  const x = sides[s.side ?? 'center'];
+  const px = prev && !prev.card ? sides[prev.side ?? 'center'] : x;
+  return { x: key([[0, px], [px === x ? 0 : slide, x]], lt), sc: key([[0, s.sc], [s.dur, s.sc * 1.02]], lt), th: s.th ?? 0, ph: s.ph ?? 4 };
+}
+function place(win, p) {
+  win.style.transform = `translateX(${p.x}px) rotateY(${p.th}deg) rotateX(${p.ph}deg) scale(${p.sc})`;
+}
+
+window.frame = async function (t) {
+  const S = window.S;
+  let i = S.shots.length - 1, acc = 0;
+  for (let j = 0; j < S.shots.length; j++) { if (t < acc + S.shots[j].dur) { i = j; break; } acc += S.shots[j].dur; }
+  const s = S.shots[i], prev = S.shots[i - 1];
+  const lt = Math.min(t - acc, s.dur);
+  const win = document.getElementById('win'), pv = document.getElementById('prev'), card = document.getElementById('card'), head = document.getElementById('head');
+  const fade = (a, b) => ss(clamp((lt - a) / 0.45, 0, 1)) * (1 - ss(clamp((lt - (b ?? s.dur - 0.4)) / 0.35, 0, 1)));
+  const waits = [];
+  const load = src => { const im = new Image(); im.src = src; waits.push(im.decode()); };
+  lifts.forEach(e => (e.style.display = 'none'));
+  if (s.card) {
+    document.getElementById('tag').textContent = s.tag;
+    const after = prev && !prev.card;
+    const v = fade(after ? 0.35 : 0.1, s.out ?? 99);
+    card.style.opacity = v;
+    card.style.transform = `scale(${0.96 + 0.04 * ss(clamp(lt / 1.2, 0, 1))})`;
+    head.style.opacity = 0;
+    if (after) {
+      const src = srcOf(S, prev, prev.dur);
+      win.style.display = 'block';
+      win.style.backgroundImage = `url(${src})`;
+      pv.style.opacity = 0;
+      place(win, pose(prev, S.shots[i - 2], prev.dur));
+      win.style.opacity = 1 - ss(clamp(lt / 0.5, 0, 1));
+      load(src);
+    } else win.style.display = 'none';
+    await Promise.all(waits);
+    return;
+  }
+  card.style.opacity = 0;
+  win.style.display = 'block';
+  const src = srcOf(S, s, lt);
+  load(src);
+  win.style.backgroundImage = `url(${src})`;
+  place(win, pose(s, prev, lt));
+  if (prev && !prev.card) {
+    const psrc = srcOf(S, prev, prev.dur);
+    load(psrc);
+    pv.style.backgroundImage = `url(${psrc})`;
+    pv.style.opacity = 1 - ss(clamp((lt - mix[0]) / (mix[1] - mix[0]), 0, 1));
+    win.style.opacity = 1;
+  } else {
+    pv.style.opacity = 0;
+    win.style.opacity = prev?.card ? ss(clamp(lt / 0.6, 0, 1)) : 1;
+  }
+  const ls = s.lifts ?? [];
+  while (lifts.length < ls.length) { const e = document.createElement('div'); e.className = 'lift'; win.appendChild(e); lifts.push(e); }
+  ls.forEach((l, k) => {
+    const e = lifts[k], z = key(l.z, lt);
+    if (z < 0.5) return;
+    const [x0, y0, x1, y1] = l.r;
+    Object.assign(e.style, { display: 'block', left: x0 + 'px', top: y0 + 'px', width: (x1 - x0) + 'px', height: (y1 - y0) + 'px',
+      backgroundImage: `url(${src})`, backgroundPosition: `${-x0}px ${-y0}px`,
+      transform: `translateZ(${z}px) scale(${1 + z / (l.grow ?? 1800)})` });
+    e.style.setProperty('--ring', rings[l.ring ?? 'need']);
+    e.style.setProperty('--on', clamp(z / 50, 0, 1) * 0.9);
+  });
+  if (s.head) {
+    head.innerHTML = s.head;
+    const v = fade(s.headIn ?? 0.9, s.headOut);
+    head.style.left = s.side === 'right' ? '70px' : '870px';
+    head.style.opacity = v;
+    head.style.transform = `translateY(calc(-50% + ${(1 - v) * 16}px))`;
+  } else head.style.opacity = 0;
+  await Promise.all(waits);
+};
+</script>
+</body>
+</html>
