@@ -557,6 +557,10 @@ func (f *focusView) showQueued(qs []Queued, st State) {
 			who, text = "Switchboard", strings.TrimSpace(strings.TrimPrefix(text, "[switchboard]"))
 		case "widget":
 			text = widget.EventLabel(q.Text)
+		default:
+			if strings.HasPrefix(q.From, "script:") {
+				who = "Script"
+			}
 		}
 		var actions *caution.Node
 		if q.From == "widget" {
@@ -934,14 +938,16 @@ func (f *focusView) addEntry(es []Entry, i int) shown {
 	switch e.Kind {
 	case EntryUser:
 		text := e.Text
-		switch e.From {
-		case "switchboard":
+		switch {
+		case e.From == "switchboard":
 			gutter.SetText("Switchboard").SetColor("$inkFaint").Weight(400)
 			text = strings.TrimSpace(strings.TrimPrefix(text, "[switchboard]"))
-		case "dispatcher":
+		case e.From == "dispatcher":
 			gutter.SetText("Dispatcher").SetColor("$accent")
-		case "parent":
+		case e.From == "parent":
 			gutter.SetText("Parent").SetColor("$inkDim")
+		case strings.HasPrefix(e.From, "script:"):
+			gutter.SetText("Script").SetColor("$inkDim").Tip("Sent by your script " + strings.TrimPrefix(e.From, "script:"))
 		default:
 			gutter.SetText("You").SetColor("$accent")
 		}
@@ -952,6 +958,9 @@ func (f *focusView) addEntry(es []Entry, i int) shown {
 			body.Add(caution.RichText(caution.Span{Text: text}).FontSize(12).Color("$inkDim").Selectable())
 		} else if text != "" {
 			body.Add(caution.RichText(caution.Span{Text: text}).FontSize(14).Selectable())
+			if orig := f.a.rewriteOf(e.Text); orig != "" {
+				body.Add(rewrittenMark(f.v, orig))
+			}
 		}
 		row := f.copyMenus(caution.HStack().Gap(12).Kids(gutter, body), text, []caution.Span{{Text: text}})
 		f.list.Add(row)
@@ -1267,6 +1276,9 @@ func (f *focusView) buildCard(s Snapshot) {
 	detail := p.Summary
 	if c, ok := p.Input["command"].(string); ok && p.Tool == "Bash" {
 		detail = c
+	}
+	if c, ok := p.Input["script"].(string); ok && p.Tool == "save_script" {
+		detail = p.Summary + "\n\n" + c
 	}
 	labels := []string{denyLabel, allowLabel}
 	if p.CanAlways {

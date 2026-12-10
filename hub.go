@@ -60,6 +60,8 @@ type Settings struct {
 	Operators         []Operator                   `json:"operators,omitempty"`
 	CleanUp           string                       `json:"cleanUp,omitempty"`
 	ApprovedFolders   []HostFolder                 `json:"approvedFolders,omitempty"`
+	RepoScripts       []RepoScriptOK               `json:"repoScripts,omitempty"`
+	ScriptsMuted      []string                     `json:"scriptsMuted,omitempty"`
 	LastVersion       string                       `json:"lastVersion,omitempty"`
 }
 
@@ -84,17 +86,19 @@ type Operator struct {
 }
 
 type saved struct {
-	Settings   Settings             `json:"settings"`
-	Sessions   []Meta               `json:"sessions"`
-	Dispatcher *Meta                `json:"dispatcher,omitempty"`
-	DoneGoals  []string             `json:"doneGoals,omitempty"`
-	DoneAt     map[string]time.Time `json:"doneAt,omitempty"`
-	UIStarts   int                  `json:"uiStarts,omitempty"`
-	Drafts     map[string]string    `json:"drafts,omitempty"`
-	BarDraft   string               `json:"barDraft,omitempty"`
-	Cleanups   []pendingCleanup     `json:"cleanups,omitempty"`
-	Limits     map[string]Limits    `json:"limits,omitempty"`
-	Archived   []Meta               `json:"archived,omitempty"`
+	Settings     Settings             `json:"settings"`
+	Sessions     []Meta               `json:"sessions"`
+	Dispatcher   *Meta                `json:"dispatcher,omitempty"`
+	DoneGoals    []string             `json:"doneGoals,omitempty"`
+	DoneAt       map[string]time.Time `json:"doneAt,omitempty"`
+	UIStarts     int                  `json:"uiStarts,omitempty"`
+	ScriptStarts int                  `json:"scriptStarts,omitempty"`
+	ScriptsOff   bool                 `json:"scriptsOff,omitempty"`
+	Drafts       map[string]string    `json:"drafts,omitempty"`
+	BarDraft     string               `json:"barDraft,omitempty"`
+	Cleanups     []pendingCleanup     `json:"cleanups,omitempty"`
+	Limits       map[string]Limits    `json:"limits,omitempty"`
+	Archived     []Meta               `json:"archived,omitempty"`
 }
 
 type Hub struct {
@@ -138,6 +142,9 @@ type Hub struct {
 	browser       *browserHost
 	uiStarts      int
 	uiSkip        bool
+	scripts       *scriptHost
+	scriptStarts  int
+	scriptsOff    bool
 	drafts        map[*Agent]Draft
 	barDraft      Draft
 	draftSave     *time.Timer
@@ -165,6 +172,7 @@ func newHub(bins map[string]string, path string) *Hub {
 	h := &Hub{bins: bins, path: path, views: map[*View]struct{}{}, doneGoals: map[string]time.Time{}, procs: map[*os.Process]struct{}{},
 		settings: Settings{Theme: "Graphite", Sounds: true, Mode: "default"}, hostQueue: map[string][]func(){}}
 	h.local = &host.Local{Starter: h.start, Reaped: h.reaped}
+	h.scripts = newScriptHost(h, path)
 	if path != "" {
 		_ = os.Chmod(filepath.Dir(path), 0o700)
 		_ = os.Chmod(path, 0o600)
@@ -181,6 +189,7 @@ func newHub(bins map[string]string, path string) *Hub {
 				h.queueCleanupLoaded(c)
 			}
 			h.uiStarts = s.UIStarts
+			h.scriptStarts, h.scriptsOff = s.ScriptStarts, s.ScriptsOff
 			h.limits = s.Limits
 			h.drafts = map[*Agent]Draft{}
 			h.barDraft = Draft{Text: s.BarDraft}
@@ -368,6 +377,7 @@ func (h *Hub) New(m Meta, worktree bool) (*Agent, error) {
 	go a.refreshBranch()
 	h.save()
 	h.each(func(v *View) { v.agentAdded(a) })
+	h.scripts.event("session-added", a, nil)
 	return a, nil
 }
 
@@ -582,7 +592,12 @@ func (h *Hub) SetGoalDone(name string, done bool, byUser bool) bool {
 	}
 	h.save()
 	h.each(func(v *View) { v.goalsChanged() })
-	if byUser && slices.ContainsFunc(list, func(a *Agent) bool { return a.Snapshot().Meta.Parent == "dispatcher" }) {
+	if done {
+		h.scripts.event("goal-done", nil, map[string]any{"goal": name, "by-user": byUser})
+	} else {
+		h.scripts.event("goal-reopened", nil, map[string]any{"goal": name, "by-user": byUser})
+	}
+	if byUser && slices.ContainsFunc(list, func(a *Agent) bool { return reportsToDispatcher(a.Snapshot().Meta.Parent) }) {
 		what := "marked the goal done; its sessions were stopped"
 		if !done {
 			what = "reopened the goal"
@@ -618,7 +633,7 @@ func (h *Hub) RemoveGoal(name string, keepWork bool, byUser bool) int {
 		return 0
 	}
 	list := h.goalSessions(name)
-	dispatched := slices.ContainsFunc(list, func(a *Agent) bool { return a.Snapshot().Meta.Parent == "dispatcher" })
+	dispatched := slices.ContainsFunc(list, func(a *Agent) bool { return reportsToDispatcher(a.Snapshot().Meta.Parent) })
 	gone := 0
 	for _, a := range list {
 		m := a.Snapshot().Meta
@@ -639,6 +654,9 @@ func (h *Hub) RemoveGoal(name string, keepWork bool, byUser bool) int {
 	}
 	h.save()
 	h.each(func(v *View) { v.goalsChanged() })
+	if gone == len(list) {
+		h.scripts.event("goal-removed", nil, map[string]any{"goal": name, "by-user": byUser})
+	}
 	if byUser && dispatched {
 		h.mu.Lock()
 		h.reports = append(h.reports, fmt.Sprintf("%s: the user removed the goal and its sessions.", name))
@@ -823,7 +841,7 @@ func (h *Hub) save() {
 	h.saveMu.Lock()
 	defer h.saveMu.Unlock()
 	h.mu.Lock()
-	s := saved{Settings: h.settings, UIStarts: h.uiStarts, BarDraft: savedDraft(h.barDraft), Cleanups: slices.Clone(h.cleanups), Limits: maps.Clone(h.limits)}
+	s := saved{Settings: h.settings, UIStarts: h.uiStarts, ScriptStarts: h.scriptStarts, ScriptsOff: h.scriptsOff, BarDraft: savedDraft(h.barDraft), Cleanups: slices.Clone(h.cleanups), Limits: maps.Clone(h.limits)}
 	agents := append([]*Agent(nil), h.agents...)
 	archived := append([]*Agent(nil), h.archived...)
 	done := maps.Clone(h.doneGoals)
@@ -905,6 +923,7 @@ func (h *Hub) each(fn func(*View)) {
 
 func (h *Hub) notify(a *Agent) {
 	h.each(func(v *View) { v.agentChanged(a) })
+	h.scripts.touch(a)
 	if h.holding.Load() {
 		go h.releaseHeld()
 	}
@@ -913,6 +932,7 @@ func (h *Hub) alert(a *Agent) {
 	h.each(func(v *View) { v.cue(a, cueNeedsYou) })
 	h.notifyOS("need", a, "Needs you")
 	h.report(a, "needs the user")
+	h.scripts.event("needs-you", a, nil)
 }
 
 func (h *Hub) done(a *Agent) {
@@ -926,6 +946,7 @@ func (h *Hub) done(a *Agent) {
 		return
 	}
 	h.refreshChanges(a)
+	h.scripts.turnEnded(a)
 	s := a.Snapshot()
 	switch s.State {
 	case Failed:
@@ -936,19 +957,29 @@ func (h *Hub) done(a *Agent) {
 	switch {
 	case s.State == Failed:
 		h.report(a, "failed: "+oneLine(s.Err))
+		h.scripts.event("turn-end", a, map[string]any{"outcome": kwv("failed")})
 	case len(s.Entries) > 0 && s.Entries[len(s.Entries)-1].Kind == EntryError:
 		h.report(a, "stopped with an error: "+oneLine(s.Entries[len(s.Entries)-1].Text))
+		h.scripts.event("turn-end", a, map[string]any{"outcome": kwv("error")})
 	default:
 		h.report(a, "finished its turn"+turnByReport[s.Meta.TurnBy])
+		h.scripts.event("turn-end", a, map[string]any{"outcome": kwv("done")})
 	}
 }
 
 func (h *Hub) report(a *Agent, what string) {
 	s := a.Snapshot()
-	if s.Meta.Parent != "dispatcher" {
+	if !reportsToDispatcher(s.Meta.Parent) {
 		return
 	}
 	line := fmt.Sprintf("%s (%s, %s) %s.", s.Meta.Title, providerOf(s.Meta), s.Meta.ID[:8], what)
+	if s.Meta.Parent != "dispatcher" {
+		line = fmt.Sprintf("%s (%s, %s, started by the user's script %s) %s.", s.Meta.Title, providerOf(s.Meta), s.Meta.ID[:8], strings.TrimPrefix(s.Meta.Parent, "script:"), what)
+	}
+	line, keep := h.scripts.reportLine(a, line)
+	if !keep {
+		return
+	}
 	if s.Meta.Goal != "" {
 		line = s.Meta.Goal + ": " + line
 	}

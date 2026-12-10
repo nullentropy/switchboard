@@ -21,6 +21,10 @@ func (h *Hub) notifyOS(event string, a *Agent, what string) {
 	if a == h.Dispatcher {
 		title = "Dispatcher"
 	}
+	title, what, ok := h.scripts.notifyFilter(event, a, title, what)
+	if !ok {
+		return
+	}
 	h.postOS(title, what)
 }
 

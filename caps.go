@@ -213,10 +213,10 @@ func (h *Hub) slotFor(on, root string) string {
 	return ""
 }
 
-func (h *Hub) holdForSlot(a *Agent) {
+func (h *Hub) holdForSlot(a *Agent, from string) {
 	a.mu.Lock()
 	a.Meta.Held = true
-	a.enqueueWith(a.Meta.Brief, "dispatcher", nil)
+	a.enqueueWith(a.Meta.Brief, from, nil)
 	a.mu.Unlock()
 	h.holding.Store(true)
 	h.save()

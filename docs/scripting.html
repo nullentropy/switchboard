@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scripting Switchboard</title>
+<meta name="description" content="Scripts let you add your own flavor to Switchboard.">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <img src="icon.svg" alt="" width="40" height="40">
+  <h1>Switchboard</h1>
+  <nav>
+    <a href="index.html">Overview</a>
+    <a href="scripting.html" aria-current="page">Scripting</a>
+    <a href="https://github.com/nullentropy/switchboard">GitHub</a>
+    <a class="button small" href="index.html#install">Install</a>
+  </nav>
+</header>
+
+<main>
+<section class="page-head">
+  <h2>Scripting</h2>
+  <p class="lead">Scripts let you add your own flavor to Switchboard.</p>
+</section>
+
+<section id="scripting">
+  <h2>How it works</h2>
+  <p>Scripts are written in a small subset of Clojure and live in Switchboard's state folder. <code>init.clj</code> loads first, then each <code>scripts/&lt;name&gt;.clj</code> in name order. When you save a file, Switchboard reloads it within a few seconds. If it fails to load, a banner shows the error.</p>
+  <p>When the dispatcher writes a script for you, it shows you the code and saves it only after you allow it. It asks before it deletes one too. The Scripts tab in Settings lists everything your scripts add, and you can pause any of it there. To try a single line, open the palette and pick Try a line of script.</p>
+  <p>A repository's script lives in <code>.switchboard.clj</code> at its root. It runs for that repository's sessions after you review and allow that exact text. If the file changes, Switchboard asks you again.</p>
+
+  <h3>Examples</h3>
+  <p>A label on any session whose context is more than 80% full:</p>
+  <pre><code>(sb/badge :ctx
+  (fn [s]
+    (let [p (/ (:ctx-used s) (max 1 (:ctx-window s)))]
+      (when (&gt; p 0.8)
+        {:text (str "ctx " (int (* 100 p)) "%") :tone :warn}))))</code></pre>
+  <p>Allow the selected request and jump to the next session that needs you:</p>
+  <pre><code>(sb/bind "mod+shift+a" "Allow and next"
+  (fn []
+    (when-let [s (sb/target)]
+      (sb/act :allow s)
+      (sb/act :next-waiting))))</code></pre>
+  <p>Turn down force pushes:</p>
+  <pre><code>(sb/before :permission-request
+  (fn [p]
+    (when (re-find #"push\s+(-f|--force)" (str (get-in p [:input :command])))
+      (sb/deny "Force pushes are off."))))</code></pre>
+  <p>Send review work to the operator Marvin, who has seen it all before:</p>
+  <pre><code>(sb/before :start-session
+  (fn [req]
+    (cond-&gt; req
+      (re-find #"(?i)review" (:title req)) (assoc :operator "Marvin"))))</code></pre>
+  <p>When a session you started finishes, have a fresh session review it once and send the findings back:</p>
+  <pre><code>(sb/on :turn-end
+  (fn [{s :session o :outcome}]
+    (when (and (= o :done)
+               (str/blank? (:parent s))
+               (sb/once [:reviewed (:id s)]))
+      (let [r (sb/await (sb/start! {:title  (str "Review " (:title s))
+                                    :folder (:folder s)
+                                    :mode   "plan"
+                                    :prompt "Review the uncommitted changes here. Report bugs only."}))]
+        (sb/send! s (str "Review findings:\n" (:last-reply r)))))))</code></pre>
+</section>
+
+<section id="reference">
+  <h2>Reference</h2>
+
+  <h3>Hooks</h3>
+  <p>Register hooks at the top level of a file, while it loads. Commands, shortcuts, badges and slots each need a unique name. Switchboard ignores what commands, shortcuts, event handlers and timers return.</p>
+  <div class="table"><table class="wrap">
+    <thead><tr><th>Hook</th><th>Function</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><code>(sb/defcommand "name" {:doc "..." :args [:a :b]} f)</code></td><td><code>(fn [&amp; [text]] ...)</code>, or one string per <code>:args</code> keyword</td><td>Adds <code>/name</code> to the palette and the command bar. The options map is optional, and <code>:args</code> takes one to five keywords. Names are lowercase letters, digits and dashes.</td></tr>
+      <tr><td><code>(sb/bind "mod+shift+a" "Label" f)</code></td><td><code>(fn [] ...)</code></td><td>Adds a shortcut, also listed in the palette under its label. <code>mod</code> is the key Switchboard's own shortcuts use. A key Switchboard already uses is refused.</td></tr>
+      <tr><td><code>(sb/on :event f)</code></td><td><code>(fn [e] ...)</code></td><td>Runs after an event. See events below.</td></tr>
+      <tr><td><code>(sb/every "5m" f)</code></td><td><code>(fn [] ...)</code></td><td>Runs on a timer, from <code>"10s"</code> to <code>"24h"</code>.</td></tr>
+      <tr><td><code>(sb/badge :name f)</code></td><td><code>(fn [s] ...)</code></td><td>Returns <code>nil</code>, a string, or <code>{:text "..." :tone :warn :tip "..."}</code>. <code>:tone</code> is <code>:info</code>, <code>:good</code>, <code>:warn</code> or <code>:bad</code>. Text is cut at 24 characters. Runs again when the session changes.</td></tr>
+      <tr><td><code>(sb/defslot :slot f)</code></td><td><code>(fn [d] ...)</code>, or <code>(fn [d s] ...)</code> for <code>:tile</code> and <code>:railRow</code></td><td>Draws <code>:header</code>, <code>:board</code>, <code>:tile</code>, <code>:railRow</code> or <code>:empty</code>. Returns a node such as <code>[:vstack {:gap 8} [:label "Hi"]]</code>. A slot that fails shows the default.</td></tr>
+      <tr><td><code>(sb/before :filter f)</code></td><td><code>(fn [x] ...)</code></td><td>Runs before something happens. See filters below.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Events</h3>
+  <p>The map has <code>:event</code> and the keys below. Events about a session carry its session map as <code>:session</code>. The dispatcher's own session fires no events. A file's handlers skip a <code>:turn-end</code> that its own <code>sb/send!</code> caused, and events from sessions it started.</p>
+  <div class="table"><table>
+    <thead><tr><th>Event</th><th>When</th><th>Keys</th></tr></thead>
+    <tbody>
+      <tr><td><code>:turn-end</code></td><td>A session finished its turn, failed or stopped with an error.</td><td><code>:session</code>, <code>:outcome</code> (<code>:done</code>, <code>:failed</code> or <code>:error</code>)</td></tr>
+      <tr><td><code>:needs-you</code></td><td>A session asks a question or wants permission.</td><td><code>:session</code></td></tr>
+      <tr><td><code>:session-added</code></td><td>A session was added to the wall.</td><td><code>:session</code></td></tr>
+      <tr><td><code>:state-changed</code></td><td>A session's state changed.</td><td><code>:session</code>, <code>:from</code>, <code>:to</code></td></tr>
+      <tr><td><code>:session-ending</code></td><td>A session is being stopped, archived or removed.</td><td><code>:session</code>, <code>:reason</code></td></tr>
+      <tr><td><code>:limit-hit</code></td><td>A session hit its usage limit.</td><td><code>:session</code>, <code>:resumes-at</code> (a time such as <code>"3:40pm"</code>)</td></tr>
+      <tr><td><code>:limit-reset</code></td><td>A session is resuming after its limit reset.</td><td><code>:session</code></td></tr>
+      <tr><td><code>:sub-started</code></td><td>A session started a subagent or background task.</td><td><code>:session</code>, <code>:kind</code>, <code>:desc</code></td></tr>
+      <tr><td><code>:sub-finished</code></td><td>That subagent or task finished.</td><td><code>:session</code>, <code>:kind</code>, <code>:desc</code></td></tr>
+      <tr><td><code>:goal-done</code></td><td>A goal was marked done.</td><td><code>:goal</code>, <code>:by-user</code></td></tr>
+      <tr><td><code>:goal-reopened</code></td><td>A done goal was reopened.</td><td><code>:goal</code>, <code>:by-user</code></td></tr>
+      <tr><td><code>:goal-removed</code></td><td>A goal and its sessions were removed.</td><td><code>:goal</code>, <code>:by-user</code></td></tr>
+      <tr><td><code>:host-down</code></td><td>A host went offline.</td><td><code>:host</code></td></tr>
+      <tr><td><code>:host-up</code></td><td>A host came back.</td><td><code>:host</code></td></tr>
+      <tr><td><code>:overloaded</code></td><td>A machine became overloaded.</td><td><code>:host</code> (<code>""</code> for this one), <code>:message</code></td></tr>
+      <tr><td><code>:recovered</code></td><td>A machine recovered from overload.</td><td><code>:host</code>, <code>:message</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Filters</h3>
+  <p>A filter gets a map that describes what is about to happen. Return <code>nil</code> to leave it, a changed copy of the map, or <code>(sb/deny "why")</code> to turn it down. Only the keys listed can change, and they take strings. Returning an unknown key, or changing any other key, is an error. When several filters share a name, they run in load order and the first refusal wins.</p>
+  <div class="table"><table>
+    <thead><tr><th>Filter</th><th>Gets</th><th>May return</th></tr></thead>
+    <tbody>
+      <tr><td><code>:start-session</code></td><td><code>{:title :folder :host :account :goal :operator :agent :prompt :mode :by}</code>, before a session starts from the dispatcher, the new-session bar or <code>sb/start!</code></td><td>Changes to <code>:operator</code>, <code>:host</code>, <code>:account</code>, <code>:goal</code> and <code>:title</code> only, each a string or <code>nil</code>. It can also refuse. For a session you start from the bar, a change fills only the fields you left empty, and the host never changes.</td></tr>
+      <tr><td><code>:permission-request</code></td><td><code>{:session :tool :summary :input}</code>, before a permission prompt shows</td><td>A refusal, which denies the request for you. Anything else lets the prompt show. A filter can deny but never allow.</td></tr>
+      <tr><td><code>:send-message</code></td><td><code>{:session :from :text}</code>, before a message from you (<code>:from :user</code>) or the dispatcher (<code>:from :dispatcher</code>) reaches a session</td><td>A string, or a map with a new <code>:text</code>. The feed marks a rewritten message, and you can click to show the original.</td></tr>
+      <tr><td><code>:report</code></td><td><code>{:session :text}</code>, before a line about a dispatcher or script session goes to the dispatcher</td><td>A string or new <code>:text</code> to reword it, or a refusal to drop it.</td></tr>
+      <tr><td><code>:notify</code></td><td><code>{:session :event :title :body}</code>, before a system notification; <code>:event</code> is <code>:need</code>, <code>:done</code> or <code>:fail</code></td><td>A new <code>:title</code> or <code>:body</code>, or a refusal to drop it.</td></tr>
+      <tr><td><code>:pr-draft</code></td><td><code>{:session :title :body :commit}</code>, after a session drafts a commit message and pull request</td><td>A new <code>:title</code>, <code>:body</code> or <code>:commit</code>.</td></tr>
+      <tr><td><code>:finish</code></td><td><code>{:session :step :files}</code>, before a finish step; <code>:step</code> is <code>:commit</code>, <code>:push</code>, <code>:open-pr</code> or <code>:merge</code>, <code>:files</code> the uncommitted files</td><td>A refusal, which stops the step with that message.</td></tr>
+      <tr><td><code>:pick-sprite</code></td><td><code>{:session :sprite :sprites}</code>, when a busy animation is picked for a turn</td><td>A string or <code>{:sprite name}</code> with a name from <code>:sprites</code>.</td></tr>
+    </tbody>
+  </table></div>
+  <p>If a <code>:start-session</code> filter fails on a session the dispatcher or a script starts, Switchboard asks you before starting it. On a session you start from the bar, it shows a banner and starts the session without the filter.</p>
+
+  <h3>Budgets</h3>
+  <p>Each run gets a number of steps and an amount of time. A run that goes over stops with an error.</p>
+  <div class="table"><table>
+    <thead><tr><th>Run</th><th>Steps</th><th>Time</th></tr></thead>
+    <tbody>
+      <tr><td>Loading the files</td><td>2,000,000</td><td>2 s</td></tr>
+      <tr><td>A command, shortcut, event handler, <code>sb/every</code> or <code>sb/after</code></td><td>1,000,000</td><td>1 s, not counting time in <code>sb/await</code></td></tr>
+      <tr><td>A filter</td><td>200,000</td><td>50 ms</td></tr>
+      <tr><td>A badge, per session</td><td>50,000</td><td>20 ms</td></tr>
+      <tr><td>A slot, per render</td><td>200,000</td><td>50 ms</td></tr>
+    </tbody>
+  </table></div>
+  <p>If a handler, timer, filter, badge or slot fails three times in a row, it pauses until the scripts reload. A <code>:start-session</code> filter never pauses. You can have up to 32 script files of up to 64 KB each.</p>
+
+  <h3>Functions</h3>
+  <div class="table"><table>
+    <thead><tr><th>Read the wall</th><th>What it gives you</th></tr></thead>
+    <tbody>
+      <tr><td><code>(sb/sessions)</code></td><td>Every session on the wall, as session maps.</td></tr>
+      <tr><td><code>(sb/sessions {:state :working})</code></td><td>Only the sessions whose fields match.</td></tr>
+      <tr><td><code>(sb/session id)</code></td><td>One session, or <code>nil</code>.</td></tr>
+      <tr><td><code>(sb/target)</code></td><td>The session you have selected or open, or <code>nil</code>.</td></tr>
+      <tr><td><code>(sb/goals)</code></td><td>Each goal as <code>{:name :done :spent :sessions}</code>.</td></tr>
+      <tr><td><code>(sb/goal-spend "goal")</code></td><td>Dollars spent on a goal, archived sessions included.</td></tr>
+      <tr><td><code>(sb/hosts)</code>, <code>(sb/operators)</code></td><td>Your hosts and operators.</td></tr>
+      <tr><td><code>(sb/limits)</code>, <code>(sb/limit "claude")</code></td><td>Usage limits as percent used, for every account or for one agent.</td></tr>
+      <tr><td><code>(sb/load)</code></td><td>This machine's load, cores and free memory.</td></tr>
+      <tr><td><code>(sb/totals)</code></td><td>How many sessions need you, are working and are done, and the total spent.</td></tr>
+      <tr><td><code>(sb/view)</code></td><td>The window's columns, filters, and selected and open sessions.</td></tr>
+    </tbody>
+  </table></div>
+  <div class="table"><table>
+    <thead><tr><th>Act</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><code>(sb/start! {:title :folder :prompt ...})</code></td><td>Starts a session, with the same checks as the dispatcher. Also takes <code>:goal :operator :host :account :agent :mode :model :effort :base :worktree</code>. Up to 6 every 10 minutes.</td></tr>
+      <tr><td><code>(sb/await x {:timeout seconds})</code></td><td>Waits for a session's next turn to end, or the first turn of what <code>sb/start!</code> returned, and returns its session map. Waits up to an hour by default, and four hours at most.</td></tr>
+      <tr><td><code>(sb/send! s "text")</code></td><td>Sends a message to a session.</td></tr>
+      <tr><td><code>(sb/tell-dispatcher! "text")</code></td><td>Sends a message to the dispatcher. Up to 10 a minute, shared with <code>sb/send!</code>.</td></tr>
+      <tr><td><code>(sb/stop! s)</code>, <code>(sb/interrupt! s)</code></td><td>Stops or interrupts a session.</td></tr>
+      <tr><td><code>(sb/rename! s "title")</code></td><td>Renames a session.</td></tr>
+      <tr><td><code>(sb/archive! s)</code></td><td>Archives an ended session.</td></tr>
+      <tr><td><code>(sb/set-goal-done! "goal")</code></td><td>Marks a goal done. Pass <code>false</code> as a second argument to reopen it.</td></tr>
+      <tr><td><code>(sb/act :next-waiting)</code>, <code>(sb/act :open-session s)</code></td><td>Does what an interface button does. <code>:allow</code> and <code>:always</code> work from a command or shortcut you run.</td></tr>
+      <tr><td><code>(sb/deny "why")</code></td><td>Returned from a filter to turn something down.</td></tr>
+    </tbody>
+  </table></div>
+  <div class="table"><table>
+    <thead><tr><th>Tell you</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><code>(sb/toast! "text")</code></td><td>Shows a short note in the window.</td></tr>
+      <tr><td><code>(sb/notify! "title" "body")</code></td><td>Sends a system notification. Up to 6 a minute.</td></tr>
+      <tr><td><code>(sb/widget! {...})</code></td><td>Shows a widget in the dispatcher's conversation. Shares the notification limit.</td></tr>
+      <tr><td><code>(sb/log ...)</code>, <code>(println ...)</code></td><td>Writes to Switchboard's log.</td></tr>
+      <tr><td><code>(sb/set-theme! "name")</code>, <code>(sb/use-ui! "name")</code></td><td>Switches the theme or interface.</td></tr>
+    </tbody>
+  </table></div>
+  <div class="table"><table>
+    <thead><tr><th>Time and memory</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><code>(sb/after "30s" f)</code></td><td>Runs <code>f</code> once, later.</td></tr>
+      <tr><td><code>(sb/get k)</code>, <code>(sb/put! k v)</code></td><td>Reads and writes a value this file keeps across restarts. <code>(sb/put! k nil)</code> deletes it. Up to 500 keys.</td></tr>
+      <tr><td><code>(sb/once k)</code></td><td>True the first time it sees <code>k</code>, and false after that, across restarts.</td></tr>
+      <tr><td><code>(sb/hour)</code></td><td>The local hour.</td></tr>
+      <tr><td><code>(sb/usd 1.5)</code></td><td><code>"$1.50"</code>.</td></tr>
+      <tr><td><code>(sb/basename path)</code></td><td>The last part of a path.</td></tr>
+    </tbody>
+  </table></div>
+  <p>A session map has <code>:id :title :agent :goal :goal-done :folder :repo :branch :work-branch :worktree :state :activity :cost :waiting :queued :last-reply :host :account :operator :mode :model :effort :parent :ctx-used :ctx-window :subs :elapsed :turn-by :unseen :quiet-seconds :phase :project :files-changed</code>. <code>:state</code> is one of <code>:starting :working :needs-you :done :failed :interrupted :waiting :background :ended</code>.</p>
+</section>
+
+</main>
+
+<footer>
+  <div class="foot">
+    <img src="icon.svg" alt="" width="24" height="24">
+    <span>Switchboard</span>
+    <nav>
+      <a href="index.html">Overview</a>
+      <a href="index.html#install">Install</a>
+      <a href="scripting.html">Scripting</a>
+      <a href="https://github.com/nullentropy/switchboard/releases/latest">Releases</a>
+      <a href="https://github.com/nullentropy/switchboard">GitHub</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

@@ -98,7 +98,7 @@ func (h *Hub) startReasons(on, dir, mode, granted string) []string {
 }
 
 func (h *Hub) approveStart(ctx context.Context, provider, on, dir, mode string, op Operator) error {
-	why := h.startReasons(on, dir, mode, op.mode())
+	why := append(h.startReasons(on, dir, mode, op.mode()), scriptWhy(ctx)...)
 	if len(why) == 0 {
 		return nil
 	}
@@ -111,6 +111,9 @@ func (h *Hub) approveStart(ctx context.Context, provider, on, dir, mode string, 
 		who += " as " + op.Name
 	}
 	summary := fmt.Sprintf("%s in %s, mode %s: %s", who, where, mode, strings.Join(why, "; "))
+	if p := startParent(ctx); p != "dispatcher" {
+		summary = "your script " + strings.TrimPrefix(p, "script:") + " wants " + summary
+	}
 	input := map[string]any{"agent": providerName(provider), "folder": dir, "permission_mode": mode}
 	if on != "" {
 		input["host"] = on

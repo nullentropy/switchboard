@@ -788,6 +788,7 @@ func (v *View) nextWaiting() {
 func (v *View) bindKeys() {
 	s := v.s
 	on := func(combo string, fn func()) {
+		reserveKey(combo)
 		s.OnKey(combo, func() {
 			if v.tour == nil && !v.termOpen() && !v.browserOpen() {
 				fn()
@@ -881,6 +882,7 @@ func (v *View) bindKeys() {
 	on("shift+/", v.openShortcuts)
 	on("?", v.openShortcuts)
 	on("shift+?", v.openShortcuts)
+	reserveKey("escape")
 	s.OnKey("escape", func() {
 		switch {
 		case v.tour != nil:
@@ -1034,6 +1036,7 @@ func (v *View) paletteItems() []paletteItem {
 	}
 	items = append(items, v.hostActions()...)
 	items = append(items, v.operatorPaletteItems()...)
+	items = append(items, v.scriptPaletteItems()...)
 	for _, a := range v.shown {
 		a := a
 		s := a.Snapshot()

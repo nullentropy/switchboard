@@ -39,6 +39,7 @@ func (f *uiFakeActor) uiStopSession(a *Agent)     { f.rec("stop_session", a.Meta
 func (f *uiFakeActor) uiRemoveSession(a *Agent)   { f.rec("remove_session", a.Meta.Title) }
 func (f *uiFakeActor) uiMarkGoalDone(goal string) { f.rec("mark_goal_done", goal) }
 func (f *uiFakeActor) uiOpenArchive()             { f.rec("open_archive", "") }
+func (f *uiFakeActor) uiRunCommand(name string)   { f.rec("run_command", name) }
 
 type uiWorld struct {
 	h                              *Hub
@@ -265,6 +266,7 @@ func TestUIRenderEveryActionReachesTheActor(t *testing.T) {
 		{"remove_session", `"session": "{{s.id}}"`, uiCall{"remove_session", "Arthur Dent"}},
 		{"mark_goal_done", `"goal": "{{s.goal}}"`, uiCall{"mark_goal_done", "Find the Question"}},
 		{"open_archive", "", uiCall{"open_archive", ""}},
+		{"run_command", `"command": "standup"`, uiCall{"run_command", "standup"}},
 	}
 	if len(cases) != len(uiscript.Actions) {
 		t.Fatalf("%d cases for %d actions", len(cases), len(uiscript.Actions))

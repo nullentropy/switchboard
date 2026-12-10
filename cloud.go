@@ -535,8 +535,11 @@ func (m *mcpServer) startCloud(ctx context.Context, args map[string]any, str fun
 		}
 	}
 	key := cloudApprovalKey(prov, dir)
-	if !slices.Contains(m.hub.Settings().Cloud.Approved, key) {
+	if why := scriptWhy(ctx); !slices.Contains(m.hub.Settings().Cloud.Approved, key) || len(why) > 0 {
 		summary := fmt.Sprintf("hand off to %s from %s, the first from this repo: %s", cloudName(prov), dir, oneLine(prompt))
+		if len(why) > 0 {
+			summary = fmt.Sprintf("hand off to %s from %s: %s: %s", cloudName(prov), dir, why[0], oneLine(prompt))
+		}
 		ok, err := m.hub.Dispatcher.askUser(ctx, "start_session", summary, map[string]any{"agent": providerName(prov), "folder": dir, "host": cloudHost})
 		if err != nil {
 			return "", err
@@ -546,7 +549,7 @@ func (m *mcpServer) startCloud(ctx context.Context, args map[string]any, str fun
 		}
 		m.hub.UpdateSettings(func(s *Settings) { s.Cloud.Approved = append(s.Cloud.Approved, key) })
 	}
-	meta := Meta{Provider: prov, Title: str("title"), Cwd: dir, Account: account, Mode: "default", Parent: "dispatcher", Goal: str("goal"), Brief: prompt}
+	meta := Meta{Provider: prov, Title: str("title"), Cwd: dir, Account: account, Mode: "default", Parent: startParent(ctx), Goal: str("goal"), Brief: prompt}
 	if prov == "claude" {
 		meta.Provider = ""
 	}
@@ -555,6 +558,7 @@ func (m *mcpServer) startCloud(ctx context.Context, args map[string]any, str fun
 	if err != nil {
 		return "", err
 	}
+	onAgent(ctx, a)
 	s := a.Snapshot()
 	return fmt.Sprintf("Handed off %s (%s) to %s: %s. You get a [switchboard] message when it needs the user, finishes a turn or pushes its branch.", s.Meta.Title, s.Meta.ID, cloudName(prov), s.Meta.Cloud.URL), nil
 }

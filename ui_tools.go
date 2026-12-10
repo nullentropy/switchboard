@@ -172,6 +172,7 @@ func (uiDryActor) uiStopSession(*Agent)        {}
 func (uiDryActor) uiRemoveSession(*Agent)      {}
 func (uiDryActor) uiMarkGoalDone(string)       {}
 func (uiDryActor) uiOpenArchive()              {}
+func (uiDryActor) uiRunCommand(string)         {}
 
 func (m *mcpServer) uiDryRender(ui *uiscript.Interface) []string {
 	v := &View{hub: m.hub, set: m.hub.Settings(), tiles: map[*Agent]*tile{}}
@@ -235,6 +236,8 @@ func (m *mcpServer) uiGuide(set Settings) map[string]any {
 			arg = "session"
 		case uiscript.ArgGoal:
 			arg = "goal"
+		case uiscript.ArgCommand:
+			arg = "command, the name of a script command"
 		}
 		actions = append(actions, map[string]string{"action": a, "takes": arg})
 	}
@@ -259,7 +262,7 @@ func (m *mcpServer) uiGuide(set Settings) map[string]any {
 			"props":        props,
 			"typeProps":    typeProps,
 			"bindings":     "{{path}} puts a value in a string. each names a list path and repeats the node once per item, bound to the name in as. if keeps the node when a condition holds: a path, !path, or a path compared to a number or quoted string with ==, !=, < or >, joined with && or ||.",
-			"onClick":      `{"action": "...", "session": "{{s.id}}"} or {"action": "...", "goal": "..."}`,
+			"onClick":      `{"action": "...", "session": "{{s.id}}"}, {"action": "...", "goal": "..."} or {"action": "run_command", "command": "standup"}`,
 			"table":        "aligned columns with one row per item. props.columns sets each column; kids are the cells, one per column, and may be any node. each and as give the rows and if filters them. onClick runs for the clicked row. header (default true) shows the titles; rowHeight (default 32) is the least row height; gap is the space between columns; align is the default column alignment. A table spans a stretching vstack or a grid cell. In a panel it spans unless it has width. Elsewhere it is as wide as its columns, with 120 px per unit of weight, unless it has width or fill. A row is rowHeight or its tallest one-line cell, whichever is taller, and cuts off wrapped text, so raise rowHeight for richtext. A cell cannot have each.",
 			"tableExample": `{"type": "table", "each": "sessions", "as": "s", "props": {"columns": [{"width": 24, "align": "center"}, {"title": "Title", "weight": 3}, {"title": "Agent", "width": 80}, {"title": "Elapsed", "width": 70, "align": "end"}]}, "onClick": {"action": "open_session", "session": "{{s.id}}"}, "kids": [{"type": "sb.stateDot", "props": {"session": "{{s.id}}"}}, {"type": "label", "text": "{{s.title}}"}, {"type": "label", "text": "{{s.agent}}"}, {"type": "label", "text": "{{s.elapsed}}s"}]}`,
 			"limits":       fmt.Sprintf("%d KB per interface, %d interfaces, %d nodes per rendered slot", uiscript.MaxBytes>>10, uiscript.MaxInterfaces, uiMaxNodes),

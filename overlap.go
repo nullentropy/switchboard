@@ -85,23 +85,23 @@ func overlapTip(list []overlap) string {
 	return strings.Join(lines, "\n")
 }
 
-type tileFlag struct{ glyph, color, tip string }
+type tileFlag struct{ glyph, color, tip, text string }
 
 func (h *Hub) sessionFlags(a *Agent, s Snapshot, brief bool) []tileFlag {
 	var out []tileFlag
 	if list := h.overlaps(a); len(list) > 0 {
-		out = append(out, tileFlag{icLayers, "$stNeed", overlapTip(list)})
+		out = append(out, tileFlag{icLayers, "$stNeed", overlapTip(list), ""})
 	}
 	if len(s.Conflicts) > 0 {
-		out = append(out, tileFlag{icAlert, "$stFail", fmt.Sprintf("Merging %s into %s would conflict in %s", s.Meta.WorkBranch, filepath.Base(s.Meta.Repo), nameSome(s.Conflicts, 4))})
+		out = append(out, tileFlag{icAlert, "$stFail", fmt.Sprintf("Merging %s into %s would conflict in %s", s.Meta.WorkBranch, filepath.Base(s.Meta.Repo), nameSome(s.Conflicts, 4)), ""})
 	}
 	if capped, why := h.goalCapped(s.Meta.Goal); capped {
-		out = append(out, tileFlag{icZap, "$stNeed", "Goal cap reached: " + why + ". The dispatcher cannot start or message sessions in it; your own messages still go through."})
+		out = append(out, tileFlag{icZap, "$stNeed", "Goal cap reached: " + why + ". The dispatcher cannot start or message sessions in it; your own messages still go through.", ""})
 	}
 	if brief && s.Meta.Brief != "" {
-		out = append(out, tileFlag{icBot, "$inkFaint", s.Meta.Brief})
+		out = append(out, tileFlag{icBot, "$inkFaint", s.Meta.Brief, ""})
 	}
-	return out
+	return append(out, h.scripts.badgesFor(a)...)
 }
 
 type flagRow struct {
@@ -115,7 +115,7 @@ func newFlagRow() *flagRow { return &flagRow{box: caution.HStack().Gap(6).Align(
 func (r *flagRow) set(fs []tileFlag) {
 	var key strings.Builder
 	for _, f := range fs {
-		key.WriteString(f.glyph + f.color + f.tip + "\x00")
+		key.WriteString(f.glyph + f.color + f.tip + f.text + "\x00")
 	}
 	if key.String() == r.key {
 		return
@@ -124,6 +124,16 @@ func (r *flagRow) set(fs []tileFlag) {
 	r.box.Clear()
 	r.w = 0
 	for i, f := range fs {
+		if f.text != "" {
+			w := math.Ceil(textW(f.text, 11, false)) + 12
+			r.box.Add(caution.Panel().W(w).H(18).Radius(9).Border(f.color, 1).Tip(f.tip).Kids(
+				caution.Label(f.text).FontSize(11).Color(f.color).Anchor(caution.A{CenterX: px(0), CenterY: px(0)})))
+			r.w += w
+			if i > 0 {
+				r.w += 6
+			}
+			continue
+		}
 		w := math.Ceil(iconW(f.glyph, 13))
 		r.box.Add(icon(f.glyph, 13, f.color).Tip(f.tip).W(w))
 		r.w += w

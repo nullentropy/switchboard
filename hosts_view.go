@@ -107,6 +107,23 @@ func (v *View) startSession(on, account, folder, provider, model, effort, mode, 
 				errL.SetText(err.Error())
 			})
 		}
+		title := titleFrom(prompt, folder)
+		req, ferr := v.hub.scripts.barStart(startReq{Title: title, Folder: folder, Host: on, Account: account, Goal: goal, Agent: provider, Prompt: prompt, Mode: mode, By: "user"})
+		if ferr != nil {
+			fail(ferr)
+			return
+		}
+		account, goal = req.Account, req.Goal
+		opID := ""
+		if req.Operator != "" {
+			o, ok := v.hub.Settings().operatorNamed(req.Operator)
+			if !ok {
+				fail(errString("Your :start-session script named the operator " + req.Operator + ", and there is none by that name."))
+				return
+			}
+			opID = o.ID
+		}
+		named := req.Title != title
 		var a *Agent
 		var err error
 		if on == cloudHost {
@@ -117,7 +134,7 @@ func (v *View) startSession(on, account, folder, provider, model, effort, mode, 
 			if !open() {
 				return
 			}
-			a, err = v.hub.StartCloud(Meta{Provider: provider, Title: titleFrom(prompt, folder), Cwd: folder, Account: account, Mode: mode, Goal: goal}, prompt)
+			a, err = v.hub.StartCloud(Meta{Provider: provider, Title: req.Title, Cwd: folder, Account: account, Mode: mode, Goal: goal, Operator: opID}, prompt)
 			if err != nil {
 				fail(err)
 				return
@@ -142,7 +159,10 @@ func (v *View) startSession(on, account, folder, provider, model, effort, mode, 
 			return
 		}
 		v.hub.UpdateSettings(func(s *Settings) { s.Model, s.Effort, s.Mode, s.Provider = model, effort, mode, provider })
-		a, err = v.hub.New(Meta{Provider: provider, Title: titleFrom(prompt, dir), Cwd: dir, Host: on, Account: account, Model: model, Effort: effort, Mode: mode, Goal: goal, Base: base}, wt)
+		if !named {
+			req.Title = titleFrom(prompt, dir)
+		}
+		a, err = v.hub.New(Meta{Provider: provider, Title: req.Title, Cwd: dir, Host: on, Account: account, Model: model, Effort: effort, Mode: mode, Goal: goal, Base: base, Operator: opID}, wt)
 		if err != nil {
 			fail(err)
 			return

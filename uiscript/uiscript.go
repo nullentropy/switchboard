@@ -42,6 +42,7 @@ type Action struct {
 	Action  string `json:"action"`
 	Session string `json:"session,omitempty"`
 	Goal    string `json:"goal,omitempty"`
+	Command string `json:"command,omitempty"`
 }
 
 type Kind int
@@ -159,6 +160,7 @@ const (
 	uiArgNone = iota
 	ArgSession
 	ArgGoal
+	ArgCommand
 )
 
 var Actions = map[string]int{
@@ -167,6 +169,7 @@ var Actions = map[string]int{
 	"allow": ArgSession, "deny": ArgSession, "always": ArgSession, "interrupt": ArgSession,
 	"filter_goal": ArgGoal, "clear_filter": uiArgNone,
 	"stop_session": ArgSession, "remove_session": ArgSession, "mark_goal_done": ArgGoal, "open_archive": uiArgNone,
+	"run_command": ArgCommand,
 }
 
 var (
@@ -517,7 +520,7 @@ func (c *uiChecker) action(at string, a *Action, vars map[string]*Field) {
 		key  string
 		val  string
 		want bool
-	}{{"session", a.Session, arg == ArgSession}, {"goal", a.Goal, arg == ArgGoal}} {
+	}{{"session", a.Session, arg == ArgSession}, {"goal", a.Goal, arg == ArgGoal}, {"command", a.Command, arg == ArgCommand}} {
 		switch {
 		case p.want && strings.TrimSpace(p.val) == "":
 			c.fail(at+"."+p.key, fmt.Sprintf("%s needs %s", a.Action, p.key))
@@ -896,7 +899,10 @@ func (sc *Scope) Action(a *Action) (Action, error) {
 	if out.Session, err = sc.Interp(a.Session); err != nil {
 		return out, err
 	}
-	out.Goal, err = sc.Interp(a.Goal)
+	if out.Goal, err = sc.Interp(a.Goal); err != nil {
+		return out, err
+	}
+	out.Command, err = sc.Interp(a.Command)
 	return out, err
 }
 
@@ -1005,4 +1011,18 @@ func (sc *Scope) Expand(n *Node) ([]*Scope, error) {
 		}
 	}
 	return kept, nil
+}
+
+func ParseNode(slot string, raw []byte) (*Node, []string) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var n Node
+	if err := dec.Decode(&n); err != nil {
+		return nil, []string{"invalid node: " + strings.TrimPrefix(err.Error(), "json: ")}
+	}
+	ui := Interface{Name: "scripts", Slots: map[string]*Node{slot: &n}}
+	if errs := ui.check(); len(errs) > 0 {
+		return nil, errs
+	}
+	return &n, nil
 }

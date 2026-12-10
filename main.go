@@ -29,7 +29,7 @@ func main() {
 	statePath := flag.String("state", defaultStatePath(), "where the session list and settings are kept")
 	demo := flag.Bool("demo", false, "fill the window with pretend sessions, to look at the UI; nothing is saved")
 	demoN := flag.Int("demo-sessions", 7, "how many pretend sessions -demo starts")
-	defaultUI := flag.Bool("default-ui", false, "use the default interface for this run instead of the saved one (holding Shift at launch does the same on macOS and Windows)")
+	defaultUI := flag.Bool("default-ui", false, "use the default interface for this run instead of the saved one, and skip scripts (holding Shift at launch does the same on macOS and Windows)")
 	galleryDir := flag.String("gallery", "", "check the theme and animation files in this gallery folder, write its index.json, and exit")
 	flag.Parse()
 	if *galleryDir != "" {
@@ -63,7 +63,9 @@ func main() {
 	if !*demo {
 		startUpdates(hub, &flushWindow, lock)
 	}
-	hub.bootUI(*defaultUI || platform.ShiftHeld())
+	skip := *defaultUI || platform.ShiftHeld()
+	hub.bootUI(skip)
+	hub.bootScripts(skip)
 	go hub.loadCodexModels()
 	go hub.loadClaudeModels()
 	if !*demo {
@@ -99,6 +101,7 @@ func main() {
 		hub.startLinks(*statePath, link)
 	}
 	time.AfterFunc(uiStartGrace, hub.uiStarted)
+	time.AfterFunc(uiStartGrace, hub.scriptsStarted)
 	defer hosts.closeAll()
 	defer hub.StopAll()
 	go func() {

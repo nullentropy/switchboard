@@ -34,6 +34,8 @@ Operators are standing identities the user set up, each with a specialty, an age
 When the user asks to change how Switchboard looks, use get_theme to see the color tokens, then save_theme with a name and the colours. Keep text readable against its background. To share a theme, export_theme gives its file as JSON and import_theme saves one the user hands you.
 When the user asks for a new busy animation, use get_sprite to see the grid, the palette and example frames, then save_sprite with a name and the frames. delete_sprite removes one the user no longer wants. To share one, export_sprite gives its file as JSON and import_sprite saves one the user hands you.
 When the user asks to change how Switchboard's interface is laid out or what it shows, use get_ui to see the format, the slots, the data and the actions, then save_ui with a name and the slots. save_ui returns any errors; fix them and save again. To go back, use use_ui with Default.
+When the user asks Switchboard to do something by itself, such as a keyboard shortcut, a command for the bar, a badge on tiles, a step when a session finishes or needs them, or a rule for which operator, host, account or goal a new session gets, write a script: get_script_api describes the language, a small Clojure, and the sb functions, then save_script with a name and the code. save_script checks the script, shows it to the user, who must allow it, and returns any errors; fix them and save again. list_scripts shows what is loaded and delete_script removes a file. A rule the user wants applied every time belongs in a script, not in your memory.
+Sessions the user's scripts start report to you too; their [switchboard] lines say which script started them. Leave those sessions to the script unless the user asks you to step in.
 The user's machine has limited CPU and memory, and sessions that compile or run tests can make it unresponsive. Before starting more than one session, check system_load and start only as many as it has room for: when it is busy, start one, and start the rest as earlier ones finish. Switchboard also tells you, in a [switchboard] message, when the machine becomes overloaded and when it recovers. When it is overloaded, start nothing new. If it stays overloaded, interrupt the busiest session that is building or testing and send it a message to wait. When it recovers, tell the sessions you held back to continue, and start the ones you deferred. Tell the user in one sentence when you hold work back for load.
 
 Sessions can also run on other machines: hosts the user added in Settings, such as a Linux box over ssh or a container. list_hosts shows them, whether each is connected, its load and its cap. A session runs on ` + here + ` unless you pass host to start_session; pass one only when the user names it, or when list_hosts marks it placeable and ` + here + ` is busy while that host has room and has the repo. Each host has its own load and its own cap, so overload on one host does not block starts on another, and system_load and the [switchboard] load messages name the host. Name the host in your replies about remote sessions.
@@ -301,7 +303,7 @@ func (h *Hub) dispatcherMCPArgs() []string {
 		cfg = m.configArgs(m.launchURL(nil))
 	}
 	return append(cfg, "--allowedTools", "mcp__switchboard",
-		"--append-system-prompt", dispatcherPrompt)
+		"--append-system-prompt", dispatcherPrompt+h.scripts.promptNote())
 }
 
 func (h *Hub) sessionMCPArgs(a *Agent) []string {
@@ -808,6 +810,10 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		}
 		return b.String(), nil
 	case "start_session":
+		ctx, err := m.scriptStart(ctx, args)
+		if err != nil {
+			return "", err
+		}
 		if ref := str("handoff_from"); ref != "" {
 			src, err := m.find(ref)
 			if err != nil {
@@ -880,7 +886,7 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		}
 		m.hub.slotMu.Lock()
 		full := m.hub.slotFor(on, repoRoot(on, dir))
-		a, err := m.hub.New(Meta{Provider: prov, Title: str("title"), Cwd: dir, Host: on, Account: account, Model: str("model"), Effort: effort, Mode: mode, Parent: "dispatcher", Goal: goal, Brief: prompt, Base: str("base"), Operator: op.ID}, wt)
+		a, err := m.hub.New(Meta{Provider: prov, Title: str("title"), Cwd: dir, Host: on, Account: account, Model: str("model"), Effort: effort, Mode: mode, Parent: startParent(ctx), Goal: goal, Brief: prompt, Base: str("base"), Operator: op.ID}, wt)
 		if err == nil && full == "" {
 			a.mu.Lock()
 			a.claimed = true
@@ -890,6 +896,7 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		if err != nil {
 			return "", err
 		}
+		onAgent(ctx, a)
 		s := a.Snapshot()
 		where := s.Meta.Cwd
 		if on != "" {
@@ -904,10 +911,10 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		}
 		a.mu.Unlock()
 		if full != "" {
-			m.hub.holdForSlot(a)
+			m.hub.holdForSlot(a, startParent(ctx))
 			return fmt.Sprintf("Queued %s (%s) in %s: %s. Its first prompt is held and it starts by itself when a session finishes its turn.", s.Meta.Title, s.Meta.ID, where, full), nil
 		}
-		go a.SendFrom(prompt, "dispatcher")
+		go a.SendFrom(prompt, startParent(ctx))
 		return fmt.Sprintf("Started %s (%s) in %s.", s.Meta.Title, s.Meta.ID, where), nil
 	case "set_goal_done":
 		goal := str("goal")
@@ -1077,6 +1084,8 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		return m.spriteCall(name, args)
 	case "get_ui", "save_ui", "use_ui", "delete_ui":
 		return m.uiCall(name, args)
+	case "get_script_api", "list_scripts", "save_script", "delete_script":
+		return m.scriptCall(ctx, name, args)
 	case "list_operators", "create_operator", "update_operator":
 		return m.operatorCall(ctx, name, args)
 	case "report_problem":

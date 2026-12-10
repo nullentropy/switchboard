@@ -119,6 +119,9 @@ type View struct {
 	uiCur                      map[string]any
 	uiLimits                   map[string]Limits
 	uiBar, uiPark, rule        *caution.Node
+	uiNote                     *caution.Node
+	scriptKeys                 []func()
+	scriptAsked                string
 	headBrand, headRight       *caution.Node
 	emptyGo                    *caution.Node
 	emptyAgents                *caution.Node
@@ -282,6 +285,7 @@ func (v *View) build() *caution.Node {
 		s.SetFonts("Inter", "JetBrains Mono")
 		s.SetMenu(v.menus()...)
 		v.bindKeys()
+		v.bindScriptKeys()
 	}
 
 	v.stats = map[string]*caution.Node{}
@@ -309,6 +313,7 @@ func (v *View) build() *caution.Node {
 	v.rule = caution.Panel().Dock("top").H(1).Bg("$edgeSoft")
 	v.uiBar = caution.Panel().Dock("top").H(0).Bg("$bg")
 	v.loadUI()
+	v.drawBar()
 
 	v.cols = colsFor(s.Viewport())
 	v.wall = caution.Scroll().Anchor(fill()).Kids(v.buildWall(), park(v.wallPark))
@@ -506,6 +511,11 @@ func (v *View) submitBar(text string) {
 		v.cleanUp()
 		return
 	}
+	if v.runScriptVerb(text) {
+		v.cmd.ClearValue()
+		v.keepBarDraft()
+		return
+	}
 	if v.barPick.open(text) && v.barPick.tab(false, text, -1) {
 		return
 	}
@@ -631,10 +641,17 @@ func (v *View) updateDispatcher(s Snapshot) {
 		d := v.hub.Dispatcher
 		if key != "" {
 			p := s.Pending[0]
-			v.dActions.Kids(
-				caution.Button("Deny").OnClick(func() { d.Answer(p.ReqID, false, false, nil) }),
-				caution.Button("Allow").Primary().OnClick(func() { d.Answer(p.ReqID, true, false, nil) }),
-			)
+			code, isScript := p.Input["script"].(string)
+			isScript = isScript && p.Tool == "save_script"
+			if isScript {
+				v.dActions.Add(caution.Button("Show script").OnClick(func() { v.showScriptAsk(d, p, code) }))
+			}
+			v.dActions.Add(caution.Button("Deny").OnClick(func() { d.Answer(p.ReqID, false, false, nil) }))
+			v.dActions.Add(caution.Button("Allow").Primary().OnClick(func() { d.Answer(p.ReqID, true, false, nil) }))
+			if isScript && v.scriptAsked != p.ReqID {
+				v.scriptAsked = p.ReqID
+				v.showScriptAsk(d, p, code)
+			}
 		}
 		if s.State == Working || s.State == Starting {
 			v.dActions.Add(caution.Button("Interrupt").Tip("Interrupt the dispatcher").OnClick(d.Interrupt))

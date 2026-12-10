@@ -11,7 +11,7 @@ import (
 const toolsNotePrefix = "mcp__switchboard__"
 
 func dispatcherTools() []map[string]any {
-	return append(append(append(append(append(append([]map[string]any(nil), toolDefs...), themeToolDefs...), spriteToolDefs...), uiToolDefs...), operatorToolDefs...), workSinceToolDef, widgetToolDef, reportToolDef)
+	return append(append(append(append(append(append(append([]map[string]any(nil), toolDefs...), themeToolDefs...), spriteToolDefs...), uiToolDefs...), scriptToolDefs...), operatorToolDefs...), workSinceToolDef, widgetToolDef, reportToolDef)
 }
 
 func sessionTools() []map[string]any { return []map[string]any{widgetToolDef, annotateToolDef} }

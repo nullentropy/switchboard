@@ -69,6 +69,7 @@ func (a *Agent) reflectsOnEnd() bool {
 }
 
 func (h *Hub) wrapUp(a *Agent, why string, then func(), skip bool) {
+	h.scripts.event("session-ending", a, map[string]any{"reason": why})
 	a.mu.Lock()
 	r := a.refl
 	fresh := r == nil && a.owesReflection() && !h.quitting.Load()

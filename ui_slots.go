@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strings"
 
 	caution "github.com/nullentropy/caution"
 
@@ -11,12 +12,13 @@ import (
 )
 
 type uiMount struct {
-	name  string
-	raw   string
-	slots map[string]*uiscript.Node
-	err   string
-	tick  bool
-	inbox bool
+	name     string
+	raw      string
+	scripted string
+	slots    map[string]*uiscript.Node
+	err      string
+	tick     bool
+	inbox    bool
 }
 
 var uiElapsedRef = regexp.MustCompile(`\.elapsed\b`)
@@ -27,16 +29,21 @@ var uiSlotNames = map[string]string{
 
 func (v *View) loadUI() bool {
 	name, raw := v.hub.ActiveUI()
-	if name == "" {
+	scripted := v.hub.scripts.slotNames()
+	key := strings.Join(scripted, ",")
+	if name == "" && len(scripted) == 0 {
 		changed := v.ui != nil
 		v.ui = nil
 		return changed
 	}
-	if v.ui != nil && v.ui.name == name && v.ui.raw == string(raw) {
+	if v.ui != nil && v.ui.raw == string(raw) && v.ui.scripted == key && (v.ui.name == name || name == "" && v.ui.name == scriptUIName) {
 		return false
 	}
-	m := &uiMount{name: name, raw: string(raw)}
-	if ui, errs := uiscript.Parse(raw); len(errs) > 0 {
+	m := &uiMount{name: name, raw: string(raw), scripted: key}
+	defer v.overlayScriptSlots(m, scripted)
+	if name == "" {
+		m.name = scriptUIName
+	} else if ui, errs := uiscript.Parse(raw); len(errs) > 0 {
 		m.err = errs[0]
 		if len(errs) > 1 {
 			m.err += fmt.Sprintf(" (and %d more)", len(errs)-1)
@@ -144,12 +151,8 @@ func (v *View) mountHeader(data map[string]any) {
 			head = out
 		}
 	}
-	v.uiBar.Clear()
-	if note != nil {
-		v.uiBar.H(40).Kids(note.Anchor(caution.A{Left: px(wallPad), Right: px(wallPad), CenterY: px(0)}))
-	} else {
-		v.uiBar.H(0)
-	}
+	v.uiNote = note
+	v.drawBar()
 	if head == nil {
 		if !v.uiHeadOn {
 			return
@@ -286,6 +289,13 @@ func (v *View) uiClearFilter()           { v.clearFilter() }
 func (v *View) uiStopSession(a *Agent)   { v.confirmEnd(a) }
 func (v *View) uiRemoveSession(a *Agent) { v.confirmRemove(a) }
 func (v *View) uiOpenArchive()           { v.openArchived() }
+func (v *View) uiRunCommand(name string) {
+	for _, it := range v.hub.scripts.menu() {
+		if it.kind == "command" && it.name == name {
+			v.runCommandItem(it, "")
+		}
+	}
+}
 
 func (v *View) uiAnswer(a *Agent, allow, always bool) {
 	s := a.Snapshot()

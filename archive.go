@@ -66,7 +66,7 @@ func (h *Hub) archiveInBulk(a *Agent) bool {
 
 func (h *Hub) ArchiveGoal(name string, byUser bool) int {
 	list := h.goalSessions(name)
-	dispatched := slices.ContainsFunc(list, func(a *Agent) bool { return a.Snapshot().Meta.Parent == "dispatcher" })
+	dispatched := slices.ContainsFunc(list, func(a *Agent) bool { return reportsToDispatcher(a.Snapshot().Meta.Parent) })
 	n := 0
 	for _, a := range list {
 		if h.archiveInBulk(a) {

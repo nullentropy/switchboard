@@ -108,7 +108,7 @@ func TestParseUIRefusals(t *testing.T) {
 		{"if text on number", uiWith("tile", `{"type":"label","if":"s.cost == 'x'"}`), "s.cost is not text"},
 		{"if not compare", uiWith("tile", `{"type":"label","if":"!s.cost > 1"}`), "! cannot go before"},
 		{"if bare word", uiWith("tile", `{"type":"label","if":"s.state == Working"}`), "compare with a number or a quoted string"},
-		{"unknown action", uiWith("board", `{"type":"button","onClick":{"action":"run_command"}}`), `unknown action "run_command"`},
+		{"unknown action", uiWith("board", `{"type":"button","onClick":{"action":"run_shell"}}`), `unknown action "run_shell"`},
 		{"unknown action key", uiWith("board", `{"type":"button","onClick":{"action":"allow","cmd":"x"}}`), `unknown field "cmd"`},
 		{"action needs session", uiWith("board", `{"type":"button","onClick":{"action":"allow"}}`), "allow needs session"},
 		{"action needs goal", uiWith("board", `{"type":"button","onClick":{"action":"filter_goal"}}`), "filter_goal needs goal"},

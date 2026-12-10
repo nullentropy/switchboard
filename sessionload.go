@@ -182,6 +182,11 @@ func (h *Hub) watchLoad() {
 			if len(heavy) > 0 {
 				msg += " Busiest sessions: " + strings.Join(heavy, "; ") + "."
 			}
+			if s.Overloaded() {
+				h.scripts.event("overloaded", nil, map[string]any{"host": on, "message": msg})
+			} else {
+				h.scripts.event("recovered", nil, map[string]any{"host": on, "message": msg})
+			}
 			h.mu.Lock()
 			h.reports = append(h.reports, msg)
 			h.mu.Unlock()

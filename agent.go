@@ -136,6 +136,7 @@ type Pending struct {
 	raw         any
 	decide      func(allow bool)
 	concerns    []*Pending
+	screened    bool
 }
 
 type Queued struct {
@@ -205,6 +206,7 @@ type Agent struct {
 	hub *Hub
 	drv driver
 
+	rewrites map[string]string
 	mu       sync.Mutex
 	Meta     Meta
 	State    State
@@ -619,7 +621,7 @@ func turnSource(msgs []Queued) string {
 }
 
 func userFrom(from string) string {
-	if from == "dispatcher" || from == "switchboard" {
+	if from == "dispatcher" || from == "switchboard" || strings.HasPrefix(from, "script:") {
 		return from
 	}
 	return "user"
@@ -632,8 +634,8 @@ func messageOrigin(m Meta, text string) string {
 	if strings.HasPrefix(text, "[switchboard]") {
 		return "switchboard"
 	}
-	if m.Parent == "dispatcher" && m.Brief != "" && text == m.Brief {
-		return "dispatcher"
+	if reportsToDispatcher(m.Parent) && m.Brief != "" && text == m.Brief {
+		return m.Parent
 	}
 	return ""
 }
@@ -807,6 +809,17 @@ func (a *Agent) SendImages(text string, imgs []Image) { a.deliver(text, "", imgs
 
 func (a *Agent) deliver(text, from string, imgs []Image) {
 	text = strings.TrimSpace(text)
+	if text != "" && (from == "" || from == "dispatcher") && a.hub != nil && a != a.hub.Dispatcher {
+		if t := a.hub.scripts.rewrite(a, text, from); t != text {
+			a.mu.Lock()
+			if a.rewrites == nil {
+				a.rewrites = map[string]string{}
+			}
+			a.rewrites[t] = text
+			a.mu.Unlock()
+			text = t
+		}
+	}
 	if text != "" && from != "switchboard" && !strings.HasPrefix(text, "[switchboard]") {
 		a.mu.Lock()
 		if a.Meta.Prompt == "" {
@@ -1350,6 +1363,11 @@ func (a *Agent) ask(p *Pending) {
 		go a.drv.answer(a, p, false, false, nil, readOnlyRefusal)
 		return
 	}
+	if len(p.Questions) == 0 && !a.replaying && !p.screened && a.hub != nil && a != a.hub.Dispatcher && a.hub.scripts.has("before", "permission-request") {
+		p.screened = true
+		go a.screenAsk(p)
+		return
+	}
 	a.Pending = append(a.Pending, p)
 	if !a.replaying {
 		go a.hub.alert(a)
@@ -1357,6 +1375,21 @@ func (a *Agent) ask(p *Pending) {
 			go a.hub.linkDispatcherAsk(p)
 		}
 	}
+}
+
+func (a *Agent) screenAsk(p *Pending) {
+	if why := a.hub.scripts.screenAsk(a, p); why != "" {
+		a.mu.Lock()
+		a.addEntry(Entry{Kind: EntryNote, Text: "Your script denied " + promptLine(p) + ": " + why})
+		a.mu.Unlock()
+		a.changed()
+		a.drv.answer(a, p, false, false, nil, "The user's script denied this: "+why)
+		return
+	}
+	a.event(func() bool {
+		a.ask(p)
+		return true
+	})
 }
 
 func (a *Agent) turnEnd(errText string) {
@@ -1520,6 +1553,9 @@ func (a *Agent) subList() []Sub {
 }
 
 func (a *Agent) dropSub(id string) {
+	if s := a.subs[id]; s != nil && a.hub != nil {
+		a.hub.scripts.event("sub-finished", a, map[string]any{"kind": kwv(s.Kind), "desc": s.Desc})
+	}
 	delete(a.subs, id)
 	a.subOrder = slices.DeleteFunc(a.subOrder, func(x string) bool { return x == id })
 }

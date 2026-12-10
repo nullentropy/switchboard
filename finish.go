@@ -409,6 +409,7 @@ func (v *View) openPRDialog(a *Agent, cli string) {
 			var got prDraft
 			if err == nil {
 				got, err = parseDraft(reply, needs)
+				got = v.hub.scripts.prDraft(a, got)
 			}
 			v.s.Update(func() {
 				if v.dialog != d || errors.Is(err, context.Canceled) {
@@ -488,6 +489,20 @@ func (v *View) openPRDialog(a *Agent, cli string) {
 				}
 				buttons.Add(caution.Button("Ask again").OnClick(ask))
 				buttons.Add(act(label, true, func() error {
+					name := map[string]string{"local": "merge"}[cli]
+					if step == stepCommitPush {
+						name = "push"
+					} else if name == "" {
+						name = "open-pr"
+					}
+					if step != stepOpen {
+						if err := v.hub.scripts.finishCheck(a, "commit", st.dirty); err != nil {
+							return err
+						}
+					}
+					if err := v.hub.scripts.finishCheck(a, name, st.dirty); err != nil {
+						return err
+					}
 					if step != stepOpen {
 						if err := commitWork(m, use.commit); err != nil {
 							return err
@@ -502,6 +517,9 @@ func (v *View) openPRDialog(a *Agent, cli string) {
 			buttons.Add(caution.Button("Refresh").OnClick(load))
 			if p.state == "open" || p.state == "opened" {
 				buttons.Add(act("Squash and merge", step != stepCommitPush, func() error {
+					if err := v.hub.scripts.finishCheck(a, "merge", st.dirty); err != nil {
+						return err
+					}
 					return v.hub.mergePR(m, cli)
 				}))
 			}

@@ -118,6 +118,8 @@ func (h *Hub) watchAgents() {
 	last := strings.Join(h.agentsHere(), ",")
 	for i := 0; ; i++ {
 		time.Sleep(5 * time.Second)
+		h.scripts.poll()
+		h.scripts.pollReposOnce()
 		if i%6 == 0 && h.dispatcherHost() != "" {
 			go h.checkDispatcher()
 		}

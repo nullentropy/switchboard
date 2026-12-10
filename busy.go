@@ -43,7 +43,11 @@ func pickSprite(a *Agent, turn time.Time, set Settings) busyPick {
 	if ok && len(pool) > 1 {
 		pool = slices.DeleteFunc(slices.Clone(pool), func(n string) bool { return n == prev.name })
 	}
-	p := busyPick{turn: turn, name: pool[rand.IntN(len(pool))], still: reduceMotion()}
+	name := pool[rand.IntN(len(pool))]
+	if a.hub != nil {
+		name = a.hub.scripts.pickSprite(a, name, spritePool(set))
+	}
+	p := busyPick{turn: turn, name: name, still: reduceMotion()}
 	busyPicks.m[a] = p
 	return p
 }

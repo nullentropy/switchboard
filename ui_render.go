@@ -34,6 +34,7 @@ type uiActor interface {
 	uiRemoveSession(a *Agent)
 	uiMarkGoalDone(goal string)
 	uiOpenArchive()
+	uiRunCommand(name string)
 }
 
 type uiRenderer struct {
@@ -50,6 +51,11 @@ func renderUI(v *View, act uiActor, root *uiscript.Node, data map[string]any, se
 	}()
 	if root == nil {
 		return nil, fmt.Errorf("the slot is empty")
+	}
+	if root.Type == scriptSlotType {
+		if root, err = v.hub.scripts.slotNode(root.Text, data, session); err != nil {
+			return nil, err
+		}
 	}
 	r := &uiRenderer{v: v, act: act}
 	nodes, err := r.expand(root, uiscript.NewScope(data, session))
@@ -101,6 +107,8 @@ func uiDo(act uiActor, h *Hub, a uiscript.Action) {
 		act.uiMarkGoalDone(a.Goal)
 	case "open_archive":
 		act.uiOpenArchive()
+	case "run_command":
+		act.uiRunCommand(a.Command)
 	}
 }
 

@@ -156,6 +156,7 @@ func dueWaiting(agents []*Agent, now time.Time) *Agent {
 
 func (h *Hub) waiting(a *Agent, at time.Time) {
 	h.report(a, "hit its usage limit; Switchboard resumes it at "+resumeLabel(at, clock()))
+	h.scripts.event("limit-hit", a, map[string]any{"resumes-at": resumeLabel(at, clock())})
 	if a == h.Dispatcher {
 		return
 	}
@@ -166,6 +167,7 @@ func (h *Hub) watchLimits() {
 	for range time.Tick(limitTick) {
 		for _, a := range h.resumeDue(clock()) {
 			h.report(a, "is resuming now that its usage limit has reset")
+			h.scripts.event("limit-reset", a, nil)
 			go a.resumeLimit()
 		}
 	}

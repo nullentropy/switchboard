@@ -325,6 +325,11 @@ func (h *Hub) hostStateChanged(name string, st host.State) {
 		h.hostDown[name] = st == host.Unreachable
 	}
 	h.mu.Unlock()
+	if news && st == host.Connected {
+		h.scripts.event("host-up", nil, map[string]any{"host": name})
+	} else if news {
+		h.scripts.event("host-down", nil, map[string]any{"host": name})
+	}
 	if len(working) > 0 && news {
 		what := "went offline"
 		if st == host.Connected {

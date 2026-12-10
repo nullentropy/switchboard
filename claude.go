@@ -405,6 +405,9 @@ func claudeTask(a *Agent, sub string, m map[string]any) bool {
 			}
 			a.subs[id] = s
 			a.subOrder = append(a.subOrder, id)
+			if a.hub != nil {
+				a.hub.scripts.event("sub-started", a, map[string]any{"kind": kwv(s.Kind), "desc": s.Desc})
+			}
 		}
 		return true
 	case "task_notification":
