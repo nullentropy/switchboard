@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.36.0
+
+- Moved project filter
+- Added unseen tag to know which sessions/tiles have new content
+- Made the subagent panel slide instead of "explode" out
+
 ## 0.35.0
 
 - Added timestamps and a way to see what's new in sessions when they were
