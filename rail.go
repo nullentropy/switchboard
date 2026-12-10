@@ -103,15 +103,22 @@ func (v *View) layoutRail() {
 			kids = append(kids, caution.Panel().H(4))
 		}
 	}
-	cur := -1
-	curProject := ""
-	for _, a := range list {
-		if k := v.sessionKey(a); head && (k.project != curProject || railSection(k.group) != cur) {
-			cur, curProject = railSection(k.group), k.project
+	keys := make([]sessionKey, len(list))
+	for i, a := range list {
+		keys[i] = v.sessionKey(a)
+	}
+	heads := railHeads(keys, head)
+	for i, a := range list {
+		if h := heads[i]; h.section != "" {
 			kids = append(kids, caution.Panel().H(30).NoFade().Kids(
+				caution.Label(strings.ToUpper(h.section)).FontSize(10).Weight(650).Color("$inkFaint").
+					Anchor(caution.A{Left: px(12), Right: px(12), Bottom: px(2)})))
+		}
+		if h := heads[i]; h.project != "" {
+			kids = append(kids, caution.Panel().H(map[bool]float64{true: 22, false: 30}[h.section != ""]).NoFade().Kids(
 				caution.HStack().Gap(6).Align("center").Anchor(caution.A{Left: px(12), Right: px(12), Bottom: px(4)}).Kids(
 					icon(icFolder, 12, "$inkFaint"),
-					caution.Label(k.project).FontSize(11).Weight(650).Color("$inkFaint").Fill(1),
+					caution.Label(h.project).FontSize(11).Weight(650).Color("$inkFaint").Fill(1),
 				)))
 		}
 		if n := scripted[a]; n != nil {
@@ -141,6 +148,32 @@ func (v *View) railOrder() ([]*Agent, bool) {
 		projects[projectOf(v.tiles[a].snap.Meta)] = true
 	}
 	return list, len(projects) > 1
+}
+
+type railHead struct {
+	section, project string
+}
+
+var railSections = []string{"Needs you", "Working", "Done", "Ended"}
+
+func railHeads(keys []sessionKey, byProject bool) []railHead {
+	sections := map[int]bool{}
+	for _, k := range keys {
+		sections[railSection(k.group)] = true
+	}
+	out := make([]railHead, len(keys))
+	cur, curProject := -1, ""
+	for i, k := range keys {
+		s := railSection(k.group)
+		if s != cur && len(sections) > 1 {
+			out[i].section = railSections[s]
+		}
+		if byProject && (s != cur || k.project != curProject) {
+			out[i].project = k.project
+		}
+		cur, curProject = s, k.project
+	}
+	return out
 }
 
 func (v *View) newRow(a *Agent) *railRow {

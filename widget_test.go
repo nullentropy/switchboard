@@ -143,7 +143,7 @@ func toolNames(r map[string]any) []string {
 	return out
 }
 
-func TestEachSessionsToolServerOffersOnlyShowWidgetAndAnnotateForThatSession(t *testing.T) {
+func TestSessionTools(t *testing.T) {
 	h := newHub(nil, "")
 	arthur := wallSession(t, h, Meta{Title: "Arthur", Cwd: t.TempDir()})
 	ford := wallSession(t, h, Meta{Title: "Ford", Cwd: t.TempDir()})
@@ -151,10 +151,14 @@ func TestEachSessionsToolServerOffersOnlyShowWidgetAndAnnotateForThatSession(t *
 	h.mcp = m
 	path := strings.TrimPrefix(m.sessionURL(arthur), "http://x")
 
-	if got := toolNames(rpc(t, m, path, "tools/list", nil)); !slices.Equal(got, []string{widgetTool, annotateTool}) {
+	var want []string
+	for _, def := range sessionToolsFor(arthur.Snapshot().Meta) {
+		want = append(want, def["name"].(string))
+	}
+	if got := toolNames(rpc(t, m, path, "tools/list", nil)); !slices.Equal(got, want) || !slices.Contains(got, "browser_navigate") {
 		t.Fatalf("a session's server lists %q", got)
 	}
-	if got := toolNames(rpc(t, m, "/mcp/disp", "tools/list", nil)); len(got) < 2 || got[len(got)-1] != widgetTool {
+	if got := toolNames(rpc(t, m, "/mcp/disp", "tools/list", nil)); !slices.Contains(got, widgetTool) || !slices.Contains(got, "stop_session") {
 		t.Fatalf("the dispatcher's server lists %q", got)
 	}
 	r := rpc(t, m, path, "tools/call", map[string]any{"name": "stop_session", "arguments": map[string]any{"session": "Ford"}})

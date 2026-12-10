@@ -204,7 +204,7 @@ func (sv *subView) build() {
 	if s.Kind == "agent" {
 		m := f.a.Snapshot().Meta
 		sv.shadow = &Agent{hub: f.v.hub, Meta: Meta{Provider: m.Provider, Host: m.Host, Cwd: m.Cwd}, toolIdx: map[string]int{}, State: Ended}
-		sv.inner = &focusView{v: f.v, a: sv.shadow, host: sv, subsOK: true}
+		sv.inner = &focusView{v: f.v, a: sv.shadow, host: sv, subsOK: true, state: -1, newAt: -1}
 		sv.inner.feed = caution.VStack().Pad(28).Align("stretch")
 		body = caution.VStack().Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).Kids(
 			sv.inner.feed, caution.HStack().Pad(28).Kids(sv.note))

@@ -97,3 +97,25 @@ func TestRailOrder(t *testing.T) {
 	check(false, 3, 1, 4, 6, 5, 2, 0)
 	check(true, 3, 1, 6, 4, 5, 0, 2)
 }
+
+func TestRailHeads(t *testing.T) {
+	keys := []sessionKey{
+		{group: "need", project: "magrathea"},
+		{group: "work", project: "magrathea"},
+		{group: "bg", project: "vogsphere"},
+		{group: "done", project: "vogsphere"},
+	}
+	want := []railHead{{"Needs you", "magrathea"}, {"Working", "magrathea"}, {"", "vogsphere"}, {"Done", "vogsphere"}}
+	if got := railHeads(keys, true); !slices.Equal(got, want) {
+		t.Errorf("two projects: got %v, want %v", got, want)
+	}
+	want = []railHead{{"Needs you", ""}, {"Working", ""}, {"", ""}, {"Done", ""}}
+	if got := railHeads(keys, false); !slices.Equal(got, want) {
+		t.Errorf("one project: got %v, want %v", got, want)
+	}
+	one := []sessionKey{{group: "work", project: "magrathea"}, {group: "wait", project: "vogsphere"}}
+	want = []railHead{{"", "magrathea"}, {"", "vogsphere"}}
+	if got := railHeads(one, true); !slices.Equal(got, want) {
+		t.Errorf("one section: got %v, want %v", got, want)
+	}
+}

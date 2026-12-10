@@ -8,7 +8,7 @@ import (
 
 func TestASessionResumedAfterAnUpdateHearsWhichToolsChanged(t *testing.T) {
 	a, d := stubAgent(t)
-	before := toolHashes(sessionTools())
+	before := toolHashes(sessionToolsFor(a.Snapshot().Meta))
 	before["show_widget"] = "mostly-harmless"
 	a.Meta.Launched, a.Meta.Tools = true, before
 
@@ -23,7 +23,7 @@ func TestASessionResumedAfterAnUpdateHearsWhichToolsChanged(t *testing.T) {
 	if strings.Contains(got, "mcp__switchboard__annotate: ") {
 		t.Fatal("the note lists annotate, which did not change")
 	}
-	if now := a.Snapshot().Meta.Tools; !maps.Equal(now, toolHashes(sessionTools())) {
+	if now := a.Snapshot().Meta.Tools; !maps.Equal(now, toolHashes(sessionToolsFor(a.Snapshot().Meta))) {
 		t.Fatalf("the session still remembers %v", now)
 	}
 
@@ -40,7 +40,7 @@ func TestAFirstLaunchAndAnUnchangedResumeHearNothingAboutTools(t *testing.T) {
 	if got := d.delivered()[0]; got != "Forty-two" {
 		t.Fatalf("a first launch was sent %q", got)
 	}
-	if !maps.Equal(a.Snapshot().Meta.Tools, toolHashes(sessionTools())) {
+	if !maps.Equal(a.Snapshot().Meta.Tools, toolHashes(sessionToolsFor(a.Snapshot().Meta))) {
 		t.Fatal("the first launch did not record its tools")
 	}
 }

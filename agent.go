@@ -899,6 +899,19 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 			said = append(said, q)
 		}
 	}
+	var old *proc
+	running, toolsMoved := true, false
+	if !steer {
+		if a.p != nil && a.procModel != a.Meta.Model && a.State != NeedsYou && !a.hasBackground() {
+			old, a.p = a.p, nil
+			a.costBase += a.procCost
+			a.procCost = 0
+		}
+		running = a.p != nil
+		if !running {
+			toolsMoved = a.noteToolChanges()
+		}
+	}
 	joined := strings.Join(texts, "\n\n")
 	send := joined
 	if a.note != "" {
@@ -918,16 +931,7 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 		}
 		return
 	}
-	var old *proc
-	if a.p != nil && a.procModel != a.Meta.Model && a.State != NeedsYou && !a.hasBackground() {
-		old, a.p = a.p, nil
-		a.costBase += a.procCost
-		a.procCost = 0
-	}
-	running := a.p != nil
-	toolsMoved := false
 	if !running {
-		toolsMoved = a.noteToolChanges()
 		a.stopped, a.stopAsked = false, false
 		a.procModel = a.Meta.Model
 		a.effortSeen = ""

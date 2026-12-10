@@ -75,12 +75,11 @@ node scripts/diorama.mjs "$work" intro interface $(printf "shot-%s " $shots)
 
 web() {
 	name=$1
-	# The dark backdrop bands in 8 bits. The webm is 10-bit VP9, which keeps the gradient smooth. The mp4 is the fallback for
-	# browsers without it: scaled in 16 bits with error diffusion, and aq-mode spends bits on the dark gradients so the dither survives.
 	vf="format=rgb48le,scale=1440:900:flags=area+accurate_rnd:out_color_matrix=bt709:out_range=tv"
 	tags="-colorspace bt709 -color_primaries bt709 -color_trc bt709"
-	ffmpeg -y -v error -framerate $rate -i "$work/out-$name/%05d.png" -vf "$vf:sws_dither=ed,format=yuv420p" $tags -an -c:v libx264 -preset veryslow -crf 26 -x264-params aq-mode=3:aq-strength=1.2:deblock=-2,-2 \
-		-movflags +faststart "$vid/$name.mp4"
+	x264="aq-mode=3:aq-strength=1.3:deblock=-2,-2:deadzone-inter=0:deadzone-intra=0:no-dct-decimate=1:no-fast-pskip=1:psy-rd=1.0,0.2:ipratio=1.2:pbratio=1.1"
+	ffmpeg -y -v error -framerate $rate -i "$work/out-$name/%05d.png" -vf "format=gbrp16le,deband=1thr=0.012:2thr=0.012:3thr=0.012:range=48,$vf:sws_dither=ed,format=yuv420p" \
+		$tags -an -c:v libx264 -preset veryslow -crf 24 -x264-params "$x264" -movflags +faststart "$vid/$name.mp4"
 	ffmpeg -y -v error -framerate $rate -i "$work/out-$name/%05d.png" -vf "$vf,format=yuv420p10le" $tags -an -c:v libvpx-vp9 -profile:v 2 -b:v 0 -crf 34 -row-mt 1 -deadline good -cpu-used 1 \
 		"$vid/$name.webm"
 	cwebp -quiet -q 82 -resize 1440 900 "$work/out-$name/$(printf %05d "$2").png" -o "$vid/$name.webp"

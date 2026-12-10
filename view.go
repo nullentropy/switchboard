@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	caution "github.com/nullentropy/caution"
+	"github.com/nullentropy/caution/terminal/gfx"
 
 	"switchboard/platform"
 )
@@ -883,8 +885,9 @@ func (v *View) showTotals() map[string]int {
 		v.stats[k].SetText(fmt.Sprint(count[k])).SetColor(c)
 	}
 	spent := cost.String()
-	v.spentW = textW(spent, 22, false)
+	v.spentW = math.Ceil(drawnW(spent, 22, gfx.FontOpts{Weight: 650}))
 	v.stats["spent"].SetText(spent).SetColor(map[bool]string{true: "$ink", false: "$inkFaint"}[cost.known > 0])
+	v.spentStat.W(max(statW, v.spentW))
 	setKid(v.statsRow, v.spentStat, !cost.unknown())
 	spans := compactCounts(count)
 	if !cost.unknown() {
