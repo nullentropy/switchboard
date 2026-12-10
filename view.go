@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -274,9 +273,7 @@ func (v *View) build() *caution.Node {
 		s.AddFont("JetBrains Mono", monoURI)
 		s.AddFont("Lucide", iconURI)
 		s.SetFonts("Inter", "JetBrains Mono")
-		if runtime.GOOS != "linux" {
-			s.SetMenu(v.menus()...)
-		}
+		s.SetMenu(v.menus()...)
 		v.bindKeys()
 	}
 

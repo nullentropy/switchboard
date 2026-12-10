@@ -5,7 +5,6 @@ package main
 import (
 	"cmp"
 	"os"
-	"runtime"
 	"sync"
 
 	caution "github.com/nullentropy/caution"
@@ -202,7 +201,7 @@ func (v *View) syncMenus() {
 }
 
 func (v *View) setMenus() {
-	if runtime.GOOS != "linux" && !v.sample {
+	if !v.sample {
 		v.s.SetMenu(v.menus()...)
 	}
 }
