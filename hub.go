@@ -962,7 +962,9 @@ func (h *Hub) done(a *Agent) {
 		h.report(a, "stopped with an error: "+oneLine(s.Entries[len(s.Entries)-1].Text))
 		h.scripts.event("turn-end", a, map[string]any{"outcome": kwv("error")})
 	default:
-		h.report(a, "finished its turn"+turnByReport[s.Meta.TurnBy])
+		if !userTurn(s.Meta.TurnBy) {
+			h.report(a, "finished its turn"+turnByReport[s.Meta.TurnBy])
+		}
 		h.scripts.event("turn-end", a, map[string]any{"outcome": kwv("done")})
 	}
 }

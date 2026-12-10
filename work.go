@@ -28,14 +28,18 @@ var turnByReport = map[string]string{
 	"dispatcher":          " after your message",
 	"user and dispatcher": " after messages from you and the user",
 	"switchboard":         " after a message from Switchboard",
+	"script":              " after a message from the user's script",
 	"background":          " after its background work reported back",
 }
+
+func userTurn(by string) bool { return by == "user" }
 
 var turnByName = map[string]string{
 	"user":                "the user",
 	"dispatcher":          "you",
 	"user and dispatcher": "you and the user",
 	"switchboard":         "Switchboard",
+	"script":              "the user's script",
 	"background":          "its background work",
 }
 

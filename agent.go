@@ -596,13 +596,15 @@ func (a *Agent) blockingPrompt(denyPending bool) *Pending {
 }
 
 func turnSource(msgs []Queued) string {
-	var user, disp, sb bool
+	var user, disp, sb, scr bool
 	for _, q := range msgs {
-		switch q.From {
-		case "dispatcher":
+		switch {
+		case q.From == "dispatcher":
 			disp = true
-		case "switchboard":
+		case q.From == "switchboard":
 			sb = true
+		case strings.HasPrefix(q.From, "script:"):
+			scr = true
 		default:
 			user = true
 		}
@@ -610,6 +612,8 @@ func turnSource(msgs []Queued) string {
 	switch {
 	case user && disp:
 		return "user and dispatcher"
+	case scr:
+		return "script"
 	case user:
 		return "user"
 	case disp:
@@ -1439,6 +1443,9 @@ func (a *Agent) turnEnd(errText string) {
 		return
 	}
 	if a.State == Background {
+		if userTurn(a.Meta.TurnBy) {
+			return
+		}
 		go a.hub.report(a, "finished its turn"+turnByReport[a.Meta.TurnBy]+", "+strings.ToLower(waitingOn(a.subList())))
 		return
 	}
