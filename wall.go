@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"runtime"
 	"slices"
@@ -175,17 +176,74 @@ func (v *View) fillWall(notes []*caution.Node) {
 
 func (v *View) display() []*Agent {
 	var out []*Agent
-	for _, g := range []string{"need", "work", "bg", "wait", "fail", "int", "done", "ended"} {
-		for _, a := range v.order {
-			if t := v.tiles[a]; t != nil && groupOf(t.state) == g && (v.goal == "" || t.snap.Meta.Goal == v.goal) &&
-				(t.snap.Meta.Goal == v.goal || !v.hub.GoalDone(t.snap.Meta.Goal)) &&
-				(v.project == "" || projectOf(t.snap.Meta) == v.project) &&
-				(v.hostOnly == "" || hostLabel(t.snap.Meta.Host) == v.hostOnly) &&
-				(v.opOnly == "" || t.snap.Meta.Operator == v.opOnly) {
-				out = append(out, a)
-			}
+	for _, a := range v.order {
+		if t := v.tiles[a]; t != nil && (v.goal == "" || t.snap.Meta.Goal == v.goal) &&
+			(t.snap.Meta.Goal == v.goal || !v.hub.GoalDone(t.snap.Meta.Goal)) &&
+			(v.project == "" || projectOf(t.snap.Meta) == v.project) &&
+			(v.hostOnly == "" || hostLabel(t.snap.Meta.Host) == v.hostOnly) &&
+			(v.opOnly == "" || t.snap.Meta.Operator == v.opOnly) {
+			out = append(out, a)
 		}
 	}
+	return orderSessions(out, v.sessionKey, false)
+}
+
+var stateOrder = []string{"need", "work", "bg", "wait", "fail", "int", "done", "ended"}
+
+type sessionKey struct {
+	group, project string
+	finished       time.Time
+}
+
+func (v *View) sessionKey(a *Agent) sessionKey {
+	t := v.tiles[a]
+	k := sessionKey{group: groupOf(t.state), project: projectOf(t.snap.Meta), finished: t.snap.Meta.Finished}
+	if k.finished.IsZero() {
+		k.finished = t.snap.lastActive()
+	}
+	return k
+}
+
+func railSection(group string) int {
+	switch group {
+	case "need":
+		return 0
+	case "done":
+		return 2
+	case "ended":
+		return 3
+	}
+	return 1
+}
+
+func orderSessions(list []*Agent, key func(*Agent) sessionKey, byProject bool) []*Agent {
+	keys := make(map[*Agent]sessionKey, len(list))
+	for _, a := range list {
+		keys[a] = key(a)
+	}
+	out := slices.Clone(list)
+	slices.SortStableFunc(out, func(x, y *Agent) int {
+		kx, ky := keys[x], keys[y]
+		if c := cmp.Compare(slices.Index(stateOrder, kx.group), slices.Index(stateOrder, ky.group)); c != 0 || kx.group != "done" {
+			return c
+		}
+		return ky.finished.Compare(kx.finished)
+	})
+	if !byProject {
+		return out
+	}
+	type place struct {
+		section int
+		project string
+	}
+	at := func(a *Agent) place { return place{railSection(keys[a].group), keys[a].project} }
+	rank := map[place]int{}
+	for i, a := range out {
+		if _, ok := rank[at(a)]; !ok {
+			rank[at(a)] = i
+		}
+	}
+	slices.SortStableFunc(out, func(x, y *Agent) int { return cmp.Compare(rank[at(x)], rank[at(y)]) })
 	return out
 }
 

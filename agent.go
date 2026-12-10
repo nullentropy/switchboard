@@ -188,6 +188,7 @@ type Meta struct {
 	Unreflected  bool              `json:"unreflected,omitempty"`
 	Archived     time.Time         `json:"archived,omitzero"`
 	Seen         time.Time         `json:"seen,omitzero"`
+	Finished     time.Time         `json:"finished,omitzero"`
 }
 
 type driver interface {
@@ -1404,6 +1405,8 @@ func (a *Agent) turnEnd(errText string) {
 		go a.hub.report(a, "finished its turn"+turnByReport[a.Meta.TurnBy]+", "+strings.ToLower(waitingOn(a.subList())))
 		return
 	}
+	a.Meta.Finished = clock()
+	go a.hub.save()
 	go a.hub.done(a)
 }
 

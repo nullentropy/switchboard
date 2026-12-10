@@ -103,14 +103,15 @@ func (v *View) layoutRail() {
 			kids = append(kids, caution.Panel().H(4))
 		}
 	}
-	cur := ""
+	cur := -1
+	curProject := ""
 	for _, a := range list {
-		if p := projectOf(v.tiles[a].snap.Meta); head && p != cur {
-			cur = p
+		if k := v.sessionKey(a); head && (k.project != curProject || railSection(k.group) != cur) {
+			cur, curProject = railSection(k.group), k.project
 			kids = append(kids, caution.Panel().H(30).NoFade().Kids(
 				caution.HStack().Gap(6).Align("center").Anchor(caution.A{Left: px(12), Right: px(12), Bottom: px(4)}).Kids(
 					icon(icFolder, 12, "$inkFaint"),
-					caution.Label(p).FontSize(11).Weight(650).Color("$inkFaint").Fill(1),
+					caution.Label(k.project).FontSize(11).Weight(650).Color("$inkFaint").Fill(1),
 				)))
 		}
 		if n := scripted[a]; n != nil {
@@ -134,20 +135,12 @@ func (v *View) layoutRail() {
 }
 
 func (v *View) railOrder() ([]*Agent, bool) {
-	var order []string
-	byProject := map[string][]*Agent{}
-	for _, a := range v.display() {
-		p := projectOf(v.tiles[a].snap.Meta)
-		if byProject[p] == nil {
-			order = append(order, p)
-		}
-		byProject[p] = append(byProject[p], a)
+	list := orderSessions(v.display(), v.sessionKey, true)
+	projects := map[string]bool{}
+	for _, a := range list {
+		projects[projectOf(v.tiles[a].snap.Meta)] = true
 	}
-	var list []*Agent
-	for _, p := range order {
-		list = append(list, byProject[p]...)
-	}
-	return list, len(order) > 1
+	return list, len(projects) > 1
 }
 
 func (v *View) newRow(a *Agent) *railRow {

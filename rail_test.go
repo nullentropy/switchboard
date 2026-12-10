@@ -1,7 +1,9 @@
 package main
 
 import (
+	"slices"
 	"testing"
+	"time"
 
 	caution "github.com/nullentropy/caution"
 )
@@ -60,4 +62,38 @@ func TestRemovingTheOpenSessionOpensItsNeighbourInTheSessionList(t *testing.T) {
 			t.Errorf("removing %s: got %s, want %s", name[c.removed], name[got], name[c.want])
 		}
 	}
+}
+
+func TestRailOrder(t *testing.T) {
+	now := time.Now()
+	agents := make([]*Agent, 7)
+	for i := range agents {
+		agents[i] = &Agent{}
+	}
+	keys := map[*Agent]sessionKey{
+		agents[0]: {group: "done", project: "a", finished: now.Add(-3 * time.Minute)},
+		agents[1]: {group: "work", project: "b"},
+		agents[2]: {group: "done", project: "b", finished: now.Add(-2 * time.Minute)},
+		agents[3]: {group: "need", project: "b"},
+		agents[4]: {group: "work", project: "a"},
+		agents[5]: {group: "done", project: "a", finished: now.Add(-time.Minute)},
+		agents[6]: {group: "wait", project: "b"},
+	}
+	key := func(a *Agent) sessionKey { return keys[a] }
+	name := map[*Agent]int{}
+	for i, a := range agents {
+		name[a] = i
+	}
+	check := func(byProject bool, want ...int) {
+		t.Helper()
+		var got []int
+		for _, a := range orderSessions(agents, key, byProject) {
+			got = append(got, name[a])
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("byProject=%v: got %v, want %v", byProject, got, want)
+		}
+	}
+	check(false, 3, 1, 4, 6, 5, 2, 0)
+	check(true, 3, 1, 6, 4, 5, 0, 2)
 }
