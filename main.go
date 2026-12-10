@@ -217,9 +217,15 @@ func startUpdates(hub *Hub, flushWindow *func(), lock *os.File) {
 	}
 	hub.updater = &u
 	hub.restart = func() error {
+		hub.stageMu.Lock()
 		tag := u.ReadyTag()
+		if tag == "" {
+			hub.stageMu.Unlock()
+			return errors.New("no update is ready")
+		}
 		log.Printf("update: installing %s into %s", tag, root)
 		ok, err := u.InstallStaged(root)
+		hub.stageMu.Unlock()
 		if err != nil {
 			log.Printf("update: install %s: %v", tag, err)
 			return err
