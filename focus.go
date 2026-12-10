@@ -47,6 +47,8 @@ type focusView struct {
 	icon                                                                                    *stateMark
 	modeBox, agentChip, effortBox                                                           *caution.Node
 	modeKey                                                                                 string
+	finish                                                                                  *caution.Node
+	finishCLI                                                                               string
 	allowedModes                                                                            []string
 	head, mem                                                                               *caution.Node
 	top, row, titleRow, ends, back                                                          *caution.Node
@@ -300,6 +302,8 @@ func (f *focusView) build() {
 	f.effortBox = caution.Panel().H(22)
 	f.showAgent(snap)
 	f.chg = newChangesPane(f)
+	f.finish = caution.Panel().H(28).W(0).Clips().Radius(7).Bg("$panelAlt").Border("$edgeSoft", 1)
+	f.loadFinish()
 	f.term = newTermPane(f)
 	f.web = newBrowserPane(f)
 	f.flags = newFlagRow()
@@ -392,6 +396,7 @@ func (f *focusView) headEnds(snap Snapshot) []*caution.Node {
 	}
 	ends := append(f.talkHeader(snap),
 		f.chg.chip,
+		f.finish,
 		f.term.chip,
 		f.web.chip,
 		f.effortBox,

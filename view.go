@@ -779,6 +779,9 @@ func (v *View) settingsChanged() {
 		if v.settings != nil {
 			v.settings.refresh(set)
 		}
+		if v.focus != nil {
+			v.focus.loadFinish()
+		}
 		if v.loadUI() {
 			v.applyUI()
 		} else {

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -117,28 +119,104 @@ func (h *Hub) readPR(m Meta, cli string) (*prInfo, error) {
 	return p, nil
 }
 
-func (h *Hub) openPR(a *Agent, cli string) error {
-	s := a.Snapshot()
-	m := s.Meta
-	if _, err := metaOps(m).Git(worktreeTop(m), []string{"GIT_TERMINAL_PROMPT=0"}, "push", "-u", "origin", m.WorkBranch); err != nil {
+func (h *Hub) openPR(m Meta, cli string, d prDraft) error {
+	if err := pushBranch(m); err != nil {
 		return err
 	}
-	body := prSummary(s, h.work(a))
 	base := baseBranch(m)
 	if cli == "glab" {
-		argv := []string{"glab", "mr", "create", "--source-branch", m.WorkBranch, "--title", m.Title, "--description", body, "--yes"}
+		argv := []string{"glab", "mr", "create", "--source-branch", m.WorkBranch, "--title", d.title, "--description", d.body, "--yes"}
 		if base != "" {
 			argv = append(argv, "--target-branch", base)
 		}
 		_, err := h.forge(m, "", argv...)
 		return err
 	}
-	argv := []string{"gh", "pr", "create", "--head", m.WorkBranch, "--title", m.Title, "--body-file", "-"}
+	argv := []string{"gh", "pr", "create", "--head", m.WorkBranch, "--title", d.title, "--body-file", "-"}
 	if base != "" {
 		argv = append(argv, "--base", base)
 	}
-	_, err := h.forge(m, body, argv...)
+	_, err := h.forge(m, d.body, argv...)
 	return err
+}
+
+func pushBranch(m Meta) error {
+	_, err := metaOps(m).Git(worktreeTop(m), []string{"GIT_TERMINAL_PROMPT=0"}, "push", "-u", "origin", m.WorkBranch)
+	return err
+}
+
+type branchState struct {
+	dirty []string
+	ahead int
+	base  string
+}
+
+func readBranch(m Meta, cli string) (branchState, error) {
+	ops := metaOps(m)
+	top := worktreeTop(m)
+	var st branchState
+	tracked, err := ops.Git(top, nil, "diff", "--name-only", "HEAD")
+	if err != nil {
+		return st, err
+	}
+	untracked, err := ops.Git(top, nil, "ls-files", "--others", "--exclude-standard")
+	if err != nil {
+		return st, err
+	}
+	st.dirty = slices.Compact(slices.Sorted(slices.Values(slices.DeleteFunc(slices.Concat(strings.Split(tracked, "\n"), strings.Split(untracked, "\n")), func(s string) bool { return s == "" }))))
+	ref := "HEAD"
+	st.base = "the branch checked out in " + shortPathOn(m.Host, m.Repo)
+	if cli != "local" {
+		b := baseBranch(m)
+		if b == "" {
+			st.ahead = -1
+			return st, nil
+		}
+		ref, st.base = "origin/"+b, "origin/"+b
+	}
+	n, err := ops.Git(m.Repo, nil, "rev-list", "--count", ref+".."+m.WorkBranch)
+	if err != nil {
+		return st, err
+	}
+	st.ahead, err = strconv.Atoi(n)
+	return st, err
+}
+
+func commitWork(m Meta, msg string) error {
+	ops := metaOps(m)
+	top := worktreeTop(m)
+	if b, _ := ops.Git(top, nil, "symbolic-ref", "--short", "HEAD"); b != m.WorkBranch {
+		return errors.New("The worktree is on " + cmp.Or(b, "a detached HEAD") + ", not " + m.WorkBranch + ". Switch it back first")
+	}
+	if _, err := ops.Git(top, nil, "add", "-A"); err != nil {
+		return err
+	}
+	_, err := ops.Git(top, nil, "commit", "-m", cmp.Or(strings.TrimSpace(msg), m.Title))
+	return err
+}
+
+type finishStep int
+
+const (
+	stepEmpty finishStep = iota
+	stepOpen
+	stepCommit
+	stepShow
+	stepCommitPush
+)
+
+func nextStep(dirty, ahead int, prState string) finishStep {
+	switch {
+	case prState != "" && dirty > 0 && (prState == "open" || prState == "opened"):
+		return stepCommitPush
+	case prState != "":
+		return stepShow
+	case dirty > 0:
+		return stepCommit
+	case ahead == 0:
+		return stepEmpty
+	}
+	return stepOpen
 }
 
 func (h *Hub) mergePR(m Meta, cli string) error {
@@ -150,7 +228,7 @@ func (h *Hub) mergePR(m Meta, cli string) error {
 	return err
 }
 
-func (h *Hub) mergeLocal(m Meta) error {
+func (h *Hub) mergeLocal(m Meta, msg string) error {
 	ops := metaOps(m)
 	if st, err := ops.Git(m.Repo, nil, "status", "--porcelain", "--untracked-files=no"); err != nil {
 		return err
@@ -169,137 +247,303 @@ func (h *Hub) mergeLocal(m Meta) error {
 		_, _ = ops.Git(m.Repo, nil, "reset", "--merge")
 		return err
 	}
-	if _, err := ops.Git(m.Repo, nil, "commit", "--no-edit", "-m", m.Title); err != nil {
+	if _, err := ops.Git(m.Repo, nil, "commit", "--no-edit", "-m", cmp.Or(strings.TrimSpace(msg), m.Title)); err != nil {
 		_, _ = ops.Git(m.Repo, nil, "reset", "--merge")
 		return err
 	}
 	return nil
 }
 
+var finishLabels = map[string]string{"gh": "Pull request", "glab": "Merge request", "local": "Merge"}
+
 func (v *View) finishMenu(a *Agent) []caution.ContextItem {
 	m := a.Snapshot().Meta
-	switch v.hub.finishCLI(m) {
+	switch cli := v.hub.finishCLI(m); cli {
 	case "":
 		return nil
 	case "local":
-		return []caution.ContextItem{{Title: "Squash merge into " + shortPathOn(m.Host, m.Repo) + "…", OnPick: func() { v.confirmMergeLocal(a) }}}
-	case "glab":
-		return []caution.ContextItem{{Title: "Merge request…", OnPick: func() { v.openPRDialog(a, "glab") }}}
+		return []caution.ContextItem{{Title: "Squash merge into " + shortPathOn(m.Host, m.Repo) + "…", OnPick: func() { v.openPRDialog(a, cli) }}}
+	default:
+		return []caution.ContextItem{{Title: finishLabels[cli] + "…", OnPick: func() { v.openPRDialog(a, cli) }}}
 	}
-	return []caution.ContextItem{{Title: "Pull request…", OnPick: func() { v.openPRDialog(a, "gh") }}}
 }
 
-func (v *View) confirmMergeLocal(a *Agent) {
-	m := a.Snapshot().Meta
-	errL := caution.Label("").FontSize(12).Color("$stFail").Wrap()
-	busy := false
-	merge := func() {
-		if busy {
-			return
-		}
-		busy = true
-		errL.SetText("Merging…")
-		go func() {
-			err := v.hub.mergeLocal(m)
-			v.s.Update(func() {
-				busy = false
-				if err != nil {
-					errL.SetText(err.Error())
-					return
-				}
-				v.closeDialog()
-				v.hub.refreshChanges(a)
-			})
-		}()
+func (f *focusView) loadFinish() {
+	if f.v.s == nil || f.archived || f.a == f.v.hub.Dispatcher {
+		return
 	}
-	v.showDialog(caution.Dialog("Squash merge "+m.WorkBranch+"?").CardSize(480, 200).Kids(
-		caution.VStack().Gap(8).Align("stretch").Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)}).Kids(
-			caution.Label("Commits every change on "+m.WorkBranch+" as one commit, \""+m.Title+"\", on the branch checked out in "+shortPathOn(m.Host, m.Repo)+".").
-				FontSize(13).Color("$inkDim").Wrap(),
-			errL,
+	m := f.a.Snapshot().Meta
+	go func() {
+		cli := f.v.hub.finishCLI(m)
+		f.v.s.Update(func() { f.showFinish(cli) })
+	}()
+}
+
+func (f *focusView) showFinish(cli string) {
+	if f.v.focus != f || cli == f.finishCLI {
+		return
+	}
+	f.finishCLI = cli
+	f.finish.Clear()
+	label := finishLabels[cli]
+	if label == "" {
+		f.finish.W(0)
+		f.fitHead()
+		return
+	}
+	glyph, tip := icSend, "Open a "+strings.ToLower(label)+" for "+f.a.Snapshot().Meta.WorkBranch
+	if cli == "local" {
+		glyph, tip = icLayers, "Squash merge this session's branch into "+shortPathOn(f.a.Snapshot().Meta.Host, f.a.Snapshot().Meta.Repo)
+	}
+	f.finish.W(labelW(label, 12, 550)+37).Kids(
+		caution.HStack().Gap(6).Align("center").Anchor(caution.A{Left: px(9), CenterY: px(0)}).Kids(
+			icon(glyph, 13, "$inkDim"),
+			caution.Label(label).FontSize(12).Weight(550).Color("$inkDim"),
 		),
-		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(20)}).Kids(
-			caution.Button("Cancel").OnClick(v.closeDialog),
-			caution.Button("Squash merge").Primary().OnClick(merge),
-		),
-	))
+		caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(tip).
+			OnPick(func(_, _ float64, _ *caution.Node) { f.v.openPRDialog(f.a, cli) }),
+	)
+	f.fitHead()
 }
 
 func (v *View) openPRDialog(a *Agent, cli string) {
 	m := a.Snapshot().Meta
-	noun := map[string]string{"gh": "pull request", "glab": "merge request"}[cli]
+	noun := map[string]string{"gh": "pull request", "glab": "merge request", "local": "squash merge"}[cli]
 	body := caution.VStack().Gap(6).Align("stretch").Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)})
 	buttons := caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(20)})
-	d := caution.Dialog(strings.ToUpper(noun[:1])+noun[1:]+" for "+m.WorkBranch).CardSize(520, 300).Kids(body, buttons)
-	lines := 0
+	d := caution.Dialog(strings.ToUpper(noun[:1])+noun[1:]+" for "+m.WorkBranch).CardSize(640, 300).Kids(body, buttons)
+	lines, extra := 0, 0.0
+	fit := func() { d.CardSize(640, max(180, 110+float64(lines)*20+extra)) }
 	line := func(text, color string) {
 		body.Add(caution.Label(text).FontSize(13).Color(color).Wrap())
-		lines += 1 + len(text)/70
-		d.CardSize(520, max(180, 110+float64(lines)*20))
+		lines += 1 + len(text)/88
+		fit()
 	}
-	var load func()
+	field := func(label string, n *caution.Node, h float64, keep *string) {
+		body.Add(caution.Label(label).FontSize(12).Weight(550).Color("$inkDim"))
+		body.Add(n.OnInput(func(s string) { *keep = s }))
+		extra += 26 + h
+		fit()
+	}
+	reset := func() {
+		lines, extra = 0, 0
+		body.Clear()
+		buttons.Clear()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		for ctx.Err() == nil {
+			time.Sleep(time.Second)
+			v.s.Update(func() {
+				if v.dialog != d {
+					cancel()
+				}
+			})
+		}
+	}()
+	var load, finished func()
+	if cli == "local" {
+		finished = func() {
+			v.closeDialog()
+			v.hub.refreshChanges(a)
+		}
+	}
+	var dr *prDraft
+	var use prDraft
 	act := func(label string, primary bool, fn func() error) *caution.Node {
 		b := caution.Button(label)
 		if primary {
 			b.Primary()
 		}
 		return b.OnClick(func() {
-			body.Clear()
-			buttons.Clear()
+			if dr != nil {
+				use = *dr
+			}
+			reset()
 			line(label+"…", "$inkDim")
 			go func() {
 				err := fn()
 				v.s.Update(func() {
 					if err != nil {
-						lines = 0
-						body.Clear()
+						reset()
 						line(err.Error(), "$stFail")
 						buttons.Kids(caution.Button("Close").OnClick(v.closeDialog), caution.Button("Try again").OnClick(load))
 						return
 					}
-					load()
+					if finished == nil {
+						load()
+						return
+					}
+					finished()
 				})
 			}()
 		})
 	}
-	load = func() {
-		lines = 0
-		body.Clear()
-		buttons.Clear()
-		line("Reading the "+noun+"…", "$inkDim")
+	var (
+		p       *prInfo
+		st      branchState
+		step    finishStep
+		drErr   error
+		waiting string
+		render  func()
+		ask     func()
+	)
+	ask = func() {
+		dr, drErr = nil, nil
+		needs := draftNeeds(cli, step)
+		waiting = "Asking the session to write the texts. If it asks for permission, answer it in the session."
+		if a.Snapshot().State.busy() || a.Snapshot().State == NeedsYou {
+			waiting = "The session is in a turn. Switchboard asks it to write the texts when the turn ends."
+		}
+		render()
+		prompt := draftPrompt(cli, m.WorkBranch, st.base, step)
 		go func() {
-			p, err := v.hub.readPR(m, cli)
+			reply, err := v.hub.askDraft(ctx, a, prompt, func() {
+				v.s.Update(func() {
+					if v.dialog == d && dr == nil && drErr == nil {
+						waiting = "Asking the session to write the texts. If it asks for permission, answer it in the session."
+						render()
+					}
+				})
+			})
+			var got prDraft
+			if err == nil {
+				got, err = parseDraft(reply, needs)
+			}
 			v.s.Update(func() {
-				lines = 0
-				body.Clear()
-				buttons.Clear()
-				buttons.Add(caution.Button("Close").OnClick(v.closeDialog))
-				switch {
-				case err != nil:
-					line(err.Error(), "$stFail")
-					buttons.Add(caution.Button("Try again").OnClick(load))
-				case p == nil:
-					line(m.WorkBranch+" has no open "+noun+". Opening one pushes the branch and uses the session's PR summary as its description.", "$inkDim")
-					buttons.Add(act("Open "+noun, true, func() error { return v.hub.openPR(a, cli) }))
-				default:
-					line(p.url, "$ink")
-					line("State: "+p.state, "$inkDim")
-					if p.state == "merged" {
-						line("Once the session finishes, Clean up can remove it with its worktree and branch.", "$inkDim")
-					}
-					if len(p.checks) == 0 && p.checksErr != "" {
-						line(clip(p.checksErr, 400), "$inkDim")
-					}
-					for _, c := range p.checks {
-						color := map[string]string{"pass": "$stReady", "fail": "$stFail", "cancel": "$stFail", "pending": "$stNeed"}[c.result]
-						line(c.name+": "+c.result, cmp.Or(color, "$inkDim"))
-					}
-					buttons.Add(caution.Button("Open in browser").OnClick(func() { openURL(p.url) }))
-					buttons.Add(caution.Button("Refresh").OnClick(load))
-					if p.state == "open" || p.state == "opened" {
-						buttons.Add(act("Squash and merge", true, func() error { return v.hub.mergePR(m, cli) }))
-					}
+				if v.dialog != d || errors.Is(err, context.Canceled) {
+					return
 				}
+				dr, drErr = &got, err
+				if err != nil {
+					dr = nil
+				}
+				render()
+			})
+		}()
+	}
+	render = func() {
+		reset()
+		buttons.Add(caution.Button("Close").OnClick(v.closeDialog))
+		if p != nil {
+			line(p.url, "$ink")
+			line("State: "+p.state, "$inkDim")
+			if p.state == "merged" {
+				line("Once the session finishes, Clean up can remove it with its worktree and branch.", "$inkDim")
+			}
+			if len(p.checks) == 0 && p.checksErr != "" {
+				line(clip(p.checksErr, 400), "$inkDim")
+			}
+			for _, c := range p.checks {
+				color := map[string]string{"pass": "$stReady", "fail": "$stFail", "cancel": "$stFail", "pending": "$stNeed"}[c.result]
+				line(c.name+": "+c.result, cmp.Or(color, "$inkDim"))
+			}
+		}
+		switch step {
+		case stepEmpty:
+			line(m.WorkBranch+" has no commits ahead of "+st.base+" and no uncommitted changes, so there is nothing to "+map[bool]string{true: "merge", false: "open a " + noun + " for"}[cli == "local"]+".", "$inkDim")
+		case stepOpen, stepCommit, stepCommitPush:
+			if len(st.dirty) > 0 {
+				line(plural(len(st.dirty), "uncommitted change")+" in the worktree:", "$ink")
+				for _, f := range st.dirty[:min(len(st.dirty), 8)] {
+					line(f, "$inkDim")
+				}
+				if len(st.dirty) > 8 {
+					line(fmt.Sprintf("and %d more", len(st.dirty)-8), "$inkDim")
+				}
+			} else if cli == "local" {
+				line("Commits every change on "+m.WorkBranch+" as one commit on the branch checked out in "+shortPathOn(m.Host, m.Repo)+".", "$inkDim")
+			} else {
+				line(m.WorkBranch+" has no open "+noun+". Opening one pushes the branch.", "$inkDim")
+			}
+			switch {
+			case drErr != nil:
+				line(drErr.Error(), "$stFail")
+				buttons.Add(caution.Button("Ask again").OnClick(ask))
+			case dr == nil:
+				line(waiting, "$inkDim")
+			default:
+				needs := draftNeeds(cli, step)
+				if slices.Contains(needs, "commit") {
+					field("Commit message", caution.Textarea(dr.commit).Rows(3), 66, &dr.commit)
+				}
+				if slices.Contains(needs, "title") {
+					field(strings.ToUpper(noun[:1])+noun[1:]+" title", caution.TextField(dr.title), 30, &dr.title)
+				}
+				if slices.Contains(needs, "body") {
+					field("Description", caution.Textarea(dr.body).Rows(10), 200, &dr.body)
+				}
+				label := map[string]string{"gh": "Open pull request", "glab": "Open merge request", "local": "Squash merge"}[cli]
+				then := func() error {
+					if cli == "local" {
+						return v.hub.mergeLocal(m, use.commit)
+					}
+					return v.hub.openPR(m, cli, prDraft{title: strings.TrimSpace(use.title), body: use.body})
+				}
+				if step == stepCommitPush {
+					label, then = "Push", func() error { return pushBranch(m) }
+				}
+				if step != stepOpen {
+					label = "Commit and " + strings.ToLower(label[:1]) + label[1:]
+				}
+				buttons.Add(caution.Button("Ask again").OnClick(ask))
+				buttons.Add(act(label, true, func() error {
+					if step != stepOpen {
+						if err := commitWork(m, use.commit); err != nil {
+							return err
+						}
+					}
+					return then()
+				}))
+			}
+		}
+		if p != nil {
+			buttons.Add(caution.Button("Open in browser").OnClick(func() { openURL(p.url) }))
+			buttons.Add(caution.Button("Refresh").OnClick(load))
+			if p.state == "open" || p.state == "opened" {
+				buttons.Add(act("Squash and merge", step != stepCommitPush, func() error {
+					return v.hub.mergePR(m, cli)
+				}))
+			}
+		}
+	}
+	load = func() {
+		reset()
+		line("Reading "+m.WorkBranch+"…", "$inkDim")
+		go func() {
+			var pr *prInfo
+			var err error
+			if cli != "local" {
+				pr, err = v.hub.readPR(m, cli)
+			}
+			b, berr := readBranch(m, cli)
+			err = cmp.Or(err, berr)
+			v.s.Update(func() {
+				if v.dialog != d {
+					return
+				}
+				if err != nil {
+					reset()
+					line(err.Error(), "$stFail")
+					buttons.Kids(caution.Button("Close").OnClick(v.closeDialog), caution.Button("Try again").OnClick(load))
+					return
+				}
+				p, st = pr, b
+				state := ""
+				if p != nil {
+					state = p.state
+				}
+				step = nextStep(len(st.dirty), st.ahead, state)
+				if step == stepEmpty || step == stepShow {
+					dr, drErr = nil, nil
+					render()
+					return
+				}
+				if dr != nil && dr.has(draftNeeds(cli, step)) {
+					render()
+					return
+				}
+				ask()
 			})
 		}()
 	}

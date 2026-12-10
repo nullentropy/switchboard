@@ -391,7 +391,7 @@ func (p *settingsPane) general() {
 	p.syncs = append(p.syncs, func(set Settings) { syncSelected(clean, cleanIndex(set)) })
 	p.row("Finished sessions", "What the broom button does with finished sessions and goals. Archive takes them off the wall and keeps them, with their worktrees, under Archived sessions. Remove deletes them, and skips any whose worktree holds unsaved work.", clean)
 	p.section("Branches", "")
-	p.toggle("Pull requests and merges", "Adds pull request, checks and merge actions to a worktree session's menu. Uses gh or glab when installed, and a local squash merge for other remotes.",
+	p.toggle("Pull requests and merges", "Adds a pull request, checks and merge button to a worktree session's header and menu. Uses gh or glab when installed, and a local squash merge for other remotes.",
 		func(s Settings) bool { return s.Finish }, func(s *Settings, b bool) { s.Finish = b })
 	p.section("Chrome", "")
 	p.toggle("Let Claude sessions use Chrome", "Lets Claude sessions use your Chrome and its logins.", func(s Settings) bool { return s.Chrome }, func(s *Settings, b bool) { s.Chrome = b })
