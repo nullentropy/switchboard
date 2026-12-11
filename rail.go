@@ -11,6 +11,7 @@ type railRow struct {
 	node, bg, title, agent, line *caution.Node
 	icon                         *stateMark
 	op                           *opSlot
+	flags                        *flagRow
 	lineFX                       glint
 }
 
@@ -183,6 +184,7 @@ func (v *View) newRow(a *Agent) *railRow {
 		agent: icon("", 12, "$inkFaint"),
 		line:  previewText(nil, v.openLink).FontSize(12).Color("$inkDim"),
 		op:    newOpSlot(11, 12),
+		flags: newFlagRow(),
 	}
 	r.lineFX.n = r.line
 	r.bg = caution.Panel().Radius(8).Anchor(fill())
@@ -191,7 +193,7 @@ func (v *View) newRow(a *Agent) *railRow {
 		caution.Glass().HoverFill("$hover").Anchor(fill()).
 			OnPick(func(_, _ float64, _ *caution.Node) { v.switchTo(a) }),
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(12), Right: px(12), Top: px(9)}).
-			Kids(r.icon.box, r.title, r.op.box, r.agent),
+			Kids(r.icon.box, r.title, r.op.box, r.agent, r.flags.box),
 		r.line.Anchor(caution.A{Left: px(34), Right: px(12), Top: px(30)}),
 	)
 	if a != v.hub.Dispatcher {
@@ -224,6 +226,7 @@ func (v *View) updateRow(a *Agent, s Snapshot) {
 	r.title.SetText(strings.Join(strings.Fields(title), " "))
 	r.op.show(v, s.Meta.Operator)
 	r.showAgent(v, a, s)
+	r.flags.set(v.hub.scripts.badgesFor(a))
 	status, color := statusSpans(s)
 	shown := collapseSpans(status)
 	r.line.SetSpans(shown...).SetColor(color)
