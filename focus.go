@@ -34,6 +34,8 @@ type shown struct {
 	due    bool
 	at     time.Time
 	tip    string
+	text   *caution.Node
+	spans  []caution.Span
 }
 
 type focusView struct {
@@ -102,6 +104,7 @@ type focusView struct {
 	newAt      int
 	newLine    *caution.Node
 	viewing    bool
+	find       *findBar
 }
 
 type workTimer struct {
@@ -309,6 +312,7 @@ func (f *focusView) build() {
 	f.flags = newFlagRow()
 	f.op = newOpSlot(12, 20)
 	f.mem = caution.Panel().Dock("top").H(0).Bg("$panelAlt").Clips()
+	f.find = newFindBar(f)
 	f.titleRow = f.op.after(f.title)
 	f.row = caution.HStack().Gap(headRowGap).Align("center").Kids(f.icon.box, f.titleRow, f.agentChip, f.stateBox, f.flags.box)
 	f.ends = caution.HStack().Gap(headEndGap).Align("center").Anchor(caution.A{Right: px(headEdge), CenterY: px(0)}).Kids(f.headEnds(snap)...)
@@ -373,6 +377,7 @@ func (f *focusView) build() {
 		f.top,
 		caution.Panel().Dock("top").H(1).Bg("$edgeSoft"),
 		f.mem,
+		f.find.box,
 		compose,
 		f.tray.box,
 		f.mention.panel,
@@ -698,6 +703,7 @@ func (f *focusView) syncFeed(s Snapshot) {
 			f.refreshEntry(&f.shown[i], e)
 		}
 	}
+	f.find.refresh()
 }
 
 func (sh *shown) built() bool { return sh.body != nil }
@@ -954,10 +960,13 @@ func (f *focusView) addEntry(es []Entry, i int) shown {
 		if len(e.Images) > 0 {
 			body.Add(thumbs(e.Images))
 		}
+		var txt *caution.Node
 		if text != "" && e.From == "switchboard" {
-			body.Add(caution.RichText(caution.Span{Text: text}).FontSize(12).Color("$inkDim").Selectable())
+			txt = caution.RichText(caution.Span{Text: text}).FontSize(12).Color("$inkDim").Selectable()
+			body.Add(txt)
 		} else if text != "" {
-			body.Add(caution.RichText(caution.Span{Text: text}).FontSize(14).Selectable())
+			txt = caution.RichText(caution.Span{Text: text}).FontSize(14).Selectable()
+			body.Add(txt)
 			if orig := f.a.rewriteOf(e.Text); orig != "" {
 				body.Add(rewrittenMark(f.v, orig))
 			}
@@ -965,21 +974,28 @@ func (f *focusView) addEntry(es []Entry, i int) shown {
 		row := f.copyMenus(caution.HStack().Gap(12).Kids(gutter, body), text, []caution.Span{{Text: text}})
 		f.list.Add(row)
 		f.asks = append(f.asks, userRow{row: row, text: e.Text, n: userIndex(es, i)})
-		return shown{rev: e.Rev, gutter: gutter, body: body, at: e.At}
+		sh := shown{rev: e.Rev, gutter: gutter, body: body, at: e.At}
+		if txt != nil {
+			sh.text, sh.spans = txt, []caution.Span{{Text: text}}
+		}
+		return sh
 	case EntryNote:
 		gutter.SetText("")
 		body.Add(caution.Label(e.Text).FontSize(12).Italic().Color("$inkFaint"))
 	case EntryAssistant:
 		gutter.SetText(f.name()).SetColor("$ink")
 		spans := newFileLinker(f.a.Snapshot().Meta).markdown(e.Text)
-		body.Add(linkText(spans, f.v.openLink).FontSize(14).Selectable())
+		txt := linkText(spans, f.v.openLink).FontSize(14).Selectable()
+		body.Add(txt)
 		f.list.Add(f.copyMenus(caution.HStack().Gap(12).Kids(gutter, body), e.Text, spans))
-		return shown{rev: e.Rev, gutter: gutter, body: body, at: e.At}
+		return shown{rev: e.Rev, gutter: gutter, body: body, at: e.At, text: txt, spans: spans}
 	case EntryError:
 		gutter.SetText("Error").SetColor("$stFail")
-		body.Add(caution.RichText(caution.Span{Text: e.Text, Mono: true}).FontSize(13).Color("$stFail").Selectable())
-		f.list.Add(f.copyMenus(caution.HStack().Gap(12).Kids(gutter, body), e.Text, []caution.Span{{Text: e.Text, Mono: true}}))
-		return shown{rev: e.Rev, gutter: gutter, body: body, at: e.At}
+		spans := []caution.Span{{Text: e.Text, Mono: true}}
+		txt := caution.RichText(spans...).FontSize(13).Color("$stFail").Selectable()
+		body.Add(txt)
+		f.list.Add(f.copyMenus(caution.HStack().Gap(12).Kids(gutter, body), e.Text, spans))
+		return shown{rev: e.Rev, gutter: gutter, body: body, at: e.At, text: txt, spans: spans}
 	}
 	f.list.Add(caution.HStack().Gap(12).Kids(gutter, body))
 	return shown{rev: e.Rev, gutter: gutter, body: body}

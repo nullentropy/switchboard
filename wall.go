@@ -807,6 +807,21 @@ func (v *View) bindKeys() {
 	on(platform.ModKey+"+n", v.openNew)
 	on(platform.ModKey+"+t", v.openTerm)
 	on(platform.ModKey+"+k", v.openPalette)
+	on(platform.ModKey+"+f", func() {
+		if v.focus != nil && v.focus.subv == nil {
+			v.focus.find.open()
+		}
+	})
+	on(platform.ModKey+"+g", func() {
+		if v.focus != nil && v.focus.find.on {
+			v.focus.find.step(1)
+		}
+	})
+	on(platform.ModKey+"+shift+g", func() {
+		if v.focus != nil && v.focus.find.on {
+			v.focus.find.step(-1)
+		}
+	})
 	on(platform.ModKey+"+l", v.focusInput)
 	on(platform.ModKey+"+d", func() {
 		if v.focus != nil {
@@ -895,6 +910,8 @@ func (v *View) bindKeys() {
 			v.focus.subv.back()
 		case v.focus != nil && v.focus.editing != 0:
 			v.focus.cancelEdit()
+		case v.focus != nil && v.focus.find.on:
+			v.focus.find.close()
 		case v.focus != nil && v.focus.chg.isOpen():
 			v.focus.chg.close()
 		case v.focus != nil:
@@ -1038,10 +1055,7 @@ func (v *View) paletteItems() []paletteItem {
 	items = append(items, v.operatorPaletteItems()...)
 	items = append(items, v.scriptPaletteItems()...)
 	for _, a := range v.shown {
-		a := a
-		s := a.Snapshot()
-		items = append(items, paletteItem{s.Meta.Title + "  ·  " + providerName(s.Meta.Provider) + "  ·  " + s.State.String(),
-			"", stateIcon(s.State), func() { v.select_(a); v.openFocus(a) }, "Sessions"})
+		items = append(items, v.sessionItem(a, a.Snapshot()))
 	}
 	open, done := v.goalRows()
 	for _, g := range open {
@@ -1093,8 +1107,19 @@ func (v *View) paletteItems() []paletteItem {
 	return items
 }
 
+func (v *View) sessionItem(a *Agent, s Snapshot) paletteItem {
+	return paletteItem{s.Meta.Title + "  ·  " + providerName(s.Meta.Provider) + "  ·  " + s.State.String(),
+		"", stateIcon(s.State), func() { v.select_(a); v.openFocus(a) }, "Sessions"}
+}
+
 func (v *View) openPalette() {
 	all := v.paletteItems()
+	live := make([]paletteItem, len(v.shown))
+	liveSnaps := make([]Snapshot, len(v.shown))
+	for i, a := range v.shown {
+		liveSnaps[i] = a.Snapshot()
+		live[i] = v.sessionItem(a, liveSnaps[i])
+	}
 	field := caution.TextField("").Placeholder("Type a command or a session, or a message for the dispatcher")
 	list := caution.VStack().Gap(2).Align("stretch").NoFade().Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
 	var matches []paletteItem
@@ -1147,11 +1172,27 @@ func (v *View) openPalette() {
 		words := searchWords(q)
 		q = strings.ToLower(strings.TrimSpace(q))
 		matches = matches[:0]
+		shown := map[string]bool{}
+		end := -1
 		for _, it := range all {
 			if q == "" || fuzzy(strings.ToLower(it.label), q) {
 				matches = append(matches, it)
+				if it.group == "Sessions" {
+					shown[it.label] = true
+					end = len(matches)
+				}
 			}
 		}
+		var found []paletteItem
+		for i, s := range liveSnaps {
+			if ok, _ := searchSession(s, words); ok && len(words) > 0 && !shown[live[i].label] {
+				found = append(found, live[i])
+			}
+		}
+		if end < 0 {
+			end = len(matches)
+		}
+		matches = slices.Insert(matches, end, found...)
 		for _, s := range archived {
 			if ok, _ := searchSession(s, words); ok && len(words) > 0 {
 				a := byID[s.Meta.ID]
@@ -1437,7 +1478,7 @@ func (v *View) openShortcuts() {
 	rows := caution.Grid([]caution.GridCol{{Px: 120}, {Weight: 1, Align: "stretch"}}).ColGap(14).RowGap(10).
 		Anchor(caution.A{Left: px(24), Right: px(24), Top: px(18)})
 	for _, h := range [][2]string{
-		{platform.ModLabel + "K", "Commands: every action and session"}, {platform.ModLabel + "N", "New session"}, {platform.ModLabel + "L", "Write in the open session, or ask the dispatcher"}, {platform.ModLabel + "D", "Switch to the dispatcher"},
+		{platform.ModLabel + "K", "Commands: every action and session"}, {platform.ModLabel + "F", "Find text in the open session"}, {platform.ModLabel + "G  " + platform.ShiftLabel + platform.ModLabel + "G", "Next or previous match"}, {platform.ModLabel + "N", "New session"}, {platform.ModLabel + "L", "Write in the open session, or ask the dispatcher"}, {platform.ModLabel + "D", "Switch to the dispatcher"},
 		{"J  K", "Move between sessions"}, {"Enter", "Open the selected session, write in the open one, or send the answers to a question"}, {platform.ModLabel + "1 … " + platform.ModLabel + "9", "A tab in Settings"},
 		{"A  " + platform.ModLabel + "Y", "Allow what the selected or first waiting session asks"}, {platform.ShiftLabel + "A  " + platform.ShiftLabel + platform.ModLabel + "Y", "Always allow it for that session"},
 		{"D  " + platform.ShiftLabel + platform.ModLabel + "D", "Deny it"}, {platform.ModLabel + "J", "Jump to the next session that needs you"}, {".", "Interrupt the turn"},
@@ -1447,5 +1488,5 @@ func (v *View) openShortcuts() {
 		rows.Add(caution.HStack().Kids(kbd(h[0])))
 		rows.Add(caution.Label(h[1]).FontSize(13).Color("$inkDim"))
 	}
-	v.showDialog(caution.Dialog("Keyboard shortcuts").CardSize(520, 650).Kids(rows))
+	v.showDialog(caution.Dialog("Keyboard shortcuts").CardSize(520, 710).Kids(rows))
 }
