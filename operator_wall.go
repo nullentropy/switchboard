@@ -379,21 +379,29 @@ func (f *focusView) showMemory(o Operator, list []opmem.Entry) {
 		return
 	}
 	v := f.v
-	toggle := "Show"
+	toggle, tip := "Show", "Show what "+o.Name+" saved from this session"
 	if f.memOpen {
-		toggle = "Hide"
+		toggle, tip = "Hide", "Hide the list"
 	}
 	id := o.ID
-	head := caution.HStack().Gap(8).Align("center").H(30).Kids(
-		icon(icLayers, 12, "$inkFaint"),
-		caution.Label("Memory written here").FontSize(12).Weight(600).Color("$inkDim"),
-		caution.Label(fmt.Sprint(len(list))).FontSize(12).Mono().Color("$inkFaint"),
-		caution.Panel().Fill(1),
-		caution.Button("Open "+o.Name+"'s page").OnClick(func() { v.openOperator(id) }),
-		caution.Button(toggle).OnClick(func() {
-			f.memOpen = !f.memOpen
-			f.showMemory(o, f.memList)
-		}),
+	link := "Open " + o.Name + "'s page"
+	head := caution.Panel().H(30).Kids(
+		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(0), Right: px(0), CenterY: px(0)}).Kids(
+			icon(icLayers, 12, "$inkFaint"),
+			caution.Label("Memory written here").FontSize(12).Weight(600).Color("$inkDim"),
+			caution.Label(fmt.Sprint(len(list))).FontSize(12).Mono().Color("$inkFaint"),
+			caution.Label(toggle).FontSize(12).Color("$inkFaint"),
+		),
+		caution.Glass().HoverFill("$hover").Radius(6).Anchor(caution.A{Left: px(-8), Right: px(-8), Top: px(3), Bottom: px(3)}).Tip(tip).
+			OnPick(func(_, _ float64, _ *caution.Node) {
+				f.memOpen = !f.memOpen
+				f.showMemory(o, f.memList)
+			}),
+		caution.Panel().H(20).W(textW(link, 12, false)+8).Anchor(caution.A{Right: px(-4), CenterY: px(0)}).Kids(
+			caution.Label(link).FontSize(12).Color("$accent").Anchor(caution.A{Right: px(4), CenterY: px(0)}),
+			caution.Glass().HoverFill("$hover").Radius(4).Anchor(fill()).Tip("See everything "+o.Name+" remembers").
+				OnPick(func(_, _ float64, _ *caution.Node) { v.openOperator(id) }),
+		),
 	)
 	box := caution.VStack().Gap(0).Align("stretch").Anchor(caution.A{Left: px(24), Right: px(24), Top: px(0)}).Kids(head)
 	h := 31.0
