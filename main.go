@@ -23,6 +23,8 @@ import (
 
 func main() {
 	addr := flag.String("addr", "", `serve browsers on this address, such as ":8790" (127.0.0.1 unless a host is given), instead of opening a window`)
+	tlsCert := flag.String("tls-cert", "", "with -addr, serve HTTPS with this certificate file instead of the self-signed one Switchboard makes")
+	tlsKey := flag.String("tls-key", "", "the private key file for -tls-cert")
 	claudeBin := flag.String("claude", "", "path to the claude binary (default: from PATH)")
 	codexBin := flag.String("codex", "", "path to the codex binary (default: from PATH)")
 	geminiBin := flag.String("gemini", "", "path to the gemini binary (default: from PATH)")
@@ -134,7 +136,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("-addr %s: %v", *addr, err)
 	}
+	if err := b.useTLS(*tlsCert, *tlsKey, filepath.Join(filepath.Dir(defaultStatePath()), "tls")); err != nil {
+		log.Fatalf("-addr %s: %v", *addr, err)
+	}
 	log.Printf("switchboard listening; open %s", b.url())
+	log.Printf("certificate SHA-256 fingerprint %s", b.fingerprint)
 	platform.ReportStarted()
 	waitForPortHeldByTheOldCopy(b.addr)
 	log.Fatal(b.serve(mountView(hub, false)))

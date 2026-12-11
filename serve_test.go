@@ -23,10 +23,10 @@ func TestBrowserModeBindsLoopbackUnlessAHostIsGiven(t *testing.T) {
 		}
 	}
 	b, _ := newBrowserServer(":8790")
-	if !slices.Contains(b.opts.AllowedOrigins, "http://127.0.0.1:8790") || !slices.Contains(b.opts.AllowedOrigins, "http://localhost:8790") {
+	if !slices.Contains(b.opts.AllowedOrigins, "https://127.0.0.1:8790") || !slices.Contains(b.opts.AllowedOrigins, "https://localhost:8790") {
 		t.Errorf("allowed origins %v", b.opts.AllowedOrigins)
 	}
-	if !strings.Contains(b.url(), "token="+b.token) {
+	if !strings.HasPrefix(b.url(), "https://") || !strings.Contains(b.url(), "token="+b.token) {
 		t.Errorf("the printed link %s has no token", b.url())
 	}
 }
@@ -57,7 +57,7 @@ func TestBrowserModeRefusesAConnectionWithoutTheToken(t *testing.T) {
 		t.Fatalf("the page with the token answered %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
 	cookies := rec.Result().Cookies()
-	if len(cookies) != 1 || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode {
+	if len(cookies) != 1 || !cookies[0].HttpOnly || !cookies[0].Secure || cookies[0].SameSite != http.SameSiteStrictMode {
 		t.Fatalf("cookies %+v", cookies)
 	}
 	r = httptest.NewRequest("GET", "/ws", nil)

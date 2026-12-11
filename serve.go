@@ -13,9 +13,10 @@ import (
 const browserCookie = "switchboard"
 
 type browserServer struct {
-	addr  string
-	token string
-	opts  caution.Options
+	addr        string
+	token       string
+	fingerprint string
+	opts        caution.Options
 }
 
 func newBrowserServer(addr string) (*browserServer, error) {
@@ -34,16 +35,16 @@ func newBrowserServer(addr string) (*browserServer, error) {
 		return "owner", nil
 	}
 	if ip := net.ParseIP(host); ip == nil || !ip.IsUnspecified() {
-		b.opts.AllowedOrigins = []string{"http://" + b.addr}
+		b.opts.AllowedOrigins = []string{"https://" + b.addr}
 		if host == "127.0.0.1" || host == "::1" {
-			b.opts.AllowedOrigins = append(b.opts.AllowedOrigins, "http://"+net.JoinHostPort("localhost", port))
+			b.opts.AllowedOrigins = append(b.opts.AllowedOrigins, "https://"+net.JoinHostPort("localhost", port))
 		}
 	}
 	return b, nil
 }
 
 func (b *browserServer) url() string {
-	return "http://" + b.addr + "/?token=" + b.token
+	return "https://" + b.addr + "/?token=" + b.token
 }
 
 func (b *browserServer) matches(s string) bool {
@@ -57,7 +58,7 @@ func (b *browserServer) signedIn(r *http.Request) bool {
 
 func (b *browserServer) page(w http.ResponseWriter, r *http.Request) {
 	if t := r.URL.Query().Get("token"); t != "" && b.matches(t) {
-		http.SetCookie(w, &http.Cookie{Name: browserCookie, Value: b.token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		http.SetCookie(w, &http.Cookie{Name: browserCookie, Value: b.token, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
