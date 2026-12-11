@@ -138,12 +138,9 @@ func checkBinOn(h *Hub, on, account, provider string) error {
 	if provider == "" {
 		provider = "claude"
 	}
-	if err := h.hostReady(on); err != nil {
-		return err
-	}
-	p, err := whichOn(on, h.Settings().accountEnv(on, account), provider)
+	p, err := agentOn(h, on, account, provider)
 	if err != nil {
-		return fmt.Errorf("could not check %s on %s: %v", providerName(provider), on, err)
+		return err
 	}
 	if p == "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -152,6 +149,27 @@ func checkBinOn(h *Hub, on, account, provider string) error {
 		return fmt.Errorf("%s is not installed on %s: %s is not on its login PATH. Install it there with `%s`, then try again", providerName(provider), on, provider, installCommand(provider, info.OS))
 	}
 	return nil
+}
+
+func agentCommand(on string, env []string, name, args string) string {
+	bin := name
+	if on != "" {
+		if p, err := whichOn(on, env, name); err == nil && p != "" {
+			bin = host.Quote(p)
+		}
+	}
+	return envPrefix(env) + bin + " " + args
+}
+
+func agentOn(h *Hub, on, account, provider string) (string, error) {
+	if err := h.hostReady(on); err != nil {
+		return "", err
+	}
+	p, err := whichOn(on, h.Settings().accountEnv(on, account), provider)
+	if err != nil {
+		return "", fmt.Errorf("could not reach %s to look for %s: %v", on, providerName(provider), err)
+	}
+	return p, nil
 }
 
 func loginHint(agent, on, remote, local string) string {
@@ -204,7 +222,7 @@ func claudeSignedIn(h *Hub, m Meta) error {
 		return nil
 	}
 	if r.Code != 0 {
-		return errors.New(loginHint("Claude", m.Host, envPrefix(env)+"claude auth login", "claude auth login"))
+		return errors.New(loginHint("Claude", m.Host, agentCommand(m.Host, env, "claude", "auth login"), "claude auth login"))
 	}
 	signedIn.Lock()
 	signedIn.m[key] = time.Now()

@@ -20,8 +20,8 @@ type probeRow struct {
 }
 
 var agentSignIn = map[string]struct{ check, login string }{
-	"claude": {"claude auth status", "claude auth login"},
-	"codex":  {"codex login status", "codex login --device-auth"},
+	"claude": {"auth status", "auth login"},
+	"codex":  {"login status", "login --device-auth"},
 }
 
 func (h *Hub) probeHost(on string) []probeRow {
@@ -87,13 +87,13 @@ func (h *Hub) probeHost(on string) []probeRow {
 			ver, _ := run(p+" --version 2>&1 | head -1", env)
 			row := probeRow{What: providerName(p) + suffix, Found: path + ", " + ver, OK: true}
 			if s, ok := agentSignIn[p]; ok {
-				if out, signed := run(s.check+" 2>&1", env); !signed {
+				if out, signed := run(host.Quote(path)+" "+s.check+" 2>&1", env); !signed {
 					row.OK = false
 					row.Found += "; not signed in"
 					if line := firstLineOf(out); line != "" && !strings.HasPrefix(line, "{") {
 						row.Found += ": " + line
 					}
-					row.Fix = terminal(on, envPrefix(env)+s.login)
+					row.Fix = terminal(on, envPrefix(env)+host.Quote(path)+" "+s.login)
 				}
 			}
 			if _, checked := agentSignIn[p]; !checked {
@@ -199,37 +199,72 @@ func envPrefix(env []string) string {
 	return b.String()
 }
 
-func (v *View) testHost(on string) {
-	box := caution.VStack().Gap(8).Align("stretch").Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16), Bottom: px(64)})
-	box.Add(caution.Label("Testing " + on + "…").FontSize(13).Color("$inkDim"))
-	v.showDialog(caution.Dialog("Test "+on).CardSize(620, 520).Kids(
-		caution.Scroll().Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0), Bottom: px(56)}).Kids(box),
-		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(20)}).Kids(
-			caution.Button("Back").OnClick(v.openSettings)),
-	))
+type hostTest struct {
+	running bool
+	rows    []probeRow
+}
+
+func (s *settingsView) testHost(on string) {
+	if t := s.tests[on]; t != nil && t.running {
+		return
+	}
+	if s.tests == nil {
+		s.tests = map[string]*hostTest{}
+	}
+	t := &hostTest{running: true}
+	s.tests[on] = t
+	s.show()
 	go func() {
-		rows := v.hub.probeHost(on)
-		v.s.Update(func() {
-			box.Clear()
-			for _, r := range rows {
-				mark, color := "✓", "$stReady"
-				if !r.OK {
-					mark, color = "✗", "$stFail"
-				}
-				line := caution.VStack().Gap(2).Align("stretch").Kids(
-					caution.HStack().Gap(8).Kids(caution.Label(mark).FontSize(13).Color(color), caution.Label(r.What).FontSize(13).Weight(600).Color("$ink")),
-					caution.Label(r.Found).FontSize(12).Color("$inkDim").Wrap())
-				if r.Fix != "" {
-					line.Add(caution.Label("Fix: " + r.Fix).FontSize(12).Mono().Color("$inkFaint").Wrap())
-				}
-				if r.Install != "" {
-					cmd := r.Install
-					line.Add(caution.HStack().Kids(caution.Button("Run on " + on + "…").OnClick(func() { v.confirmInstall(on, cmd) })))
-				}
-				box.Add(line)
+		rows := s.v.hub.probeHost(on)
+		s.v.s.Update(func() {
+			t.running, t.rows = false, rows
+			if s.v.settings == s && s.tests[on] == t {
+				s.show()
 			}
 		})
 	}()
+}
+
+func failedRows(rows []probeRow) []probeRow {
+	var bad []probeRow
+	for _, r := range rows {
+		if !r.OK {
+			bad = append(bad, r)
+		}
+	}
+	return bad
+}
+
+func (s *settingsView) testResult(on string) *caution.Node {
+	box := caution.VStack().Gap(4).Align("stretch")
+	t := s.tests[on]
+	switch {
+	case t == nil:
+		return box
+	case t.running:
+		return box.Kids(caution.Label("Testing " + on + "…").FontSize(12).Color("$inkDim"))
+	}
+	bad := failedRows(t.rows)
+	if len(bad) == 0 {
+		return box.Kids(caution.HStack().Gap(6).Kids(
+			caution.Label("✓").FontSize(12).Color("$stReady"),
+			caution.Label(fmt.Sprintf("All %d checks passed", len(t.rows))).FontSize(12).Color("$inkDim")))
+	}
+	for _, r := range bad {
+		text := r.What + ": " + r.Found
+		if r.Fix != "" {
+			text += ". Fix: " + r.Fix
+		}
+		line := caution.HStack().Gap(6).Align("center").Kids(
+			caution.Label("✗").FontSize(12).Color("$stFail"),
+			caution.Label(text).FontSize(12).Color("$inkDim").Wrap().Selectable().Fill(1))
+		if r.Install != "" {
+			cmd := r.Install
+			line.Add(caution.Button("Run on " + on + "…").OnClick(func() { s.v.confirmInstall(on, cmd) }))
+		}
+		box.Add(line)
+	}
+	return box
 }
 
 func (v *View) confirmInstall(on, cmd string) {
@@ -238,7 +273,7 @@ func (v *View) confirmInstall(on, cmd string) {
 			caution.Label("Switchboard runs this in "+on+"'s login shell, as your user there:").FontSize(13).Color("$inkDim").Wrap(),
 			caution.Label(cmd).FontSize(12).Mono().Color("$ink").Wrap()),
 		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(20)}).Kids(
-			caution.Button("Cancel").OnClick(func() { v.testHost(on) }),
+			caution.Button("Cancel").OnClick(v.openSettings),
 			caution.Button("Run").Primary().OnClick(func() {
 				v.runNotice("Installing on "+on, func() (string, error) { return v.hub.runInstall(on, cmd) })
 			})),

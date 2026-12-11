@@ -16,6 +16,7 @@ type dispCheck struct {
 	on     string
 	agents []string
 	goos   string
+	fail   string
 }
 
 func fixDispatcherPlace(s *Settings) {
@@ -108,14 +109,26 @@ func (h *Hub) placeDispatcher() {
 	go h.checkDispatcher()
 }
 
-func dispatcherAgentsOn(h *Hub, on, account string) []string {
+func foundAgents(find func(string) (string, error)) ([]string, error) {
 	var out []string
+	var why error
 	for _, p := range providers {
-		if checkBinOn(h, on, account, p) == nil {
+		path, err := find(p)
+		if err != nil && why == nil {
+			why = err
+		}
+		if path != "" {
 			out = append(out, p)
 		}
 	}
-	return out
+	if len(out) > 0 {
+		return out, nil
+	}
+	return nil, why
+}
+
+func dispatcherAgentsOn(h *Hub, on, account string) ([]string, error) {
+	return foundAgents(func(p string) (string, error) { return agentOn(h, on, account, p) })
 }
 
 func hostOS(on string) string {
@@ -135,10 +148,19 @@ func (h *Hub) checkDispatcher() {
 	d.mu.Unlock()
 	next := dispCheck{on: on}
 	if on != "" && hostState(on) == host.Connected {
-		next.agents, next.goos = dispatcherAgentsOn(h, on, account), hostOS(on)
+		agents, err := dispatcherAgentsOn(h, on, account)
+		next.agents, next.goos = agents, hostOS(on)
+		if err != nil {
+			next.fail = err.Error()
+		}
+		if len(agents) > 0 && agents[0] == "claude" {
+			if err := claudeSignedIn(h, Meta{Host: on, Account: account}); err != nil {
+				next.fail = err.Error()
+			}
+		}
 	}
 	h.mu.Lock()
-	same := h.disp.on == next.on && h.disp.goos == next.goos && slices.Equal(h.disp.agents, next.agents)
+	same := h.disp.on == next.on && h.disp.goos == next.goos && h.disp.fail == next.fail && slices.Equal(h.disp.agents, next.agents)
 	h.disp = next
 	h.mu.Unlock()
 	if !same {
@@ -147,26 +169,28 @@ func (h *Hub) checkDispatcher() {
 	}
 }
 
-func (h *Hub) dispatcherAgents() (on string, agents []string, goos string, known bool) {
+func (h *Hub) dispatcherAgents() (on string, agents []string, goos string, known bool, fail string) {
 	on = h.dispatcherHost()
 	if on == "" {
-		return "", h.agentsHere(), runtime.GOOS, true
+		return "", h.agentsHere(), runtime.GOOS, true, ""
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.disp.on != on || h.disp.goos == "" {
-		return on, nil, "", false
+		return on, nil, "", false, ""
 	}
-	return on, h.disp.agents, h.disp.goos, true
+	return on, h.disp.agents, h.disp.goos, true, h.disp.fail
 }
 
 func (h *Hub) dispatcherWarning() string {
-	on, agents, goos, known := h.dispatcherAgents()
-	return dispatcherWarning(on, hostState(on) == host.Connected, known, agents, goos)
+	on, agents, goos, known, fail := h.dispatcherAgents()
+	return dispatcherWarning(on, hostState(on) == host.Connected, known, agents, goos, fail)
 }
 
-func dispatcherWarning(on string, connected, known bool, agents []string, goos string) string {
+func dispatcherWarning(on string, connected, known bool, agents []string, goos, fail string) string {
 	switch {
+	case fail != "":
+		return fail
 	case len(agents) > 0:
 		return ""
 	case on == "":
@@ -208,12 +232,20 @@ func (h *Hub) pickDispatcher() error {
 	if err := h.hostReady(on); err != nil {
 		return err
 	}
-	p := firstInstalled(func(p string) bool { return checkBinOn(h, on, account, p) == nil })
-	if p == "" {
-		if on == "" {
+	p := ""
+	if on == "" {
+		if p = firstInstalled(h.installedHere); p == "" {
 			return errors.New(noAgentText())
 		}
-		return errors.New(noAgentOnText(on, hostOS(on)))
+	} else {
+		agents, err := dispatcherAgentsOn(h, on, account)
+		if err != nil {
+			return err
+		}
+		if len(agents) == 0 {
+			return errors.New(noAgentOnText(on, hostOS(on)))
+		}
+		p = agents[0]
 	}
 	if on != "" && strings.HasPrefix(cwd, "~") {
 		cwd = remoteHome(on, cwd)

@@ -226,11 +226,12 @@ func (p *settingsPane) hosts() {
 			caution.Grid([]caution.GridCol{{Weight: 1, Align: "stretch"}, {Align: "end"}}).ColGap(16).Kids(
 				title,
 				caution.HStack().Gap(6).Kids(
-					caution.Button("Test").OnClick(func() { v.testHost(c.Name) }),
+					caution.Button("Test").OnClick(func() { p.s.testHost(c.Name) }),
 					caution.Button("Edit").OnClick(func() { v.editHost(c, false) }),
 					caution.Button("Remove").OnClick(func() { v.removeHost(c.Name) }),
 				)),
-			caution.Label(desc).FontSize(12).Color("$inkFaint").Wrap()))
+			caution.Label(desc).FontSize(12).Color("$inkFaint").Wrap(),
+			p.s.testResult(c.Name)))
 	}
 	p.row("", "Add a machine over ssh, a Docker container, a dev container, or a Codespace or Coder workspace.",
 		caution.Button("Add host").Primary().OnClick(func() { v.editHost(HostConfig{Kind: "ssh"}, true) }))

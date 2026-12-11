@@ -123,7 +123,7 @@ func (d *codexDriver) launch(a *Agent) (*proc, error) {
 		}
 		_ = json.Unmarshal(raw, &acct)
 		if acct.RequiresLogin && acct.Account == nil {
-			return fail(errors.New(loginHint("Codex", m.Host, "codex login --device-auth", "codex login")))
+			return fail(errors.New(loginHint("Codex", m.Host, agentCommand(m.Host, a.hub.Settings().accountEnv(m.Host, m.Account), "codex", "login --device-auth"), "codex login")))
 		}
 	}
 	go func() {

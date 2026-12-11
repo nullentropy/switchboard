@@ -1298,7 +1298,7 @@ func (v *View) fillEmptyAgents() {
 	agents := v.emptyAgents
 	agents.Clear()
 	v.emptyCards = nil
-	on, installed, goos, known := v.hub.dispatcherAgents()
+	on, installed, goos, known, fail := v.hub.dispatcherAgents()
 	for _, p := range providers {
 		title := providerName(p)
 		if on != "" {
@@ -1315,6 +1315,8 @@ func (v *View) fillEmptyAgents() {
 		} else if slices.Contains(installed, p) {
 			head.Add(icon(icCheck, 13, "$stReady"))
 			head.Add(caution.Label("Installed").FontSize(12).Color("$stReady"))
+		} else if fail != "" && len(installed) == 0 {
+			head.Add(caution.Label("Could not check " + on).FontSize(12).Color("$stFail"))
 		} else {
 			cmd, name := installCommand(p, goos), providerName(p)
 			head.Add(icon(icCircle, 13, "$inkFaint"))

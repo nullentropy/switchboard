@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"switchboard/host"
 	"switchboard/hostd"
@@ -20,5 +21,23 @@ func TestSignInFixesAreCommandsThatReachTheHost(t *testing.T) {
 	got = loginHint("Claude", "ws", "claude auth login", "claude auth login")
 	if !strings.Contains(got, "ssh -F /sb/ssh/config -t cs.ws 'claude auth login'") {
 		t.Fatalf("hosted workspace fix: %s", got)
+	}
+}
+
+func TestLoginHintUsesResolvedPath(t *testing.T) {
+	hosts.put(host.NewSSH("magrathea", "magrathea", nil))
+	key := "magrathea\x00\x00claude"
+	binCache.Lock()
+	binCache.m[key] = binCheck{path: "/Users/slartibartfast/.local/bin/claude", at: time.Now()}
+	binCache.Unlock()
+	t.Cleanup(func() {
+		hosts.drop("magrathea")
+		binCache.Lock()
+		delete(binCache.m, key)
+		binCache.Unlock()
+	})
+	got := loginHint("Claude", "magrathea", agentCommand("magrathea", nil, "claude", "auth login"), "claude auth login")
+	if !strings.Contains(got, "'/Users/slartibartfast/.local/bin/claude auth login'") {
+		t.Fatalf("hint: %s", got)
 	}
 }

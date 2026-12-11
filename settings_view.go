@@ -113,6 +113,7 @@ type settingsView struct {
 	preview       string
 	link          *installLink
 	linkPreviewed bool
+	tests         map[string]*hostTest
 }
 
 type settingsPane struct {
