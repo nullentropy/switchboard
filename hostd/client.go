@@ -732,7 +732,6 @@ type cproc struct {
 	stderr   string
 	lost     bool
 	reaped   bool
-	adopted  bool
 }
 
 func (p *cproc) ID() string { return p.id }

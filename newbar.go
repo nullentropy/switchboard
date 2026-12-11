@@ -34,10 +34,10 @@ const (
 )
 
 type barItem struct {
-	key, glyph, label, detail, value string
-	detailColor                      string
-	checked, folder, head            bool
-	run                              func()
+	glyph, label, detail, value string
+	detailColor                 string
+	checked, folder, head       bool
+	run                         func()
 }
 
 type newBar struct {
@@ -211,13 +211,6 @@ func (b *newBar) folderItems() []barItem {
 		out = append(out, barItem{glyph: icSearch, label: "Browse…", run: b.browse})
 	}
 	return out
-}
-
-func (b *newBar) agentCount() int {
-	if len(b.agents) == 0 {
-		return 2
-	}
-	return len(b.agents)
 }
 
 func (b *newBar) choiceItems() []barItem {

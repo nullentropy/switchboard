@@ -16,7 +16,7 @@ type reader struct {
 	fnArgs    *fnLitArgs
 }
 
-type fnLitArgs struct{ max, rest bool }
+type fnLitArgs struct{ rest bool }
 
 func Read(file, src string) ([]any, error) {
 	r := &reader{src: []rune(src), line: 1, col: 1, file: file}

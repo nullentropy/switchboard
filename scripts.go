@@ -262,7 +262,6 @@ type scriptHost struct {
 	repoView  []repoInfo
 	starts    []time.Time
 	store     map[string]map[string]string
-	gen       int
 }
 
 type scriptChange struct{ name, old, new string }

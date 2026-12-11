@@ -917,7 +917,7 @@ func (f *focusView) tickClock() {
 type toolRun struct {
 	node, head, headL, body *caution.Node
 	tools                   []string
-	failed, folded, open    bool
+	failed, folded          bool
 }
 
 func (f *focusView) addEntry(es []Entry, i int) shown {

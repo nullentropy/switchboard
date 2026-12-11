@@ -126,7 +126,7 @@ type View struct {
 	emptyGo                    *caution.Node
 	emptyAgents                *caution.Node
 	emptyBody, emptyTop        *caution.Node
-	emptyIcon, emptyLead       *caution.Node
+	emptyIcon                  *caution.Node
 	emptyWide                  []*caution.Node
 	emptyCards                 [][2]*caution.Node
 	emptyIconOn                bool
