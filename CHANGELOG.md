@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.38.0
+
+- Added search in sessions
+- Style changes for operator row in a session
+- Made some improvements to remote host setup
+- When using -addr it will now use HTTPS
+
 ## 0.37.0
 
 - Added a pull request button to the session header
