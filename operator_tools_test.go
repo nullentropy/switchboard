@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -36,16 +37,73 @@ func TestHandoffBrief(t *testing.T) {
 	}}
 	s.Meta.ID, s.Meta.Title, s.Meta.Goal, s.Meta.Cwd = "1a2b3c4d", "Towel", "Leave Earth", "/src/guide"
 	w := sessionWork{Files: []fileWork{{Path: "bag.txt", Status: "uncommitted"}}}
-	got := handoffBrief(s, w, "Add a toothbrush", true)
+	got := handoffBrief(s, w, "Add a toothbrush", true, "")
 	for _, want := range []string{`"Towel" (1a2b3c4d)`, "Goal: Leave Earth", "Folder: /src/guide", "Branch: switchboard/towel-1a2b",
-		"branched from switchboard/towel-1a2b", "Its first prompt:\nFind a towel for Arthur", "Its last reply:\nPacked the beach towel",
+		"branched from switchboard/towel-1a2b", "Its first prompt:\nFind a towel for Arthur", "Its reply:\nPacked the beach towel", "It answered it.",
 		"- uncommitted bag.txt", "The user's instruction:\nAdd a toothbrush"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("brief lacks %q:\n%s", want, got)
 		}
 	}
-	if got := handoffBrief(s, sessionWork{}, "", false); strings.Contains(got, "branched from") || !strings.Contains(got, "edited no files") || !strings.Contains(got, "Carry on") {
+	if got := handoffBrief(s, sessionWork{}, "", false, ""); strings.Contains(got, "branched from") || !strings.Contains(got, "edited no files") || !strings.Contains(got, "Carry on") {
 		t.Errorf("idle brief:\n%s", got)
+	}
+}
+
+func TestHandoffBriefAfterLimit(t *testing.T) {
+	limit := "You've hit your org's monthly spend limit · resets Jan 1, 12am (UTC)"
+	users := []string{
+		"Design a pager rota for the platform team",
+		"Turn the design into a one-page doc",
+		"Move the escalation table to the top",
+		"Add who covers public holidays",
+		"Shorten the intro",
+		"Looks good, ship the doc",
+		"Does PagerDuty support follow-the-sun overrides?",
+	}
+	var es []Entry
+	for i, u := range users[:6] {
+		es = append(es, Entry{Kind: EntryUser, Text: u}, Entry{Kind: EntryTool, Tool: "Read", Text: "notes.md"},
+			Entry{Kind: EntryAssistant, Text: fmt.Sprintf("Reply %d done.", i+1)})
+	}
+	es = append(es,
+		Entry{Kind: EntryUser, Text: users[6]},
+		Entry{Kind: EntryAssistant, Text: "Checking the PagerDuty docs."},
+		Entry{Kind: EntryAssistant, Text: limit},
+		Entry{Kind: EntryError, Text: limit},
+	)
+	s := Snapshot{State: Done, Entries: es}
+	s.Meta.ID, s.Meta.Title, s.Meta.Cwd = "8b9a30c5", "Rota", "/src/rota"
+	file := "/home/u/.claude/projects/-src-rota/8b9a30c5.jsonl"
+	got := handoffBrief(s, sessionWork{}, "", false, file)
+	for _, want := range slices.Concat(users[1:6], []string{
+		"Its first prompt:\n" + users[0], "Reply 1 done.", "Reply 2 done.", "Reply 6 done.",
+		"Its last user message:\n" + users[6], "Checking the PagerDuty docs.", "stopped on an error before finishing", file}) {
+		if !strings.Contains(got, want) {
+			t.Errorf("brief lacks %q:\n%s", want, got)
+		}
+	}
+	if n := strings.Count(got, "spend limit"); n != 1 {
+		t.Errorf("limit error shown %d times, want once in the status:\n%s", n, got)
+	}
+
+	long := strings.Repeat("word ", 1000)
+	es = nil
+	for i := range 12 {
+		es = append(es, Entry{Kind: EntryUser, Text: fmt.Sprintf("Question %d", i)}, Entry{Kind: EntryAssistant, Text: fmt.Sprintf("Answer %d %s end %d", i, long, i)})
+	}
+	s.Entries = es
+	got = handoffBrief(s, sessionWork{}, "", false, file)
+	for i := range 12 {
+		if !strings.Contains(got, fmt.Sprintf("Question %d\n", i)) {
+			t.Errorf("brief lacks question %d", i)
+		}
+	}
+	if !strings.Contains(got, "end 11") || !strings.Contains(got, "end 10") || strings.Contains(got, "end 0") || !strings.Contains(got, "Answer 0 word") {
+		t.Errorf("want the newest replies in full and the oldest trimmed:\n%s", got)
+	}
+	if len([]rune(got)) > 2*handoffReplyBudget || !strings.Contains(got, file) || !strings.Contains(got, "It answered it.") {
+		t.Errorf("long brief, %d runes:\n%.2000s", len([]rune(got)), got)
 	}
 }
 

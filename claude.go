@@ -560,18 +560,25 @@ func claudeProjectDirOn(conf, realCwd string) string {
 	return path.Join(conf, "projects", slugRE.ReplaceAllString(realCwd, "-"))
 }
 
+func claudeTranscriptFile(ctx context.Context, h *Hub, m Meta) string {
+	if m.Host == "" {
+		return filepath.Join(claudeProjectDirIn(claudeConfigDir(h, m), realPath(m.Cwd)), m.ID+".jsonl")
+	}
+	cwd, err := hosts.get(m.Host).RealPath(ctx, m.Cwd)
+	if err != nil {
+		cwd = path.Clean(m.Cwd)
+	}
+	return claudeProjectDirOn(claudeConfigDir(h, m), cwd) + "/" + m.ID + ".jsonl"
+}
+
 func claudeTranscript(h *Hub, m Meta) ([]byte, error) {
 	if m.Host == "" {
-		return os.ReadFile(filepath.Join(claudeProjectDirIn(claudeConfigDir(h, m), realPath(m.Cwd)), m.ID+".jsonl"))
+		return os.ReadFile(claudeTranscriptFile(context.Background(), h, m))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	hh := hosts.get(m.Host)
-	cwd, err := hh.RealPath(ctx, m.Cwd)
-	if err != nil {
-		cwd = path.Clean(m.Cwd)
-	}
-	file := claudeProjectDirOn(claudeConfigDir(h, m), cwd) + "/" + m.ID + ".jsonl"
+	file := claudeTranscriptFile(ctx, h, m)
 	st, err := hh.Stat(ctx, file)
 	if err != nil {
 		return nil, err
