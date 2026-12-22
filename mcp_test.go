@@ -105,6 +105,33 @@ func TestRemovingAWorktreeSessionDropsACleanWorktreeAndRefusesOneWithWork(t *tes
 	}
 }
 
+func TestBatchRemove(t *testing.T) {
+	h := newHub(map[string]string{}, filepath.Join(settledDir(t), "state.json"))
+	m := &mcpServer{hub: h}
+	marvin := wallSession(t, h, Meta{Title: "Marvin", Cwd: t.TempDir(), Goal: "towel"})
+	busy := wallSession(t, h, Meta{Title: "Deep Thought", Cwd: t.TempDir(), Goal: "towel"})
+	busy.State = Working
+	zaphod := wallSession(t, h, Meta{Title: "Zaphod", Cwd: t.TempDir()})
+
+	out, err := m.call("remove_session", map[string]any{"goal": "towel", "sessions": []any{"Zaphod", "Agrajag"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(out, "\n")
+	want := []string{"Zaphod: Removed.", "Agrajag: Refused: ", "Marvin: Removed.", "Deep Thought: Refused: Deep Thought is Working"}
+	if len(lines) != len(want) {
+		t.Fatalf("result:\n%s", out)
+	}
+	for i, w := range want {
+		if !strings.HasPrefix(lines[i], w) {
+			t.Fatalf("line %d is %q, want %q; result:\n%s", i, lines[i], w, out)
+		}
+	}
+	if onWall(h, marvin) || onWall(h, zaphod) || !onWall(h, busy) {
+		t.Fatal("the wall does not match the result")
+	}
+}
+
 func TestTheDispatcherAloneListsAndCallsTheInterfaceTools(t *testing.T) {
 	w, m := uiToolsFixture(t)
 	m.base, m.disp, m.tokens, m.byAgent = "http://x/mcp/", "disp", map[string]*Agent{}, map[*Agent]string{}

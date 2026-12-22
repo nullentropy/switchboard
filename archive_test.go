@@ -55,10 +55,6 @@ func TestArchivedToDispatcher(t *testing.T) {
 	m := &mcpServer{hub: h}
 	a, _ := h.New(Meta{Title: "Arthur", Cwd: t.TempDir(), Mode: "default"}, false)
 	setState(a, Done)
-	if _, err := m.call("archive_session", map[string]any{"session": "Arthur"}); err == nil {
-		t.Fatal("archived a Done session")
-	}
-	setState(a, Ended)
 	if _, err := m.call("archive_session", map[string]any{"session": "Arthur"}); err != nil {
 		t.Fatal(err)
 	}

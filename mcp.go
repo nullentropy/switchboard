@@ -42,7 +42,7 @@ The user's machine has limited CPU and memory, and sessions that compile or run 
 Sessions can also run on other machines: hosts the user added in Settings, such as a Linux box over ssh or a container. list_hosts shows them, whether each is connected, its load and its cap. A session runs on ` + here + ` unless you pass host to start_session; pass one only when the user names it, or when list_hosts marks it placeable and ` + here + ` is busy while that host has room and has the repo. Each host has its own load and its own cap, so overload on one host does not block starts on another, and system_load and the [switchboard] load messages name the host. Name the host in your replies about remote sessions.
 Each machine can have several accounts, each its own login for the agents. list_hosts reports, for each account and agent, how much of the five-hour and weekly usage limits is used, when each resets, and when that was read. When there is no reading, usage says unknown, with the reason when a read failed, such as an account that is not signed in; last_read_failed beside a reading means the newest read failed and the numbers are older. claude_login identifies the Claude login an account resolves to: two accounts with the same id are one login and share one limit, so count them as one. When the user names no account, start the session on the account with the most room left for that agent, prefer an account with a reading over an unknown one, skip an account whose claude_login is not signed in, and say which account you chose. If start_session says the agent is not signed in on that account, use the next one. When the user names an account, use it.
 Leave worktree out of start_session unless the user asks for a worktree or for the main checkout. Switchboard then follows the worktree setting in the repo's .switchboard.json, or else the user's "New sessions use a worktree" setting: when another session is in the repo (the default), always, or never. list_sessions reports the setting and the repos that override it. With never, sessions you start in one repository share its main checkout, so give them tasks that do not edit the same files.
-When the user asks what a session changed or whether its work is committed or merged, use session_changes. When the user asks to clear finished sessions off the wall, stop each one with stop_session, then follow the user's Clean up setting, which list_sessions reports: archive it with archive_session when the setting is archive, or remove it with remove_session when it is remove. When the user says to remove or delete sessions, use remove_session whatever the setting. archive_session keeps the session, its conversation and its worktree, and restore_session puts it back on the wall. remove_session refuses a session whose worktree still has uncommitted changes or commits that are neither merged nor pushed; tell the user which ones and what is left.
+When the user asks what a session changed or whether its work is committed or merged, use session_changes. When the user asks to clear finished sessions off the wall, follow the user's Clean up setting, which list_sessions reports: when it is archive, archive them with archive_session, which stops any that are still running; when it is remove, stop them with stop_session, then remove them with remove_session. stop_session, archive_session and remove_session each take a list of sessions or a goal, so one call handles them all, and the result says what happened to each. When the user says to remove or delete sessions, use remove_session whatever the setting. archive_session keeps the session, its conversation and its worktree, and restore_session puts it back on the wall. remove_session refuses a session whose worktree still has uncommitted changes or commits that are neither merged nor pushed; tell the user which ones and what is left.
 A show_widget widget renders in your conversation, and the strip tells the user it is there. ` + widgetTriggers + `
 When the user asks what they did or worked on in a past period, call work_since and answer as a short standup update they can paste: a few bullets per repo of what got done, what is in progress and anything blocked.
 When the user asks whether Switchboard is up to date or to update it, use check_for_updates; it downloads a newer release and does not restart Switchboard, so tell the user the update is ready and that they restart Switchboard themselves.
@@ -499,6 +499,16 @@ var (
 	idProp  = strProp("The session's id, the start of its id, or its title.")
 )
 
+const batchNote = "Give one session, a list of sessions, or a goal for every session in it. The result has one line per session: its title and what happened, or why it was refused. A refused session does not stop the others."
+
+func batchSchema(verb string) map[string]any {
+	return obj(map[string]any{
+		"session":  idProp,
+		"sessions": map[string]any{"type": "array", "items": idProp, "description": verb + " each of these sessions."},
+		"goal":     strProp(verb + " every session in this goal."),
+	})
+}
+
 var toolDefs = []map[string]any{
 	{"name": "system_load", "description": "How loaded a machine is: load average against its cores, free memory and swap, whether it is overloaded, and each session's CPU and memory with its busiest process and the subagents and background commands it is running. Without host it reports " + here + " and every connected host with a working session. Overload on one host does not block starts on another.",
 		"inputSchema": obj(map[string]any{"host": strProp("A host name from list_hosts, or " + here + ". Leave out for " + here + " and every busy connected host.")})},
@@ -562,16 +572,16 @@ var toolDefs = []map[string]any{
 		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
 	{"name": "rename_session", "description": "Give a session a new title. The tile shows it and it is kept across restarts.",
 		"inputSchema": obj(map[string]any{"session": idProp, "title": strProp("The new title: a few words naming the task.")}, "session", "title")},
-	{"name": "stop_session", "description": "End the session's process and mark it Ended. Its conversation is kept and the next message resumes it. An operator session that worked since it last reflected first takes up to 2 minutes to write what it learned to memory, and ends by itself after that; stopping it again skips that.",
-		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
+	{"name": "stop_session", "description": "End each session's process and mark it Ended. Its conversation is kept and the next message resumes it. An operator session that worked since it last reflected first takes up to 2 minutes to write what it learned to memory, and ends by itself after that; stopping it again skips that. " + batchNote,
+		"inputSchema": batchSchema("Stop")},
 	{"name": "check_for_updates", "description": "Check for a newer release of Switchboard. If there is one, download it so it is ready, whether or not automatic updates are on. It does not restart Switchboard. Returns the current version and, when one was downloaded, the new version.",
 		"inputSchema": obj(map[string]any{})},
-	{"name": "archive_session", "description": "Archive an Ended session, as Archive does in the window: it leaves the wall, and its conversation, checkpoints, worktree and branch are kept, even when the worktree has uncommitted or unmerged work. An operator session that is reflecting after stop_session is archived once it finishes. read_session still reads it, list_sessions lists it with include_archived, and restore_session puts it back.",
-		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
+	{"name": "archive_session", "description": "Archive each session, as Archive does in the window, stopping it first if it is still running: it leaves the wall, and its conversation, checkpoints, worktree and branch are kept, even when the worktree has uncommitted or unmerged work. An operator session that owes a reflection writes it first and is archived once it finishes. read_session still reads it, list_sessions lists it with include_archived, and restore_session puts it back. " + batchNote,
+		"inputSchema": batchSchema("Archive")},
 	{"name": "restore_session", "description": "Put an archived session back on the wall as Ended. A message resumes it. If its goal is done, the goal reopens.",
 		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
-	{"name": "remove_session", "description": "Take an Ended or archived session off the wall or out of the archive, as removing it in the window does. An operator session that is reflecting after stop_session is removed once it finishes. Its conversation stays on disk and its checkpoints are dropped. If it has its own worktree, the worktree and branch are deleted when every commit on the branch is merged or pushed and nothing is left uncommitted; otherwise it refuses and says what is left.",
-		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
+	{"name": "remove_session", "description": "Take each Ended or archived session off the wall or out of the archive, as removing it in the window does. A session that is still running is refused; stop it first. An operator session that is reflecting after stop_session is removed once it finishes. Its conversation stays on disk and its checkpoints are dropped. If it has its own worktree, the worktree and branch are deleted when every commit on the branch is merged or pushed and nothing is left uncommitted; otherwise that session is refused and the result says what is left. A goal also takes in its archived sessions. " + batchNote,
+		"inputSchema": batchSchema("Remove")},
 }
 
 func (m *mcpServer) find(ref string) (*Agent, error) {
@@ -598,6 +608,81 @@ func (m *mcpServer) findArchived(ref string) (*Agent, error) {
 
 func (m *mcpServer) findAny(ref string) (*Agent, error) {
 	return matchSession(append(m.hub.Agents(), m.hub.Archived()...), ref)
+}
+
+func (m *mcpServer) eachSession(args map[string]any, archived bool, act func(*Agent) (string, error)) (string, error) {
+	type target struct {
+		ref string
+		a   *Agent
+		err error
+	}
+	find := m.find
+	if archived {
+		find = m.findAny
+	}
+	one, _ := args["session"].(string)
+	one = strings.TrimSpace(one)
+	refs, _ := args["sessions"].([]any)
+	goal, _ := args["goal"].(string)
+	goal = strings.TrimSpace(goal)
+	var targets []target
+	seen := map[*Agent]bool{}
+	add := func(ref string, a *Agent, err error) {
+		if a != nil {
+			if seen[a] {
+				return
+			}
+			seen[a] = true
+		}
+		targets = append(targets, target{ref, a, err})
+	}
+	if one != "" {
+		a, err := find(one)
+		add(one, a, err)
+	}
+	for _, r := range refs {
+		if ref, _ := r.(string); strings.TrimSpace(ref) != "" {
+			a, err := find(ref)
+			add(strings.TrimSpace(ref), a, err)
+		}
+	}
+	if goal != "" {
+		list := m.hub.goalSessions(goal)
+		if archived {
+			for _, a := range m.hub.Archived() {
+				if a.Snapshot().Meta.Goal == goal {
+					list = append(list, a)
+				}
+			}
+		}
+		if len(list) == 0 {
+			return "", fmt.Errorf("no session has the goal %q", goal)
+		}
+		for _, a := range list {
+			add("", a, nil)
+		}
+	}
+	if len(targets) == 0 {
+		return "", fmt.Errorf("give a session, a list of sessions, or a goal")
+	}
+	single := one != "" && len(refs) == 0 && goal == ""
+	var b strings.Builder
+	for _, t := range targets {
+		title, err := t.ref, t.err
+		var res string
+		if err == nil {
+			title = t.a.Snapshot().Meta.Title
+			res, err = act(t.a)
+		}
+		if err != nil {
+			if single {
+				return "", err
+			}
+			res = "Refused: " + err.Error()
+		}
+		fmt.Fprintf(&b, "%s: %s\n", title, res)
+	}
+	return strings.TrimSuffix(b.String(), "\n"), nil
 }
 
 var errNoMatch = errors.New("no session matches")
@@ -1116,42 +1201,34 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		m.hub.Rename(a, title)
 		return fmt.Sprintf("Renamed %s to %s.", a.Snapshot().Meta.ID, title), nil
 	case "stop_session":
-		a, err := m.find(str("session"))
-		if err != nil {
-			return "", err
-		}
-		if a == m.hub.Dispatcher {
-			return "", fmt.Errorf("the dispatcher cannot be stopped")
-		}
-		if err := reachable(a); err != nil {
-			return "", err
-		}
-		was := a.reflecting()
-		a.Stop()
-		if !was && a.reflecting() {
-			return "Reflecting: it writes what it learned to memory, then ends by itself within 2 minutes.", nil
-		}
-		return "Ended.", nil
+		return m.eachSession(args, false, func(a *Agent) (string, error) {
+			if a == m.hub.Dispatcher {
+				return "", fmt.Errorf("the dispatcher cannot be stopped")
+			}
+			if err := reachable(a); err != nil {
+				return "", err
+			}
+			was := a.reflecting()
+			a.Stop()
+			if !was && a.reflecting() {
+				return "Reflecting: it writes what it learned to memory, then ends by itself within 2 minutes.", nil
+			}
+			return "Ended.", nil
+		})
 	case "archive_session":
-		a, err := m.find(str("session"))
-		if err != nil {
-			return "", err
-		}
-		if a == m.hub.Dispatcher {
-			return "", fmt.Errorf("the dispatcher cannot be archived")
-		}
-		if err := reachable(a); err != nil {
-			return "", err
-		}
-		s := a.Snapshot()
-		if s.State != Ended && !a.reflecting() {
-			return "", fmt.Errorf("%s is %s; stop it first, only an Ended session can be archived", s.Meta.Title, s.State)
-		}
-		m.hub.Archive(a)
-		if a.reflecting() {
-			return "Archiving it once its reflection ends.", nil
-		}
-		return "Archived.", nil
+		return m.eachSession(args, false, func(a *Agent) (string, error) {
+			if a == m.hub.Dispatcher {
+				return "", fmt.Errorf("the dispatcher cannot be archived")
+			}
+			if err := reachable(a); err != nil {
+				return "", err
+			}
+			m.hub.Archive(a)
+			if a.reflecting() {
+				return "Archiving it once its reflection ends.", nil
+			}
+			return "Archived.", nil
+		})
 	case "restore_session":
 		a, err := m.findArchived(str("session"))
 		if err != nil {
@@ -1162,35 +1239,33 @@ func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]an
 		}
 		return "Restored to the wall as Ended. A message resumes it.", nil
 	case "remove_session":
-		a, err := m.findAny(str("session"))
-		if err != nil {
-			return "", err
-		}
-		if a == m.hub.Dispatcher {
-			return "", fmt.Errorf("the dispatcher cannot be removed")
-		}
-		if err := reachable(a); err != nil {
-			return "", err
-		}
-		s := a.Snapshot()
-		reflecting := a.reflecting()
-		if s.State != Ended && !reflecting {
-			return "", fmt.Errorf("%s is %s; stop it first, only an Ended session can be removed", s.Meta.Title, s.State)
-		}
-		if s.Meta.Worktree != "" && m.hub.worktreeHeir(a, s.Meta) == nil {
-			left, err := worktreeLeftovers(s.Meta)
-			if err != nil {
-				return "", fmt.Errorf("could not check %s's worktree at %s, so it was not removed: %v", s.Meta.Title, shortPathOn(s.Meta.Host, worktreeTop(s.Meta)), err)
+		return m.eachSession(args, true, func(a *Agent) (string, error) {
+			if a == m.hub.Dispatcher {
+				return "", fmt.Errorf("the dispatcher cannot be removed")
 			}
-			if left != "" {
-				return "", fmt.Errorf("%s's worktree at %s on branch %s has %s, so it was not removed; ask the user what to do with that work", s.Meta.Title, shortPathOn(s.Meta.Host, worktreeTop(s.Meta)), s.Meta.WorkBranch, left)
+			if err := reachable(a); err != nil {
+				return "", err
 			}
-		}
-		m.hub.Remove(a, s.Meta.Worktree != "")
-		if a.reflecting() {
-			return "Removing it once its reflection ends.", nil
-		}
-		return "Removed.", nil
+			s := a.Snapshot()
+			reflecting := a.reflecting()
+			if s.State != Ended && !reflecting {
+				return "", fmt.Errorf("%s is %s; stop it first, only an Ended session can be removed", s.Meta.Title, s.State)
+			}
+			if s.Meta.Worktree != "" && m.hub.worktreeHeir(a, s.Meta) == nil {
+				left, err := worktreeLeftovers(s.Meta)
+				if err != nil {
+					return "", fmt.Errorf("could not check %s's worktree at %s, so it was not removed: %v", s.Meta.Title, shortPathOn(s.Meta.Host, worktreeTop(s.Meta)), err)
+				}
+				if left != "" {
+					return "", fmt.Errorf("%s's worktree at %s on branch %s has %s, so it was not removed; ask the user what to do with that work", s.Meta.Title, shortPathOn(s.Meta.Host, worktreeTop(s.Meta)), s.Meta.WorkBranch, left)
+				}
+			}
+			m.hub.Remove(a, s.Meta.Worktree != "")
+			if a.reflecting() {
+				return "Removing it once its reflection ends.", nil
+			}
+			return "Removed.", nil
+		})
 	}
 	return "", fmt.Errorf("unknown tool %s", name)
 }
