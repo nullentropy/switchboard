@@ -34,6 +34,10 @@ func (h *Hub) Limits() map[string]Limits {
 
 func (h *Hub) setLimits(provider string, fn func(*Limits)) {
 	h.mu.Lock()
+	if !h.settings.coversKey(provider) {
+		h.mu.Unlock()
+		return
+	}
 	if h.limits == nil {
 		h.limits = map[string]Limits{}
 	}
@@ -48,6 +52,13 @@ func (h *Hub) setLimits(provider string, fn func(*Limits)) {
 	if changed {
 		go h.each(func(v *View) { v.limitsChanged() })
 	}
+}
+
+func (h *Hub) forgetRemovedAccounts() {
+	set := h.settings
+	maps.DeleteFunc(h.limits, func(k string, _ Limits) bool { return !set.coversKey(k) })
+	maps.DeleteFunc(h.limitWhy, func(k, _ string) bool { return !set.coversKey(k) })
+	maps.DeleteFunc(h.logins, func(k string, _ Login) bool { return !set.coversKey(k) })
 }
 
 func (l Limits) same(o Limits) bool {

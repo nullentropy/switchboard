@@ -192,6 +192,7 @@ func newHub(bins map[string]string, path string) *Hub {
 			h.uiStarts = s.UIStarts
 			h.scriptStarts, h.scriptsOff = s.ScriptStarts, s.ScriptsOff
 			h.limits = s.Limits
+			h.forgetRemovedAccounts()
 			h.drafts = map[*Agent]Draft{}
 			h.barDraft = Draft{Text: s.BarDraft}
 			for _, g := range s.DoneGoals {
@@ -282,6 +283,9 @@ func (h *Hub) updateSettings(fn func(*Settings), endSkip bool) {
 	fn(&h.settings)
 	fixDispatcherPlace(&h.settings)
 	accountsChanged := accounts != accountsOf(h.settings)
+	if accountsChanged {
+		h.forgetRemovedAccounts()
+	}
 	if endSkip {
 		h.uiSkip = false
 	}
@@ -294,7 +298,12 @@ func (h *Hub) updateSettings(fn func(*Settings), endSkip bool) {
 	if accountsChanged && h.watchingUsage.Load() {
 		h.readAllClaudeLimits()
 	}
-	h.each(func(v *View) { v.settingsChanged() })
+	h.each(func(v *View) {
+		v.settingsChanged()
+		if accountsChanged {
+			v.limitsChanged()
+		}
+	})
 }
 
 func (h *Hub) SetDispatcherModel(model string) {

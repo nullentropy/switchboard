@@ -108,7 +108,10 @@ func (s Settings) account(on, name string) (Account, bool) {
 
 func (s Settings) covers(on, name, provider string) bool {
 	a, ok := s.account(on, name)
-	return !ok || accountTouches(a, provider)
+	if !ok {
+		return name == ""
+	}
+	return accountTouches(a, provider)
 }
 
 func (s Settings) coversKey(key string) bool {
