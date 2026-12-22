@@ -63,48 +63,52 @@ type focusView struct {
 	term                                                                                    *termPane
 	web                                                                                     *browserPane
 
-	shown      []shown
-	from       int
-	earlier    []chunk
-	opened     bool
-	run        *toolRun
-	state      State
-	pendKey    string
-	asked      string
-	askDlg     *caution.Node
-	turnFrom   time.Time
-	cost       string
-	asks       []userRow
-	mention    *mentions
-	ctxUsed    int
-	ctxWindow  int
-	activityFX glint
-	busy       *busyAnim
-	cleared    int
-	agentKey   string
-	queued     string
-	editing    int
-	work       *caution.Node
-	workKey    string
-	workTimers []workTimer
-	workSteps  []*caution.Node
-	stateBox   *caution.Node
-	stateHit   bool
-	subsOK     bool
-	cmdCut     bool
-	expanded   string
-	memGen     int64
-	memOp      string
-	memLoaded  bool
-	memOpen    bool
-	memList    []opmem.Entry
-	archived   bool
-	subv       *subView
-	host       *subView
-	newAt      int
-	newLine    *caution.Node
-	viewing    bool
-	find       *findBar
+	shown               []shown
+	from                int
+	earlier             []chunk
+	opened              bool
+	run                 *toolRun
+	state               State
+	pendKey             string
+	asked               string
+	askDlg              *caution.Node
+	turnFrom            time.Time
+	cost                string
+	asks                []userRow
+	mention             *mentions
+	ctxUsed             int
+	ctxWindow           int
+	activityFX          glint
+	busy                *busyAnim
+	cleared             int
+	agentKey            string
+	queued              string
+	editing             int
+	work                *caution.Node
+	workKey             string
+	workTimers          []workTimer
+	workSteps           []*caution.Node
+	backgroundExpanded  bool
+	backgroundSummary   *caution.Node
+	backgroundCountText string
+	longestRunningSince time.Time
+	stateBox            *caution.Node
+	stateHit            bool
+	subsOK              bool
+	cmdCut              bool
+	expanded            string
+	memGen              int64
+	memOp               string
+	memLoaded           bool
+	memOpen             bool
+	memList             []opmem.Entry
+	archived            bool
+	subv                *subView
+	host                *subView
+	newAt               int
+	newLine             *caution.Node
+	viewing             bool
+	find                *findBar
 }
 
 type workTimer struct {
@@ -799,51 +803,116 @@ func (f *focusView) markRestores(cps []string) {
 	}
 }
 
+const (
+	maxBackgroundRowsBeforeCollapse = 4
+	collapsedBackgroundRows         = 3
+	maxExpandedBackgroundRows       = 8
+)
+
 func (f *focusView) showWork(subs []Sub) {
 	shape := slices.Clone(subs)
 	for i := range shape {
 		shape[i].Activity = ""
 	}
-	key := fmt.Sprint(shape)
+	key := fmt.Sprint(f.backgroundExpanded, shape)
+	shown := backgroundRowsShown(subs, f.backgroundExpanded)
 	if key == f.workKey {
-		for i, s := range subs {
+		for i, s := range shown {
 			f.workSteps[i].SetText(workStep(s))
 		}
 		return
 	}
 	f.workKey = key
 	f.work.Clear()
-	f.workTimers, f.workSteps = nil, nil
+	f.workTimers, f.workSteps, f.backgroundSummary = nil, nil, nil
 	if len(subs) == 0 {
+		f.backgroundExpanded = false
 		f.work.H(0)
 		return
 	}
-	rows := caution.VStack().Gap(4).Align("stretch").Anchor(caution.A{Left: px(24), Right: px(24), Top: px(8)})
-	for _, s := range subs {
-		color, kind := "$stWork", "Helper"
-		if s.BG {
-			color, kind = "$stBg", map[string]string{"agent": "Agent", "command": "Command", "monitor": "Monitor"}[s.Kind]
-		}
-		step := caution.Label(workStep(s)).FontSize(12).Mono().Color("$inkDim").Anchor(caution.A{Left: px(0), Right: px(0), CenterY: px(0)})
-		f.workSteps = append(f.workSteps, step)
-		timer := caution.Label(elapsed(time.Since(s.Start))).FontSize(12).Color("$inkFaint")
-		f.workTimers = append(f.workTimers, workTimer{s.Start, timer})
-		line := caution.HStack().Gap(10).Align("center").H(20).Anchor(fill()).Kids(
-			caution.Label(kind).FontSize(11).Weight(650).Color(color).W(64),
-			caution.Label(clip(s.Desc, 60)).FontSize(12).Color("$ink"),
-			caution.Panel().Fill(1).H(20).Clips().Kids(step),
-			timer,
-		)
-		row := caution.Panel().H(20).Kids(line)
-		if f.subsOK {
-			s := s
-			row.Add(caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Open it").
-				OnPick(func(_, _ float64, _ *caution.Node) { f.openSub(s) }))
-		}
-		rows.Add(row)
+	rows := caution.VStack().Gap(4).Align("stretch")
+	for _, s := range shown {
+		rows.Add(f.workRow(s))
 	}
-	f.work.Kids(caution.Panel().H(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}), rows)
-	f.work.H(16 + 24*float64(len(subs)))
+	edge := caution.Panel().H(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
+	if len(subs) <= maxBackgroundRowsBeforeCollapse {
+		f.work.Kids(edge, rows.Anchor(caution.A{Left: px(24), Right: px(24), Top: px(8)}))
+		f.work.H(16 + 24*float64(len(subs)))
+		return
+	}
+	f.backgroundCountText, f.longestRunningSince = workCounts(subs), subs[0].Start
+	for _, s := range subs {
+		if s.Start.Before(f.longestRunningSince) {
+			f.longestRunningSince = s.Start
+		}
+	}
+	f.backgroundSummary = caution.Label(f.backgroundSummaryText(time.Now())).FontSize(12).Weight(600).Color("$ink")
+	label, tip := fmt.Sprintf("Show all %d", len(subs)), "List every one"
+	if f.backgroundExpanded {
+		label, tip = "Show fewer", fmt.Sprintf("Show the %d running longest", collapsedBackgroundRows)
+	}
+	head := caution.HStack().Gap(10).Align("center").H(28).Anchor(caution.A{Left: px(24), Right: px(24), Top: px(6)}).Kids(
+		f.backgroundSummary,
+		caution.Panel().Fill(1),
+		caution.Button(label).Tip(tip).OnClick(func() {
+			f.backgroundExpanded = !f.backgroundExpanded
+			f.showWork(f.a.Snapshot().Subs)
+		}),
+	)
+	h := 24*float64(len(shown)) - 4
+	body := rows.Anchor(caution.A{Left: px(24), Right: px(24), Top: px(40)})
+	if f.backgroundExpanded && len(shown) > maxExpandedBackgroundRows {
+		h = 24*maxExpandedBackgroundRows + 10
+		body = caution.Scroll().Anchor(caution.A{Left: px(0), Right: px(0), Top: px(40)}).H(h).Kids(
+			rows.Anchor(caution.A{Left: px(24), Right: px(24), Top: px(0)}))
+	}
+	f.work.Kids(edge, head, body)
+	f.work.H(40 + h + 10)
+}
+
+func backgroundRowsShown(subs []Sub, open bool) []Sub {
+	if open || len(subs) <= maxBackgroundRowsBeforeCollapse {
+		return subs
+	}
+	order := make([]int, len(subs))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return subs[a].Start.Compare(subs[b].Start) })
+	order = order[:collapsedBackgroundRows]
+	slices.Sort(order)
+	out := make([]Sub, 0, collapsedBackgroundRows)
+	for _, i := range order {
+		out = append(out, subs[i])
+	}
+	return out
+}
+
+func (f *focusView) backgroundSummaryText(now time.Time) string {
+	return f.backgroundCountText + " running, longest " + elapsed(now.Sub(f.longestRunningSince))
+}
+
+func (f *focusView) workRow(s Sub) *caution.Node {
+	color, kind := "$stWork", "Helper"
+	if s.BG {
+		color, kind = "$stBg", map[string]string{"agent": "Agent", "command": "Command", "monitor": "Monitor"}[s.Kind]
+	}
+	step := caution.Label(workStep(s)).FontSize(12).Mono().Color("$inkDim").Anchor(caution.A{Left: px(0), Right: px(0), CenterY: px(0)})
+	f.workSteps = append(f.workSteps, step)
+	timer := caution.Label(elapsed(time.Since(s.Start))).FontSize(12).Color("$inkFaint")
+	f.workTimers = append(f.workTimers, workTimer{s.Start, timer})
+	line := caution.HStack().Gap(10).Align("center").H(20).Anchor(fill()).Kids(
+		caution.Label(kind).FontSize(11).Weight(650).Color(color).W(64),
+		caution.Label(clip(s.Desc, 60)).FontSize(12).Color("$ink"),
+		caution.Panel().Fill(1).H(20).Clips().Kids(step),
+		timer,
+	)
+	row := caution.Panel().H(20).Kids(line)
+	if f.subsOK {
+		row.Add(caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Open it").
+			OnPick(func(_, _ float64, _ *caution.Node) { f.openSub(s) }))
+	}
+	return row
 }
 
 func (f *focusView) showStateHit(s Snapshot) {
@@ -912,6 +981,9 @@ func (f *focusView) tickClock() {
 	}
 	for _, w := range f.workTimers {
 		w.label.SetText(elapsed(time.Since(w.start)))
+	}
+	if f.backgroundSummary != nil {
+		f.backgroundSummary.SetText(f.backgroundSummaryText(now))
 	}
 	var parts []string
 	if (f.state == Working || f.state == Starting || f.state == NeedsYou) && !f.turnFrom.IsZero() {
