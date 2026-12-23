@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -70,19 +71,31 @@ func (v *View) layoutRail() {
 		return
 	}
 	d := v.hub.Dispatcher
+	pieces := map[string]*caution.Node{}
+	piece := func(key string, build func() *caution.Node) *caution.Node {
+		n := v.railPieces[key]
+		if n == nil {
+			n = build()
+		}
+		pieces[key] = n
+		return n
+	}
+	gap := func(key string, h float64) *caution.Node {
+		return piece(fmt.Sprint("gap ", key, h), func() *caution.Node { return caution.Panel().H(h) })
+	}
 	var kids []*caution.Node
 	if v.rows[d] == nil {
 		v.rows[d] = v.newRow(d)
 	}
 	kids = append(kids, v.rows[d].node)
-	kids = append(kids, caution.Panel().H(6))
+	kids = append(kids, gap("dispatcher", 6))
 	if f := v.filterRow(&v.railFilt, true); f != nil {
 		kids = append(kids, f)
-		kids = append(kids, caution.Panel().H(4))
+		kids = append(kids, gap("projects", 4))
 	}
-	if f := v.railFilter(); f != nil {
-		kids = append(kids, f)
-		kids = append(kids, caution.Panel().H(4))
+	if text := v.railFilterText(); text != "" {
+		kids = append(kids, piece("filter "+text, func() *caution.Node { return v.railFilter(text) }))
+		kids = append(kids, gap("filter", 4))
 	}
 	list, head := v.railOrder()
 	var scripted map[*Agent]*caution.Node
@@ -100,8 +113,8 @@ func (v *View) layoutRail() {
 			scripted[a] = out
 		}
 		if first != "" {
-			kids = append(kids, uiNotice(v.ui.name, "railRow", first))
-			kids = append(kids, caution.Panel().H(4))
+			kids = append(kids, piece("notice "+v.ui.name+" "+first, func() *caution.Node { return uiNotice(v.ui.name, "railRow", first) }))
+			kids = append(kids, gap("notice", 4))
 		}
 	}
 	keys := make([]sessionKey, len(list))
@@ -111,16 +124,21 @@ func (v *View) layoutRail() {
 	heads := railHeads(keys, head)
 	for i, a := range list {
 		if h := heads[i]; h.section != "" {
-			kids = append(kids, caution.Panel().H(30).NoFade().Kids(
-				caution.Label(strings.ToUpper(h.section)).FontSize(10).Weight(650).Color("$inkFaint").
-					Anchor(caution.A{Left: px(12), Right: px(12), Bottom: px(2)})))
+			kids = append(kids, piece("section "+h.section, func() *caution.Node {
+				return caution.Panel().H(30).NoFade().Kids(
+					caution.Label(strings.ToUpper(h.section)).FontSize(10).Weight(650).Color("$inkFaint").
+						Anchor(caution.A{Left: px(12), Right: px(12), Bottom: px(2)}))
+			}))
 		}
 		if h := heads[i]; h.project != "" {
-			kids = append(kids, caution.Panel().H(map[bool]float64{true: 22, false: 30}[h.section != ""]).NoFade().Kids(
-				caution.HStack().Gap(6).Align("center").Anchor(caution.A{Left: px(12), Right: px(12), Bottom: px(4)}).Kids(
-					icon(icFolder, 12, "$inkFaint"),
-					caution.Label(h.project).FontSize(11).Weight(650).Color("$inkFaint").Fill(1),
-				)))
+			hh := map[bool]float64{true: 22, false: 30}[h.section != ""]
+			kids = append(kids, piece(fmt.Sprint("project ", h.section, hh, " ", h.project), func() *caution.Node {
+				return caution.Panel().H(hh).NoFade().Kids(
+					caution.HStack().Gap(6).Align("center").Anchor(caution.A{Left: px(12), Right: px(12), Bottom: px(4)}).Kids(
+						icon(icFolder, 12, "$inkFaint"),
+						caution.Label(h.project).FontSize(11).Weight(650).Color("$inkFaint").Fill(1),
+					))
+			}))
 		}
 		if n := scripted[a]; n != nil {
 			kids = append(kids, n)
@@ -133,6 +151,7 @@ func (v *View) layoutRail() {
 		}
 		kids = append(kids, r.node)
 	}
+	v.railPieces = pieces
 	setKids(v.railList, kids)
 	v.updateRow(d, d.Snapshot())
 	for _, a := range list {
@@ -289,7 +308,7 @@ func afterRemoval(disp *Agent, sessions []*Agent, removed *Agent) *Agent {
 	return disp
 }
 
-func (v *View) railFilter() *caution.Node {
+func (v *View) railFilterText() string {
 	var parts []string
 	if v.goal != "" {
 		parts = append(parts, "Goal: "+v.goal)
@@ -300,10 +319,10 @@ func (v *View) railFilter() *caution.Node {
 	if o, ok := v.set.operator(v.opOnly); ok && v.opOnly != "" {
 		parts = append(parts, "Operator: "+o.Name)
 	}
-	if len(parts) == 0 {
-		return nil
-	}
-	text := strings.Join(parts, ", ")
+	return strings.Join(parts, ", ")
+}
+
+func (v *View) railFilter(text string) *caution.Node {
 	return caution.Panel().H(40).Bg("$panel").Radius(8).NoFade().Kids(
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(12), Right: px(8), CenterY: px(0)}).Kids(
 			icon(icLayers, 12, "$inkFaint"),

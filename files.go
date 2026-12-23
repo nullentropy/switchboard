@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
+	"time"
 
 	caution "github.com/nullentropy/caution"
 
@@ -21,6 +23,13 @@ var (
 	lineTailRE = regexp.MustCompile(`(?::\d+){1,2}$`)
 )
 
+const statRetry = 5 * time.Second
+
+type statSeen struct {
+	ok bool
+	at time.Time
+}
+
 type fileLinker struct {
 	cwd, home string
 	exists    func(string) bool
@@ -31,8 +40,19 @@ func newFileLinker(m Meta) *fileLinker {
 		return nil
 	}
 	home, _ := os.UserHomeDir()
+	var mu sync.Mutex
+	seen := map[string]statSeen{}
 	return &fileLinker{cwd: m.Cwd, home: home, exists: func(p string) bool {
+		mu.Lock()
+		s, hit := seen[p]
+		mu.Unlock()
+		if hit && (s.ok || time.Since(s.at) < statRetry) {
+			return s.ok
+		}
 		_, err := os.Stat(p)
+		mu.Lock()
+		seen[p] = statSeen{ok: err == nil, at: time.Now()}
+		mu.Unlock()
 		return err == nil
 	}}
 }

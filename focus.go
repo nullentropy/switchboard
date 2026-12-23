@@ -109,6 +109,8 @@ type focusView struct {
 	newLine             *caution.Node
 	viewing             bool
 	find                *findBar
+	linker              *fileLinker
+	linkerKey           string
 }
 
 type workTimer struct {
@@ -1064,7 +1066,7 @@ func (f *focusView) addEntry(es []Entry, i int) shown {
 		body.Add(caution.Label(e.Text).FontSize(12).Italic().Color("$inkFaint"))
 	case EntryAssistant:
 		gutter.SetText(f.name()).SetColor("$ink")
-		spans := newFileLinker(f.a.Snapshot().Meta).markdown(e.Text)
+		spans := f.fileLinker().markdown(e.Text)
 		txt := linkText(spans, f.v.openLink).FontSize(14).Selectable()
 		body.Add(txt)
 		f.list.Add(f.copyMenus(caution.HStack().Gap(12).Kids(gutter, body), e.Text, spans))
@@ -1626,7 +1628,16 @@ func (f *focusView) name() string {
 	if f.a == f.v.hub.Dispatcher {
 		return "Dispatcher"
 	}
-	return providerName(f.a.Snapshot().Meta.Provider)
+	return providerName(f.a.meta().Provider)
+}
+
+func (f *focusView) fileLinker() *fileLinker {
+	m := f.a.meta()
+	key := fmt.Sprint(m.Cwd, "|", m.Host, "|", m.Cloud != nil)
+	if f.linker == nil || f.linkerKey != key {
+		f.linker, f.linkerKey = newFileLinker(m), key
+	}
+	return f.linker
 }
 
 func (f *focusView) always(p *Pending) *caution.Node {

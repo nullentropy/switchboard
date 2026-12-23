@@ -108,6 +108,7 @@ type View struct {
 	headMark                   *caution.Node
 	upd                        updateRun
 	rows                       map[*Agent]*railRow
+	railPieces                 map[string]*caution.Node
 	dialog                     *caution.Node
 	bar                        *newBar
 	blurred                    []*caution.Node

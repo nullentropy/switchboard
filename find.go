@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 
@@ -27,14 +28,13 @@ type findBar struct {
 	on           bool
 	q            string
 	cleared      int
-	spans        map[int][]caution.Span
 	lows         map[int]string
 	ranges       map[int][][2]int
 	hits         []findHit
 	cur          int
 	painted      map[int]string
-	linker       *fileLinker
 	searchedUpTo int
+	stopWarm     *atomic.Bool
 }
 
 func newFindBar(f *focusView) *findBar {
@@ -69,11 +69,9 @@ func (b *findBar) open() {
 }
 
 func (b *findBar) reset(snap Snapshot) {
-	if snap.Cleared != b.cleared || b.spans == nil {
+	if snap.Cleared != b.cleared || b.lows == nil {
 		b.cleared = snap.Cleared
-		b.spans = map[int][]caution.Span{}
 		b.lows = map[int]string{}
-		b.linker = newFileLinker(snap.Meta)
 	}
 }
 
@@ -83,22 +81,26 @@ func (b *findBar) warm() {
 	if len(b.lows) >= len(snap.Entries) {
 		return
 	}
-	cleared, linker, es := snap.Cleared, b.linker, snap.Entries
-	index := func() ([][]caution.Span, []string) {
-		spans, lows := make([][]caution.Span, len(es)), make([]string, len(es))
-		for i, e := range es {
-			spans[i] = entrySpans(e, linker)
-			lows[i] = lowerText(spans[i])
+	cleared, es := snap.Cleared, snap.Entries
+	stop := &atomic.Bool{}
+	b.stopWarm = stop
+	index := func() []string {
+		lows := make([]string, 0, len(es))
+		for _, e := range es {
+			if stop.Load() {
+				break
+			}
+			lows = append(lows, lowerText(entrySpans(e, nil)))
 		}
-		return spans, lows
+		return lows
 	}
-	keep := func(spans [][]caution.Span, lows []string) {
-		if b.cleared != cleared || b.spans == nil {
+	keep := func(lows []string) {
+		if b.cleared != cleared || b.lows == nil {
 			return
 		}
 		for i := range lows {
 			if _, ok := b.lows[i]; !ok {
-				b.spans[i], b.lows[i] = spans[i], lows[i]
+				b.lows[i] = lows[i]
 			}
 		}
 	}
@@ -107,8 +109,8 @@ func (b *findBar) warm() {
 		return
 	}
 	go func() {
-		spans, lows := index()
-		b.f.v.s.Update(func() { keep(spans, lows) })
+		lows := index()
+		b.f.v.s.Update(func() { keep(lows) })
 	}()
 }
 
@@ -172,8 +174,10 @@ func (b *findBar) collect() {
 	for i, e := range snap.Entries {
 		low, ok := b.lows[i]
 		if !ok {
-			b.spans[i] = entrySpans(e, b.linker)
-			low = lowerText(b.spans[i])
+			if b.stopWarm != nil {
+				b.stopWarm.Store(true)
+			}
+			low = lowerText(entrySpans(e, nil))
 			b.lows[i] = low
 		}
 		rs := findIn(low, needle)

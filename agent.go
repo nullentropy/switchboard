@@ -389,6 +389,12 @@ func (m Meta) copied() Meta {
 	return m
 }
 
+func (a *Agent) meta() Meta {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.Meta.copied()
+}
+
 func (a *Agent) savedMeta() Meta {
 	m := a.Meta.copied()
 	if !a.costUnknown {
