@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.38.5
+
+- Made search performance improvements
+- Gave the dispatcher a batch mcp tool for session removal
+- Fixed sub-agent bars flooding the screen vertically
+- Fixed removed accounts still reporting usage in the header
+
 ## 0.38.4
 
 - Added growing input box
