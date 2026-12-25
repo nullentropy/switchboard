@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestAWordStartingWithEqualsIsQuotedForZsh(t *testing.T) {
+func TestEqualsWordQuotedForZsh(t *testing.T) {
 	if got := Quote("=ls"); got != "'=ls'" {
 		t.Fatalf("Quote(=ls) = %s", got)
 	}
@@ -18,7 +18,7 @@ func TestAWordStartingWithEqualsIsQuotedForZsh(t *testing.T) {
 	}
 }
 
-func TestRealPathWorksWhereRealpathTakesNoDoubleDash(t *testing.T) {
+func TestRealPathWithoutDoubleDash(t *testing.T) {
 	bin := t.TempDir()
 	fake := "#!/bin/sh\nfor a; do [ \"$a\" = -- ] && { echo \"--: No such file or directory\" >&2; exit 1; }; done\nexec /bin/realpath \"$@\" 2>/dev/null || exec /usr/bin/realpath \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "realpath"), []byte(fake), 0o755); err != nil {
@@ -38,7 +38,7 @@ func TestRealPathWorksWhereRealpathTakesNoDoubleDash(t *testing.T) {
 	}
 }
 
-func TestAWakeScriptRunsInThisMachinesShell(t *testing.T) {
+func TestWakeScriptUsesLocalShell(t *testing.T) {
 	out, err := shellCmd(context.Background(), "echo wake").Output()
 	if err != nil || strings.TrimSpace(string(out)) != "wake" {
 		t.Fatalf("%q %v", out, err)

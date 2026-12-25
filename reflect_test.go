@@ -54,7 +54,7 @@ func exit(a *Agent) {
 	p := a.p
 	a.mu.Unlock()
 	if p != nil {
-		a.exited(p, nil)
+		a.Exited(p, nil)
 	}
 }
 

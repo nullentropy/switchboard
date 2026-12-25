@@ -35,7 +35,7 @@ func (a *Agent) TellDispatcher(args map[string]any) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("text must be a string, so nothing was sent")
 	}
-	m := a.Snapshot().Meta
+	m := a.meta()
 	d := a.hub.Dispatcher
 	from := sessionOrigin + m.Title
 	text = fromSession(fmt.Sprintf("%q (id %s)", m.Title, m.ID), strings.TrimSpace(text))
@@ -47,24 +47,4 @@ func (a *Agent) TellDispatcher(args map[string]any) (string, error) {
 	}
 	go d.SendFrom(text, from)
 	return "Sent to the dispatcher.", nil
-}
-
-func claudePeerMessage(a *Agent, m map[string]any) bool {
-	origin, _ := m["origin"].(map[string]any)
-	if origin["kind"] != "peer" {
-		return false
-	}
-	name, _ := origin["name"].(string)
-	body, _ := origin["body"].(string)
-	if a.hub == nil || a != a.hub.Dispatcher || strings.TrimSpace(body) == "" {
-		return true
-	}
-	if name == "" {
-		name, _ = origin["from"].(string)
-	}
-	a.addEntry(Entry{Kind: EntryUser, Text: fromSession(name, body), From: sessionOrigin + name})
-	if !a.replaying && a.Meta.TurnBy == "background" {
-		a.Meta.TurnBy = "session"
-	}
-	return true
 }

@@ -43,7 +43,7 @@ func mcpConfigFile(t *testing.T, args []string) (string, string) {
 	return p, cfg.Servers["switchboard"].URL
 }
 
-func TestToolServerURLsStayOutOfArgvAndTheConfigFileGoesOnFirstUse(t *testing.T) {
+func TestToolURLsStayOutOfArgv(t *testing.T) {
 	h := newHub(nil, "")
 	arthur := wallSession(t, h, Meta{Title: "Arthur Dent", Cwd: t.TempDir()})
 	m := &mcpServer{hub: h, base: "http://x/mcp/", disp: "disp", tokens: map[string]*Agent{}, byAgent: map[*Agent]string{}}
@@ -66,7 +66,7 @@ func TestToolServerURLsStayOutOfArgvAndTheConfigFileGoesOnFirstUse(t *testing.T)
 	}
 }
 
-func TestEachLaunchGetsAFreshTokenAndTheLastOneStopsWorking(t *testing.T) {
+func TestLaunchTokenRotates(t *testing.T) {
 	h := newHub(nil, "")
 	ford := wallSession(t, h, Meta{Title: "Ford Prefect", Cwd: t.TempDir()})
 	m := &mcpServer{hub: h, base: "http://x/mcp/", disp: "disp", tokens: map[string]*Agent{}, byAgent: map[*Agent]string{}}

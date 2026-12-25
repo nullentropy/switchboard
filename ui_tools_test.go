@@ -47,7 +47,7 @@ func uiNamed(name string) string {
 	return fmt.Sprintf(`{"name": %q, "slots": {"header": {"type": "label", "text": "Don't Panic: {{totals.need}} need you"}}}`, name)
 }
 
-func TestSaveUIStoresAndSwitchesToAValidInterface(t *testing.T) {
+func TestSaveUIStoresAndSwitches(t *testing.T) {
 	w, m := uiToolsFixture(t)
 	msg, err := m.uiCall("save_ui", map[string]any{"interface": uiSpec(t, uiHeartOfGold)})
 	if err != nil {
@@ -81,7 +81,7 @@ func TestSaveUIStoresAndSwitchesToAValidInterface(t *testing.T) {
 	}
 }
 
-func TestSaveUIRefusesAnInvalidInterface(t *testing.T) {
+func TestSaveUIRefusesInvalid(t *testing.T) {
 	w, m := uiToolsFixture(t)
 	bad := `{"name": "Vogon Poetry", "slots": {
 	  "board": {"type": "vstack", "kids": [{"type": "towel"}, {"type": "button", "text": "Go", "onClick": {"action": "demolish_earth"}}]},
@@ -128,7 +128,7 @@ func TestSaveUIRefusesAnInvalidInterface(t *testing.T) {
 	}
 }
 
-func TestSaveUIRefusesAnInterfaceThatFailsTheDryRender(t *testing.T) {
+func TestSaveUIRefusesDryRunFail(t *testing.T) {
 	w, m := uiToolsFixture(t)
 	if _, err := m.uiCall("save_ui", map[string]any{"interface": uiNamed("Earth")}); err != nil {
 		t.Fatal(err)
@@ -158,7 +158,7 @@ func TestSaveUIRefusesAnInterfaceThatFailsTheDryRender(t *testing.T) {
 	}
 }
 
-func TestUseUISwitchesBetweenSavedInterfacesAndDefault(t *testing.T) {
+func TestUseUISwitches(t *testing.T) {
 	w, m := uiToolsFixture(t)
 	for _, n := range []string{"Earth", "Magrathea"} {
 		if _, err := m.uiCall("save_ui", map[string]any{"interface": uiNamed(n)}); err != nil {
@@ -199,7 +199,7 @@ func TestUseUISwitchesBetweenSavedInterfacesAndDefault(t *testing.T) {
 	}
 }
 
-func TestDeleteUIRemovesAnInterfaceAndFallsBackToDefault(t *testing.T) {
+func TestDeleteUIFallsBack(t *testing.T) {
 	w, m := uiToolsFixture(t)
 	for _, n := range []string{"Earth", "Magrathea"} {
 		if _, err := m.uiCall("save_ui", map[string]any{"interface": uiNamed(n)}); err != nil {
@@ -234,7 +234,7 @@ func TestDeleteUIRemovesAnInterfaceAndFallsBackToDefault(t *testing.T) {
 	}
 }
 
-func TestGetUIDescribesTheFormatAndReturnsSavedJSON(t *testing.T) {
+func TestGetUIReturnsJSON(t *testing.T) {
 	_, m := uiToolsFixture(t)
 	out, err := m.uiCall("get_ui", map[string]any{})
 	if err != nil {

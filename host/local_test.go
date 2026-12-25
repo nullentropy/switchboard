@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestAnOverlongLineIsSkippedAndTheLinesAfterItStillArrive(t *testing.T) {
+func TestOverlongLineSkipped(t *testing.T) {
 	poetry := bytes.Repeat([]byte("vogon"), (64<<20)/5+1)
 	in := io.MultiReader(strings.NewReader("arthur\r\n\n"), bytes.NewReader(poetry), strings.NewReader("\nford\nzaphod"))
 	var got []string

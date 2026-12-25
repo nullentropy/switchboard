@@ -249,7 +249,8 @@ func (t *tile) needLook() {
 			n.Shadow(24, 0, 0, glowColor(t.v.lookSet))
 		case "pulse":
 			n.Shadow(0, 0, 0, "#00000000")
-			bw, _ := n.Prop("borderWidth").(float64)
+			border, _ := n.Prop("border").(map[string]any)
+			bw, _ := border["width"].(float64)
 			rad, _ := n.Prop("radius").(float64)
 			r, g, b := tokenRGB(t.v.lookSet, "stNeed")
 			nr, ng, nb := tokenRGB(t.v.lookSet, "needBg")

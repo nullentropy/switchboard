@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-func TestQuoteSurvivesShellsAndLeadingDashes(t *testing.T) {
+func TestQuoteSurvivesLeadingDashes(t *testing.T) {
 	for _, s := range []string{"plain", "with space", "it's", "-n", "a\nb", `$HOME`, "`x`", "", `back\slash`, "ü"} {
 		out, err := exec.Command("sh", "-c", "printf %s "+Quote(s)).Output()
 		if err != nil || string(out) != s {
@@ -30,7 +30,7 @@ func TestQuoteSurvivesShellsAndLeadingDashes(t *testing.T) {
 	}
 }
 
-func TestWrappedScriptsRunUnchangedUnderShAndZsh(t *testing.T) {
+func TestWrappedScriptsRunUnchanged(t *testing.T) {
 	script := `printf '%s|%s' "it's" "$((1+2))"`
 	for _, sh := range []string{"sh", "zsh", "bash"} {
 		if _, err := exec.LookPath(sh); err != nil {
@@ -43,7 +43,7 @@ func TestWrappedScriptsRunUnchangedUnderShAndZsh(t *testing.T) {
 	}
 }
 
-func TestProbeReadsTheLoginPathPastBannerNoise(t *testing.T) {
+func TestProbeReadsPathPastBanner(t *testing.T) {
 	out := "Welcome!\n" + infoMark + "\nLinux\naarch64\n/home/u\n/tmp/\n8\n/bin/bash\n\nmotd " + pathMark + "/usr/bin:/home/u/.local/bin" + pathMark + "\n"
 	info, err := parseProbe(out)
 	if err != nil {
@@ -59,7 +59,7 @@ func TestProbeReadsTheLoginPathPastBannerNoise(t *testing.T) {
 	}
 }
 
-func TestProbeReadsTheLoginEnvironment(t *testing.T) {
+func TestProbeReadsLoginEnvironment(t *testing.T) {
 	env := "HOME=/home/u\nANTHROPIC_API_KEY=k1\nMULTI=a\nb\nPWD=/x\nSHLVL=2\nSSH_CONNECTION=1 2 3 4\n_=/usr/bin/env\n"
 	out := infoMark + "\nLinux\nx86_64\n/home/u\n/tmp\n4\n/bin/bash\n\n" + pathMark + "/usr/bin" + pathMark + "\n" +
 		envMark + base64.StdEncoding.EncodeToString([]byte(strings.ReplaceAll(env, `\n`, "\n"))) + envMark + "\n"
@@ -73,7 +73,7 @@ func TestProbeReadsTheLoginEnvironment(t *testing.T) {
 	}
 }
 
-func TestAStartLineTakesTheLoginEnvironmentFromItsFile(t *testing.T) {
+func TestStartLineTakesEnvFromFile(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "login.env")
 	if err := os.WriteFile(file, []byte(EnvFile([]string{"FOO=from login", "BAR=it's", "MULTI=a\nb", "1BAD=x"})), 0o600); err != nil {
 		t.Fatal(err)
@@ -171,7 +171,7 @@ func TestSSHHostRunsCommandsAndFiles(t *testing.T) {
 	}
 }
 
-func TestSSHProcessStreamsLinesAndEndsOnClose(t *testing.T) {
+func TestSSHProcessStreamsLines(t *testing.T) {
 	s := testSSH(t)
 	var mu sync.Mutex
 	var got []string
@@ -235,7 +235,7 @@ func TestSSHRelayReachesThisMac(t *testing.T) {
 	}
 }
 
-func TestAnSSHHostWithoutConnectionSharingRunsAndNoticesADrop(t *testing.T) {
+func TestSSHNoSharingNoticesDrop(t *testing.T) {
 	DirectDefault = true
 	t.Cleanup(func() { DirectDefault = runtime.GOOS == "windows" })
 	s := testSSH(t)
@@ -260,7 +260,7 @@ func TestAnSSHHostWithoutConnectionSharingRunsAndNoticesADrop(t *testing.T) {
 	}
 }
 
-func TestAWholeFileReadOverSSHIsNotCutShort(t *testing.T) {
+func TestWholeFileReadOverSSH(t *testing.T) {
 	s := testSSH(t)
 	ctx := context.Background()
 	tmp, err := s.TempFile(ctx, "sbbig-")
@@ -277,7 +277,7 @@ func TestAWholeFileReadOverSSHIsNotCutShort(t *testing.T) {
 	}
 }
 
-func TestAProcessEndedByAnIdleCloseIsLost(t *testing.T) {
+func TestIdleCloseLosesProcess(t *testing.T) {
 	var pids []string
 	t.Cleanup(func() {
 		if len(pids) > 0 {
@@ -309,7 +309,7 @@ func TestAProcessEndedByAnIdleCloseIsLost(t *testing.T) {
 	}
 }
 
-func TestThePidIsFoundAfterWarningsFromShellStartup(t *testing.T) {
+func TestPidFoundPastShellWarnings(t *testing.T) {
 	p := &sshProc{stderr: &Tail{Max: 4096}, pidSet: make(chan struct{})}
 	p.readStderr(strings.NewReader("zshenv: no such file\n" + pidMark + "4242\nreal error\n"))
 	<-p.pidSet
@@ -321,7 +321,7 @@ func TestThePidIsFoundAfterWarningsFromShellStartup(t *testing.T) {
 	}
 }
 
-func TestAWrappedScriptRunsWhereBase64DecodesOnlyWithCapitalD(t *testing.T) {
+func TestWrappedScriptBase64CapitalD(t *testing.T) {
 	bin := t.TempDir()
 	real, err := exec.LookPath("base64")
 	if err != nil {
@@ -339,7 +339,7 @@ func TestAWrappedScriptRunsWhereBase64DecodesOnlyWithCapitalD(t *testing.T) {
 	}
 }
 
-func TestAHostReconnectsAfterItsMasterWasKilledHard(t *testing.T) {
+func TestMasterKilledHostReconnects(t *testing.T) {
 	s := testSSH(t)
 	s.Begin()
 	waitFor := func(st State) {
@@ -363,7 +363,7 @@ func TestAHostReconnectsAfterItsMasterWasKilledHard(t *testing.T) {
 	}
 }
 
-func TestProbeTakesTheLoginPathFromTheLoginEnvironment(t *testing.T) {
+func TestProbePathFromLoginEnv(t *testing.T) {
 	env := "PATH=/usr/bin:/home/u/.local/bin\nHOME=/home/u\n"
 	out := infoMark + "\nLinux\nx86_64\n/home/u\n/tmp\n4\n/bin/bash\n\n" + envMark + base64.StdEncoding.EncodeToString([]byte(env)) + envMark + "\n"
 	info, err := parseProbe(out)
@@ -375,7 +375,7 @@ func TestProbeTakesTheLoginPathFromTheLoginEnvironment(t *testing.T) {
 	}
 }
 
-func TestAMasterLeftByASwitchboardThatIsGoneIsEnded(t *testing.T) {
+func TestStaleMasterIsEnded(t *testing.T) {
 	spec := os.Getenv("SWITCHBOARD_TEST_SSH")
 	if spec == "" {
 		t.Skip("SWITCHBOARD_TEST_SSH is not set")
@@ -408,7 +408,7 @@ func TestAMasterLeftByASwitchboardThatIsGoneIsEnded(t *testing.T) {
 	}
 }
 
-func TestALoginEnvironmentWithExportedFunctionsKeepsItsVariablesIntact(t *testing.T) {
+func TestLoginEnvKeepsExportedFuncs(t *testing.T) {
 	out := "PATH=/usr/bin:/bin\nHOME=/home/u\nBASH_FUNC_which%%=() {  echo hi\n}\nBASH_FUNC_module%%=() {  eval x\n}\nEDITOR=vi\n_=/usr/bin/env\n"
 	got := LoginEnv(out)
 	want := []string{"PATH=/usr/bin:/bin", "HOME=/home/u", "EDITOR=vi"}
@@ -417,7 +417,7 @@ func TestALoginEnvironmentWithExportedFunctionsKeepsItsVariablesIntact(t *testin
 	}
 }
 
-func TestACommandForTheUserToTypeWorksUnderAnyLoginShell(t *testing.T) {
+func TestTypedCommandWorksInAnyShell(t *testing.T) {
 	script := `cd /tmp && test -n "${SHELL:-sh}" && K=` + Quote("/tmp/my dir") + ` printenv K`
 	for _, sh := range []string{"sh", "bash", "zsh", "csh", "tcsh", "fish"} {
 		if _, err := exec.LookPath(sh); err != nil {
@@ -430,7 +430,7 @@ func TestACommandForTheUserToTypeWorksUnderAnyLoginShell(t *testing.T) {
 	}
 }
 
-func TestATimedCommandEndsAtItsTimeoutEvenWithChildren(t *testing.T) {
+func TestTimedCommandEndsAtTimeout(t *testing.T) {
 	start := time.Now()
 	_, err := (&Local{}).Run(context.Background(), Cmd{Argv: []string{"sh", "-c", "sleep 20 & sleep 30"}, Timeout: time.Second})
 	if d := time.Since(start); d > 5*time.Second {
@@ -441,7 +441,7 @@ func TestATimedCommandEndsAtItsTimeoutEvenWithChildren(t *testing.T) {
 	}
 }
 
-func TestACloseWhileConnectingLeavesNoConnectionRunning(t *testing.T) {
+func TestCloseWhileConnectingStops(t *testing.T) {
 	for _, direct := range []bool{false, true} {
 		DirectDefault = direct
 		t.Cleanup(func() { DirectDefault = runtime.GOOS == "windows" })

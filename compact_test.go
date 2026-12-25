@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"switchboard/driver"
 	"testing"
 	"time"
 )
@@ -41,8 +42,7 @@ func idleDispatcher(t *testing.T) (*Hub, *stubDriver) {
 	t.Cleanup(func() { clock = time.Now })
 	h := newHub(nil, "")
 	d := h.Dispatcher
-	drv := &stubDriver{}
-	d.drv = drv
+	drv := stubDispatcher(h)
 	d.Send("Plan the improbability drive")
 	endTurn(d)
 	d.mu.Lock()
@@ -53,7 +53,7 @@ func idleDispatcher(t *testing.T) (*Hub, *stubDriver) {
 	return h, drv
 }
 
-func TestIdleDispatcherCompactsOnceAndShowsANote(t *testing.T) {
+func TestIdleCompactOnceWithNote(t *testing.T) {
 	h, drv := idleDispatcher(t)
 	d := h.Dispatcher
 
@@ -70,10 +70,8 @@ func TestIdleDispatcherCompactsOnceAndShowsANote(t *testing.T) {
 		}
 	}
 
-	d.event(func() bool {
-		return claudeApply(d, nil, map[string]any{"type": "system", "subtype": "compact_boundary",
-			"compact_metadata": map[string]any{"trigger": "manual", "pre_tokens": 182000.0, "post_tokens": 11000.0}})
-	})
+	claudeSays(d, map[string]any{"type": "system", "subtype": "compact_boundary",
+		"compact_metadata": map[string]any{"trigger": "manual", "pre_tokens": 182000.0, "post_tokens": 11000.0}})
 	endTurn(d)
 	s := d.Snapshot()
 	if last := s.Entries[len(s.Entries)-1]; last.Kind != EntryNote || last.Text != "Compacted the conversation from 182k to 11k tokens" {
@@ -92,7 +90,7 @@ func TestIdleDispatcherCompactsOnceAndShowsANote(t *testing.T) {
 	}
 }
 
-func TestIdleCompactWaitsForSessionsTheDispatcherStarted(t *testing.T) {
+func TestIdleCompactWaitsForStarted(t *testing.T) {
 	h, drv := idleDispatcher(t)
 	mine, _ := h.New(Meta{Cwd: t.TempDir(), Mode: "default", Parent: "dispatcher"}, false)
 	users, _ := h.New(Meta{Cwd: t.TempDir(), Mode: "default"}, false)
@@ -118,7 +116,7 @@ func TestIdleCompactWaitsForSessionsTheDispatcherStarted(t *testing.T) {
 	}
 }
 
-func TestMessagesDuringIdleCompactionWaitForIt(t *testing.T) {
+func TestMessagesWaitForCompact(t *testing.T) {
 	h, drv := idleDispatcher(t)
 	d := h.Dispatcher
 	h.compactIdleDispatcher()
@@ -164,7 +162,7 @@ func TestReplayShowsCompactionAsANote(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "cmp.jsonl"), []byte(lines), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	claudeDriver{}.history(a)
+	driver.Claude{}.History(a)
 	var got []string
 	for _, e := range a.Entries {
 		got = append(got, e.Text)

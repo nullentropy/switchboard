@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"image"
 	"image/draw"
@@ -21,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"weak"
 
 	caution "github.com/nullentropy/caution"
 
@@ -39,10 +38,15 @@ type animation struct {
 }
 
 type imageAsset struct {
-	im   *widget.Image
-	once sync.Once
-	anim *animation
-	err  error
+	shown []weak.Pointer[widget.Image]
+	once  sync.Once
+	anim  *animation
+	err   error
+}
+
+type imageUse struct {
+	key string
+	of  weak.Pointer[widget.Image]
 }
 
 var imageAssets = struct {
@@ -53,39 +57,60 @@ var imageAssets = struct {
 
 func init() { http.HandleFunc(imageRoute, serveWidgetImage) }
 
-func imageKey(im *widget.Image) string {
-	sum := sha256.Sum256(im.Data)
-	return hex.EncodeToString(sum[:16])
+func assetFor(im *widget.Image) *imageAsset {
+	use := imageUse{im.Key, weak.Make(im)}
+	imageAssets.Lock()
+	defer imageAssets.Unlock()
+	a := imageAssets.byKey[use.key]
+	if a == nil {
+		a = &imageAsset{}
+		imageAssets.byKey[use.key] = a
+	}
+	if !slices.Contains(a.shown, use.of) {
+		a.shown = append(a.shown, use.of)
+		runtime.AddCleanup(im, dropImage, use)
+	}
+	return a
+}
+
+func dropImage(use imageUse) {
+	imageAssets.Lock()
+	defer imageAssets.Unlock()
+	a := imageAssets.byKey[use.key]
+	if a == nil {
+		return
+	}
+	a.shown = slices.DeleteFunc(a.shown, func(w weak.Pointer[widget.Image]) bool { return w == use.of })
+	if len(a.shown) == 0 {
+		delete(imageAssets.byKey, use.key)
+		imageAssets.frames = slices.DeleteFunc(imageAssets.frames, func(k string) bool { return k == use.key })
+	}
+}
+
+func (a *imageAsset) image() *widget.Image {
+	for _, w := range a.shown {
+		if im := w.Value(); im != nil {
+			return im
+		}
+	}
+	return nil
 }
 
 func imageSrc(im *widget.Image, frame int) string {
-	key := imageKey(im)
-	imageAssets.Lock()
-	if _, ok := imageAssets.byKey[key]; !ok {
-		imageAssets.byKey[key] = &imageAsset{im: im}
-	}
-	imageAssets.Unlock()
+	assetFor(im)
 	if frame < 0 {
-		return imageRoute + key
+		return imageRoute + im.Key
 	}
-	return imageRoute + key + "?frame=" + strconv.Itoa(frame)
+	return imageRoute + im.Key + "?frame=" + strconv.Itoa(frame)
 }
 
-func assetFor(im *widget.Image) *imageAsset {
-	key := imageKey(im)
-	imageSrc(im, -1)
-	imageAssets.Lock()
-	defer imageAssets.Unlock()
-	return imageAssets.byKey[key]
-}
-
-func (a *imageAsset) decode() (*animation, error) {
+func (a *imageAsset) decode(im *widget.Image) (*animation, error) {
 	a.once.Do(func() {
-		if a.im.Type == "image/gif" {
-			a.anim, a.err = decodeGIF(a.im.Data)
+		if im.Type == "image/gif" {
+			a.anim, a.err = decodeGIF(im.Data)
 			return
 		}
-		img, _, err := image.Decode(bytes.NewReader(a.im.Data))
+		img, _, err := image.Decode(bytes.NewReader(im.Data))
 		if err != nil {
 			a.err = err
 			return
@@ -98,51 +123,47 @@ func (a *imageAsset) decode() (*animation, error) {
 	return a.anim, a.err
 }
 
-func (a *imageAsset) keepDecoded(key string) {
+func keepDecoded(key string) {
 	imageAssets.Lock()
 	defer imageAssets.Unlock()
-	for i, k := range imageAssets.frames {
-		if k == key {
-			imageAssets.frames = append(imageAssets.frames[:i:i], imageAssets.frames[i+1:]...)
-			break
-		}
-	}
-	imageAssets.frames = append(imageAssets.frames, key)
+	imageAssets.frames = append(slices.DeleteFunc(imageAssets.frames, func(k string) bool { return k == key }), key)
 	if len(imageAssets.frames) > gifsKept {
 		if old := imageAssets.byKey[imageAssets.frames[0]]; old != nil {
-			imageAssets.byKey[imageAssets.frames[0]] = &imageAsset{im: old.im}
+			imageAssets.byKey[imageAssets.frames[0]] = &imageAsset{shown: old.shown}
 		}
 		imageAssets.frames = imageAssets.frames[1:]
 	}
 }
 
 func imageFrames(im *widget.Image) (*animation, error) {
-	a := assetFor(im)
-	anim, err := a.decode()
+	anim, err := assetFor(im).decode(im)
 	if err == nil {
-		a.keepDecoded(imageKey(im))
+		keepDecoded(im.Key)
 	}
 	return anim, err
 }
 
 func serveWidgetImage(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimPrefix(r.URL.Path, imageRoute)
+	var im *widget.Image
 	imageAssets.Lock()
-	a := imageAssets.byKey[key]
+	if a := imageAssets.byKey[key]; a != nil {
+		im = a.image()
+	}
 	imageAssets.Unlock()
-	if a == nil {
+	if im == nil {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Cache-Control", "max-age=31536000, immutable")
 	frame := r.URL.Query().Get("frame")
-	if frame == "" && a.im.Type != "image/webp" {
-		w.Header().Set("Content-Type", a.im.Type)
-		_, _ = w.Write(a.im.Data)
+	if frame == "" && im.Type != "image/webp" {
+		w.Header().Set("Content-Type", im.Type)
+		_, _ = w.Write(im.Data)
 		return
 	}
 	n, _ := strconv.Atoi(frame)
-	anim, err := imageFrames(a.im)
+	anim, err := imageFrames(im)
 	if err != nil || n < 0 || n >= len(anim.frames) {
 		http.NotFound(w, r)
 		return
@@ -288,17 +309,17 @@ func readImageWithin(im *widget.Image, roots []string) error {
 
 const imageCardInset = 40
 
-func (f *focusView) imageWidget(w *widget.Widget) *caution.Node {
+func (f *focusView) imageWidget(w *widget.Widget) *caution.StackNode {
 	im := w.Image
 	avail := 640.0
 	if f.v.s != nil {
 		avail = max(120, f.inlineW()-imageCardInset)
 	}
 	iw, ih := imageFit(float64(im.W), float64(im.H), avail, im.MaxHeight)
-	img := caution.Image(imageSrc(im, -1)).W(iw).H(ih).Anchor(fill())
+	img := caution.Image(imageSrc(im, -1)).Width(iw).Height(ih).Anchor(fill())
 	f.v.playGIF(img, im)
-	open := caution.Glass().Anchor(fill()).Tip("Open larger").OnPick(func(_, _ float64, _ *caution.Node) { f.v.openImage(w) })
-	col := caution.VStack().Gap(6).Kids(caution.Panel().W(iw).H(ih).Kids(img, open))
+	open := caution.Glass().Anchor(fill()).Tip("Open larger").OnPick(func(_, _ float64, _ caution.Node) { f.v.openImage(w) })
+	col := caution.VStack().Gap(6).Kids(caution.Panel().Width(iw).Height(ih).Kids(img, open))
 	if im.Caption != "" {
 		col.Add(wtext(im.Caption, 12, "$inkDim", false))
 	}
@@ -319,7 +340,7 @@ func (v *View) openImage(w *widget.Widget) {
 		title = filepath.Base(im.Path)
 	}
 	iw, ih := imageFit(float64(im.W), float64(im.H), max(120, vw-120), max(80, vh-200))
-	img := caution.Image(imageSrc(im, -1)).W(iw).H(ih).Anchor(caution.A{CenterX: px(0), Top: px(16)})
+	img := caution.Image(imageSrc(im, -1)).Width(iw).Height(ih).Anchor(caution.A{CenterX: px(0), Top: px(16)})
 	v.playGIF(img, im)
 	v.showDialog(caution.Dialog(title).CardSize(max(320, iw+40), ih+110).Kids(img,
 		caution.HStack().Anchor(caution.A{Right: px(20), Bottom: px(20)}).Kids(
@@ -328,13 +349,13 @@ func (v *View) openImage(w *widget.Widget) {
 
 type gifPlayer struct {
 	v      *View
-	img    *caution.Node
+	img    *caution.ImageNode
 	srcs   []string
 	delays []time.Duration
 	i      int
 }
 
-func (v *View) playGIF(img *caution.Node, im *widget.Image) {
+func (v *View) playGIF(img *caution.ImageNode, im *widget.Image) {
 	if v.s == nil || im.Type != "image/gif" {
 		return
 	}
@@ -377,7 +398,7 @@ func (p *gifPlayer) step() {
 	p.after(p.delays[p.i])
 }
 
-func under(n, top *caution.Node) bool {
+func under(n caution.Node, top *caution.DockNode) bool {
 	for ; n != nil; n = n.Parent() {
 		if n == top {
 			return true

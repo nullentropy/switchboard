@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestThePRSummaryHasTheGoalPromptsFilesNotesAndCost(t *testing.T) {
+func TestPRSummaryContents(t *testing.T) {
 	s := Snapshot{
 		Meta: Meta{Title: "Fix the Improbability Drive", Goal: "Steal the Heart of Gold", Brief: "Make the drive improbable again"},
 		Entries: []Entry{
@@ -39,7 +39,7 @@ func TestThePRSummaryHasTheGoalPromptsFilesNotesAndCost(t *testing.T) {
 	}
 }
 
-func TestTheDispatcherCanFetchASessionsPRSummary(t *testing.T) {
+func TestDispatcherFetchesPRSummary(t *testing.T) {
 	h := newHub(nil, "")
 	wallSession(t, h, Meta{Title: "Zaphod", Cwd: t.TempDir(), Goal: "Steal the Heart of Gold", Cost: costOf(1)})
 	out, err := (&mcpServer{hub: h}).call("session_summary", map[string]any{"session": "Zaphod"})

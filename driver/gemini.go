@@ -1,4 +1,4 @@
-package main
+package driver
 
 import (
 	"encoding/json"
@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"switchboard/attach"
+	"switchboard/hostd"
 )
 
-type geminiDriver struct {
+type Gemini struct {
 	msg     strings.Builder
 	loading bool
 	intro   string
@@ -38,29 +41,27 @@ func geminiServers(url string, http bool) []any {
 	return []any{map[string]any{"type": "http", "name": "switchboard", "url": url, "headers": []any{}}}
 }
 
-func (d *geminiDriver) launch(a *Agent) (*proc, error) {
-	a.mu.Lock()
-	m := a.Meta
-	a.mu.Unlock()
-	if err := checkBinOn(a.hub, m.Host, m.Account, "gemini"); err != nil {
+func (d *Gemini) Launch(s Session) (*Proc, error) {
+	m := config(s)
+	if err := s.CheckBin("gemini"); err != nil {
 		return nil, err
 	}
 	args := []string{"--acp"}
 	if m.Model != "" {
 		args = append(args, "-m", m.Model)
 	}
-	mcpURL := a.hub.sessionMCPURL(a)
-	p, err := startProc(a, a.hub.binFor(m.Host, "gemini"), args, func(p *proc, line []byte) {
+	mcpURL := s.MCPURL()
+	p, err := StartProc(s, s.Bin("gemini"), args, func(p *Proc, line []byte) {
 		if msg, ok := p.route(line); ok {
-			d.handle(a, p, msg)
+			d.handle(s, p, msg)
 		}
 	})
 	if err != nil {
 		return nil, err
 	}
 	p.rpcTag = true
-	fail := func(err error) (*proc, error) {
-		p.stop()
+	fail := func(err error) (*Proc, error) {
+		p.Stop()
 		return nil, err
 	}
 	raw, err := p.call("initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{},
@@ -75,28 +76,22 @@ func (d *geminiDriver) launch(a *Agent) (*proc, error) {
 			} `json:"mcpCapabilities"`
 		} `json:"agentCapabilities"`
 	}
-	_ = json.Unmarshal(raw, &caps)
+	readJSON("gemini initialize", raw, &caps)
 	servers := geminiServers(mcpURL, caps.Agent.MCP.HTTP)
 	session := m.Thread
 	if session != "" {
-		a.mu.Lock()
-		cur := a.Entries
-		a.Entries = nil
-		a.replaying = true
+		s.Lock()
+		restore := s.Stash()
+		s.SetReplaying(true)
 		d.loading = true
-		a.mu.Unlock()
+		s.Unlock()
 		_, err := p.call("session/load", map[string]any{"sessionId": session, "cwd": m.Cwd, "mcpServers": servers}, 120*time.Second)
-		a.mu.Lock()
-		d.flush(a)
+		s.Lock()
+		d.flush(s)
 		d.loading = false
-		a.replaying = false
-		if len(cur) <= 1 {
-			a.Entries = append(a.Entries, cur...)
-		} else {
-			a.Entries = cur
-		}
-		a.toolIdx = map[string]int{}
-		a.mu.Unlock()
+		s.SetReplaying(false)
+		restore()
+		s.Unlock()
 		if err != nil {
 			session = ""
 		}
@@ -106,7 +101,7 @@ func (d *geminiDriver) launch(a *Agent) (*proc, error) {
 		if err != nil {
 			if strings.Contains(err.Error(), "missing or not configured") || strings.Contains(err.Error(), "auth") {
 				if m.Host != "" {
-					return fail(fmt.Errorf("Gemini is not logged in on %s. Run `%s` in a terminal once to log in, or set GEMINI_API_KEY in the host's shell profile, then send again.", m.Host, terminal(m.Host, "gemini")))
+					return fail(fmt.Errorf("Gemini is not logged in on %s. Run `%s` in a terminal once to log in, or set GEMINI_API_KEY in the host's shell profile, then send again.", m.Host, s.Terminal("gemini")))
 				}
 				return fail(errors.New("Gemini is not logged in. Run `gemini` in a terminal once to log in, or set GEMINI_API_KEY, then send again."))
 			}
@@ -115,29 +110,24 @@ func (d *geminiDriver) launch(a *Agent) (*proc, error) {
 		var res struct {
 			SessionID string `json:"sessionId"`
 		}
-		_ = json.Unmarshal(raw, &res)
-		if res.SessionID == "" {
+		if !readJSON("gemini session/new", raw, &res) || res.SessionID == "" {
 			return fail(errors.New("Gemini returned no session"))
 		}
 		session = res.SessionID
-		if a == a.hub.Dispatcher {
-			d.intro = dispatcherPrompt
-		} else {
-			d.intro = a.hub.sessionInstructions(m, len(servers) > 0)
-		}
+		d.intro = s.Instructions(len(servers) > 0)
 	}
-	a.noteMemoryTool(len(servers) > 0)
-	a.mu.Lock()
-	a.Meta.Thread = session
-	a.mu.Unlock()
-	go a.hub.save()
+	s.NoteMemoryTool(len(servers) > 0)
+	s.Lock()
+	s.SetThread(session)
+	s.Unlock()
+	go s.Save()
 	if mode := geminiMode(m.Mode); mode != "default" {
 		if _, err := p.call("session/set_mode", map[string]any{"sessionId": session, "modeId": mode}, 30*time.Second); err != nil {
-			if m.About != nil {
+			if m.ReadOnly {
 				return fail(errors.New("Gemini would not switch to plan mode, so this conversation could edit files. It was not started."))
 			}
-			a.event(func() bool {
-				a.addEntry(Entry{Kind: EntryError, Text: "Gemini would not switch to " + mode + " here, so it asks first. Gemini only allows that mode in a folder you have trusted in the gemini CLI."})
+			s.Event(func() bool {
+				s.AddError("Gemini would not switch to " + mode + " here, so it asks first. Gemini only allows that mode in a folder you have trusted in the gemini CLI.")
 				return true
 			})
 		}
@@ -145,10 +135,10 @@ func (d *geminiDriver) launch(a *Agent) (*proc, error) {
 	return p, nil
 }
 
-func (d *geminiDriver) send(a *Agent, text string, imgs []Image) error {
-	a.mu.Lock()
-	session, p := a.Meta.Thread, a.p
-	a.mu.Unlock()
+func (d *Gemini) Send(s Session, text string, imgs []attach.Image) error {
+	s.Lock()
+	session, p := s.Config().Thread, s.Proc()
+	s.Unlock()
 	if d.intro != "" {
 		text, d.intro = d.intro+"\n\n"+text, ""
 	}
@@ -156,18 +146,18 @@ func (d *geminiDriver) send(a *Agent, text string, imgs []Image) error {
 	go func() {
 		raw, err := p.call("session/prompt", map[string]any{"sessionId": session,
 			"prompt": prompt}, 24*time.Hour)
-		d.promptDone(a, raw, err)
+		d.promptDone(s, raw, err)
 	}()
 	return nil
 }
 
-func (d *geminiDriver) promptDone(a *Agent, raw json.RawMessage, err error) {
+func (d *Gemini) promptDone(s Session, raw json.RawMessage, err error) {
 	var res struct {
 		StopReason string `json:"stopReason"`
 	}
-	_ = json.Unmarshal(raw, &res)
-	a.event(func() bool {
-		d.flush(a)
+	readJSON("gemini session/prompt", raw, &res)
+	s.Event(func() bool {
+		d.flush(s)
 		errText := ""
 		switch {
 		case err != nil && errors.Is(err, errExited):
@@ -181,22 +171,21 @@ func (d *geminiDriver) promptDone(a *Agent, raw json.RawMessage, err error) {
 		case res.StopReason == "refusal":
 			errText = "Gemini refused."
 		}
-		a.turnEnd(errText)
+		s.TurnEnd(errText)
 		return true
 	})
 }
 
-func (d *geminiDriver) interrupt(a *Agent) {
-	a.mu.Lock()
-	session, p := a.Meta.Thread, a.p
+func (d *Gemini) Interrupt(s Session) {
+	s.Lock()
+	session, p := s.Config().Thread, s.Proc()
 	var asks []*geminiAsk
-	for _, pd := range a.Pending {
-		if g, ok := pd.raw.(*geminiAsk); ok {
+	for _, a := range s.DropAsks() {
+		if g, ok := a.raw.(*geminiAsk); ok {
 			asks = append(asks, g)
 		}
 	}
-	a.Pending = nil
-	a.mu.Unlock()
+	s.Unlock()
 	if p == nil {
 		return
 	}
@@ -206,22 +195,22 @@ func (d *geminiDriver) interrupt(a *Agent) {
 	_ = p.notify("session/cancel", map[string]any{"sessionId": session})
 }
 
-func (d *geminiDriver) setMode(a *Agent, mode string) {
-	a.mu.Lock()
-	session, p := a.Meta.Thread, a.p
-	a.mu.Unlock()
+func (d *Gemini) SetMode(s Session, mode string) {
+	s.Lock()
+	session, p := s.Config().Thread, s.Proc()
+	s.Unlock()
 	if p != nil && session != "" {
 		go p.call("session/set_mode", map[string]any{"sessionId": session, "modeId": geminiMode(mode)}, 30*time.Second)
 	}
 }
 
-func (d *geminiDriver) setEffort(a *Agent, effort string) {}
+func (d *Gemini) SetEffort(s Session, effort string) {}
 
-func (d *geminiDriver) history(a *Agent) {}
+func (d *Gemini) History(s Session) {}
 
-func (d *geminiDriver) flush(a *Agent) {
+func (d *Gemini) flush(s Session) {
 	if d.msg.Len() > 0 {
-		a.say(d.msg.String())
+		s.Say(d.msg.String())
 		d.msg.Reset()
 	}
 }
@@ -234,15 +223,15 @@ func geminiTool(call map[string]any) (name, sum, station string) {
 		l, _ := locs[0].(map[string]any)
 		path, _ = l["path"].(string)
 	}
-	target := oneLine(title)
+	target := OneLine(title)
 	if path != "" {
-		target = shortPath(path)
+		target = ShortPath(path)
 	}
 	switch kind {
 	case "read":
 		return "Read", target, "Read"
 	case "search":
-		return "Grep", oneLine(title), "Read"
+		return "Grep", OneLine(title), "Read"
 	case "edit":
 		return "Edit", target, "Code"
 	case "delete":
@@ -250,13 +239,13 @@ func geminiTool(call map[string]any) (name, sum, station string) {
 	case "move":
 		return "Move", target, "Code"
 	case "execute":
-		return "Bash", oneLine(title), commandStation(title)
+		return "Bash", OneLine(title), commandStation(title)
 	case "fetch":
-		return "WebFetch", oneLine(title), "Read"
+		return "WebFetch", OneLine(title), "Read"
 	case "think":
-		return "Agent", oneLine(title), "Think"
+		return "Agent", OneLine(title), "Think"
 	}
-	return "Tool", oneLine(title), "Run"
+	return "Tool", OneLine(title), "Run"
 }
 
 func geminiContent(call map[string]any) string {
@@ -275,13 +264,13 @@ func geminiContent(call map[string]any) string {
 	return b.String()
 }
 
-func (d *geminiDriver) handle(a *Agent, p *proc, msg rpcMsg) {
+func (d *Gemini) handle(s Session, p *Proc, msg rpcMsg) {
 	var params map[string]any
-	_ = json.Unmarshal(msg.Params, &params)
+	readJSON("gemini "+msg.Method, msg.Params, &params)
 	switch msg.Method {
 	case "session/update":
 		up, _ := params["update"].(map[string]any)
-		a.event(func() bool { return d.update(a, up) })
+		s.Event(func() bool { return d.update(s, up) })
 	case "session/request_permission":
 		call, _ := params["toolCall"].(map[string]any)
 		name, sum, _ := geminiTool(call)
@@ -295,11 +284,11 @@ func (d *geminiDriver) handle(a *Agent, p *proc, msg rpcMsg) {
 				canAlways = true
 			}
 		}
-		pd := &Pending{ReqID: string(msg.ID), Tool: name, Summary: sum, CanAlways: canAlways, raw: ask}
+		a := Ask{ReqID: string(msg.ID), Tool: name, Summary: sum, CanAlways: canAlways, raw: ask}
 		if name == "Bash" {
-			pd.Input = map[string]any{"command": sum}
+			a.Input = map[string]any{"command": sum}
 		}
-		a.event(func() bool { d.flush(a); a.ask(pd); return true })
+		s.Event(func() bool { d.flush(s); s.Ask(a); return true })
 	default:
 		if len(msg.ID) > 0 {
 			_ = p.replyError(msg.ID, "switchboard does not handle "+msg.Method)
@@ -307,7 +296,7 @@ func (d *geminiDriver) handle(a *Agent, p *proc, msg rpcMsg) {
 	}
 }
 
-func (d *geminiDriver) update(a *Agent, up map[string]any) bool {
+func (d *Gemini) update(s Session, up map[string]any) bool {
 	kind, _ := up["sessionUpdate"].(string)
 	text := func() string {
 		c, _ := up["content"].(map[string]any)
@@ -317,10 +306,12 @@ func (d *geminiDriver) update(a *Agent, up map[string]any) bool {
 	switch kind {
 	case "user_message_chunk":
 		if d.loading {
-			d.flush(a)
-			if e, ok := geminiReplayUser(up["content"]); ok {
-				e.Text = strings.TrimPrefix(e.Text, dispatcherPrompt+"\n\n")
-				a.addEntry(e)
+			d.flush(s)
+			if t, imgs, ok := geminiReplayUser(up["content"]); ok {
+				if s.Dispatcher() {
+					t = strings.TrimPrefix(t, s.Instructions(true)+"\n\n")
+				}
+				s.AddUser(t, imgs)
 			}
 		}
 		return false
@@ -329,46 +320,46 @@ func (d *geminiDriver) update(a *Agent, up map[string]any) bool {
 			d.msg.Reset()
 		}
 		d.msg.WriteString(text())
-		if !a.replaying && a.Activity != "Writing" {
-			a.Activity = "Writing"
-			a.live()
+		if !s.Replaying() && s.Doing() != "Writing" {
+			s.SetDoing("Writing")
+			s.Live()
 			return true
 		}
 		return false
 	case "agent_thought_chunk":
-		d.flush(a)
-		if a.Activity != "Thinking" {
-			a.think()
+		d.flush(s)
+		if s.Doing() != "Thinking" {
+			s.Think()
 			return true
 		}
 		return false
 	case "tool_call":
-		d.flush(a)
+		d.flush(s)
 		id, _ := up["toolCallId"].(string)
 		name, sum, station := geminiTool(up)
-		if _, ok := a.toolIdx[id]; !ok {
-			a.toolStart(id, name, sum, station)
+		if _, _, ok := s.Tool(id); !ok {
+			s.ToolStart(id, name, sum, station)
 		}
-		return d.finish(a, id, up) || true
+		return d.finish(s, id, up) || true
 	case "tool_call_update":
 		id, _ := up["toolCallId"].(string)
-		return d.finish(a, id, up)
+		return d.finish(s, id, up)
 	}
 	return false
 }
 
-func (d *geminiDriver) finish(a *Agent, id string, up map[string]any) bool {
+func (d *Gemini) finish(s Session, id string, up map[string]any) bool {
 	status, _ := up["status"].(string)
 	if status != "completed" && status != "failed" {
 		return false
 	}
-	a.setDiff(id, geminiDiffs(up))
-	return a.toolEnd(id, geminiContent(up), status == "failed")
+	s.SetDiff(id, GeminiDiffs(up))
+	return s.ToolEnd(id, geminiContent(up), status == "failed")
 }
 
-func (d *geminiDriver) answer(a *Agent, pd *Pending, allow, always bool, _ map[string]string, _ string) {
-	ask, _ := pd.raw.(*geminiAsk)
-	p := a.proc()
+func (d *Gemini) Answer(s Session, a *Ask, allow, always bool, _ map[string]string, _ string) {
+	ask, _ := a.raw.(*geminiAsk)
+	p := proc(s)
 	if ask == nil || p == nil {
 		return
 	}
@@ -388,4 +379,51 @@ func (d *geminiDriver) answer(a *Agent, pd *Pending, allow, always bool, _ map[s
 		}
 	}
 	_ = p.reply(ask.id, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
+}
+
+func (d *Gemini) AdoptLines(s Session, lines []hostd.LogLine, read func([]byte), lostUpTo int) func([]byte) {
+	prompts, load := map[string]bool{}, ""
+	for _, l := range lines {
+		var m struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		if !l.In || json.Unmarshal(l.Data, &m) != nil {
+			continue
+		}
+		switch m.Method {
+		case "session/prompt":
+			prompts[string(m.ID)] = true
+		case "session/load":
+			load = string(m.ID)
+		}
+	}
+	if load != "" {
+		s.Lock()
+		d.loading = true
+		s.Unlock()
+	}
+	return func(line []byte) {
+		var m rpcMsg
+		if json.Unmarshal(line, &m) == nil && m.Method == "" && len(m.ID) > 0 {
+			id := string(m.ID)
+			switch {
+			case prompts[id] || lostPrompt(id, lostUpTo) && promptResult(m.Result):
+				var err error
+				if m.Error != nil {
+					err = errors.New(m.Error.Message)
+				}
+				d.promptDone(s, m.Result, err)
+				return
+			case id == load:
+				s.Event(func() bool {
+					d.flush(s)
+					d.loading = false
+					return true
+				})
+				return
+			}
+		}
+		read(line)
+	}
 }

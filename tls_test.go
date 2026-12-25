@@ -89,7 +89,7 @@ func TestPlainHTTPRefused(t *testing.T) {
 	if err := b.useTLS("", "", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	go caution.ServeOpts(b.addr, func(*caution.Session) *caution.Node { return nil }, b.opts)
+	go caution.ServeOpts(b.addr, func(*caution.Session) caution.Node { return nil }, b.opts)
 	for deadline := time.Now().Add(5 * time.Second); ; {
 		c, err := net.Dial("tcp", b.addr)
 		if err == nil {

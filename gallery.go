@@ -57,7 +57,10 @@ func parseGallery(data []byte) (gallery, error) {
 	var g gallery
 	for _, raw := range idx.Themes {
 		var m galleryMeta
-		_ = json.Unmarshal(raw, &m)
+		if err := json.Unmarshal(raw, &m); err != nil {
+			log.Printf("gallery theme: unreadable JSON: %v", err)
+			continue
+		}
 		t, err := parseThemeFile(galleryBase, raw)
 		if err != nil {
 			log.Printf("gallery theme %s: %v", m.ID, err)
@@ -67,7 +70,10 @@ func parseGallery(data []byte) (gallery, error) {
 	}
 	for _, raw := range idx.Animations {
 		var m galleryMeta
-		_ = json.Unmarshal(raw, &m)
+		if err := json.Unmarshal(raw, &m); err != nil {
+			log.Printf("gallery animation: unreadable JSON: %v", err)
+			continue
+		}
 		name, def, err := parseSpriteFile(raw)
 		if err != nil {
 			log.Printf("gallery animation %s: %v", m.ID, err)
@@ -223,6 +229,9 @@ func buildGalleryIndex(dir string) error {
 	if idx.Animations == nil {
 		idx.Animations = []map[string]any{}
 	}
-	b, _ := json.MarshalIndent(idx, "", "  ")
+	b, err := json.MarshalIndent(idx, "", "  ")
+	if err != nil {
+		return err
+	}
 	return os.WriteFile(filepath.Join(dir, "index.json"), append(b, '\n'), 0o644)
 }

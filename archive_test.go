@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -42,7 +43,8 @@ func TestCleanUpMode(t *testing.T) {
 		y, _ := h.New(Meta{Title: "y", Cwd: t.TempDir(), Mode: "default"}, false)
 		setState(x, Done)
 		setState(y, Done)
-		h.cleanWall()
+		p := h.cleanupPlan()
+		h.cleanRows(slices.DeleteFunc(p.rows, func(r cleanRow) bool { return !r.clear() }), p.archive)
 		want := map[string]int{"": 2, "remove": 0}[mode]
 		if len(h.Agents()) != 0 || len(h.Archived()) != want {
 			t.Errorf("mode %q: wall %d, archived %d, want archived %d", mode, len(h.Agents()), len(h.Archived()), want)

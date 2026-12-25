@@ -9,7 +9,7 @@ import (
 	"switchboard/hostd"
 )
 
-func TestSignInFixesAreCommandsThatReachTheHost(t *testing.T) {
+func TestSignInFixesReachHost(t *testing.T) {
 	ct := host.NewDocker("ct", "", "box", "dev", "")
 	hosts.put(hostd.NewHost("ct", ct, "", nil))
 	hosts.put(host.NewSSH("ws", "cs.ws", []string{"-F", "/sb/ssh/config"}))

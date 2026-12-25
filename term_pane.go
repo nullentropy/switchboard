@@ -17,14 +17,14 @@ const termLabel = "Terminal"
 
 type sessionTerm struct {
 	w    *term.Window
-	node *caution.Node
+	node caution.Node
 	opts term.Options
 }
 
 type termPane struct {
 	f          *focusView
-	chip, node *caution.Node
-	hold       *caution.Node
+	chip, node *caution.PanelNode
+	hold       *caution.PanelNode
 	w          float64
 }
 
@@ -33,7 +33,7 @@ var termFonts = sync.OnceValue(func() []string { return term.LoadFonts(term.Defa
 func termDir(m Meta) string { return cmp.Or(m.Worktree, m.Cwd) }
 
 func (v *View) termAllowed(a *Agent) bool {
-	m := a.Snapshot().Meta
+	m := a.meta()
 	return a != v.hub.Dispatcher && m.Host == "" && m.Cloud == nil && termDir(m) != ""
 }
 
@@ -46,19 +46,19 @@ func loginShell() []string {
 }
 
 func newTermPane(f *focusView) *termPane {
-	p := &termPane{f: f, chip: caution.Panel().H(28).W(0)}
+	p := &termPane{f: f, chip: caution.Panel().Height(28).Width(0)}
 	if !f.v.termAllowed(f.a) {
 		return p
 	}
 	p.w = textW(termLabel, 12, false) + 40
-	p.chip.W(p.w).Clips().Radius(7).Bg("$panelAlt").Border("$edgeSoft", 1).Kids(
+	p.chip.Width(p.w).Clips().Radius(7).Bg("$panelAlt").Border("$edgeSoft", 1).Kids(
 		caution.HStack().Gap(6).Align("center").Anchor(caution.A{Left: px(9), CenterY: px(0)}).Kids(
 			icon(icTerminal, 13, "$inkDim"),
 			caution.Label(termLabel).FontSize(12).Weight(550).Color("$inkDim"),
 		),
 		caution.Glass().HoverFill("$hover").Anchor(fill()).
 			Tip("A shell in this session's folder ("+platform.ModLabel+"T)").
-			OnPick(func(_, _ float64, _ *caution.Node) { p.toggle() }),
+			OnPick(func(_, _ float64, _ caution.Node) { p.toggle() }),
 	)
 	return p
 }
@@ -82,11 +82,9 @@ func (p *termPane) open() {
 	if p.node == nil {
 		p.build()
 	}
-	f.chg.close()
-	f.web.close()
 	st.node.Remove()
 	p.hold.Add(st.node)
-	f.node.Add(p.node)
+	f.showPane(p, p.node)
 	st.w.Step(0)
 	f.v.syncMenus()
 }
@@ -102,8 +100,8 @@ func (p *termPane) close() {
 
 func (p *termPane) build() {
 	f := p.f
-	m := f.a.Snapshot().Meta
-	top := caution.Panel().Dock("top").H(changesTopH).Bg("$titlebar").Kids(
+	m := f.a.meta()
+	top := caution.Panel().Dock("top").Height(changesTopH).Bg("$titlebar").Kids(
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(14), CenterY: px(0)}).Kids(
 			iconButton(icBack, "Back to the conversation", p.close)),
 		caution.VStack().Gap(3).Anchor(caution.A{Left: px(58), Right: px(14), CenterY: px(0)}).Kids(
@@ -113,30 +111,29 @@ func (p *termPane) build() {
 	)
 	p.hold = caution.Panel().Dock("fill").Clips()
 	p.node = caution.Panel().Bg("$bg").Anchor(fill()).Kids(
-		caution.DockPanel().Anchor(fill()).Kids(
+		caution.Dock().Anchor(fill()).Kids(
 			top,
-			caution.Panel().Dock("top").H(1).Bg("$edgeSoft"),
+			caution.Panel().Dock("top").Height(1).Bg("$edgeSoft"),
 			p.hold,
 		),
 	)
 }
 
 func (v *View) sessionTerm(a *Agent) *sessionTerm {
-	if st := v.terms[a]; st != nil {
+	if st := v.term.open[a]; st != nil {
 		return st
 	}
-	if v.terms == nil {
-		v.terms = map[*Agent]*sessionTerm{}
+	if v.term.open == nil {
+		v.term.open = map[*Agent]*sessionTerm{}
 	}
 	tokens := themeTokens(v.set, v.set.Theme)
-	st := &sessionTerm{opts: term.Options{Argv: loginShell(), Dir: termDir(a.Snapshot().Meta)}}
+	st := &sessionTerm{opts: term.Options{Argv: loginShell(), Dir: termDir(a.meta())}}
 	st.w = term.NewWindow(v.s, term.WindowOptions{
-		Fonts: termFonts(), FontSize: cmp.Or(v.termSize, term.DefaultFontSize), Look: v.termLook,
-		// the window paints its Bg into the session's "bg" token, so it must match the theme
+		Fonts: termFonts(), FontSize: cmp.Or(v.term.size, term.DefaultFontSize), Look: v.term.look,
 		Fg: tokens["ink"], Bg: tokens["bg"],
 		OnEmpty: func() {
-			if v.terms[a] == st {
-				delete(v.terms, a)
+			if v.term.open[a] == st {
+				delete(v.term.open, a)
 			}
 			if f := v.focus; f != nil && f.a == a && f.term.isOpen() {
 				f.term.close()
@@ -145,38 +142,36 @@ func (v *View) sessionTerm(a *Agent) *sessionTerm {
 		OnChange: func() {
 			st.fit()
 			v.restoreLook()
-			if v.termMenu {
+			if v.term.menu {
 				v.setMenus()
 			}
 		},
 	})
 	st.node = st.w.Node()
-	v.terms[a] = st
+	v.term.open[a] = st
 	st.w.Open(st.opts)
 	return st
 }
 
-// the window keeps a 32px tab strip above the grid even with one tab
 func (st *sessionTerm) fit() {
 	top := -32.0
 	if len(st.w.Tabs()) > 1 {
 		top = 0
 	}
-	st.node.Anchor(caution.A{Left: px(0), Right: px(0), Top: px(top), Bottom: px(0)})
+	st.node.Base().Anchor(caution.A{Left: px(0), Right: px(0), Top: px(top), Bottom: px(0)})
 }
 
-// term.Window sets the window title and the theme's bg as its shell changes them
 func (v *View) restoreLook() {
 	v.s.SetTheme(themeTokens(v.set, v.set.Theme))
 	v.s.SetTitle(v.winTitle)
 }
 
 func (v *View) dropTerm(a *Agent) {
-	st := v.terms[a]
+	st := v.term.open[a]
 	if st == nil {
 		return
 	}
-	delete(v.terms, a)
+	delete(v.term.open, a)
 	if f := v.focus; f != nil && f.a == a && f.term.isOpen() {
 		f.term.close()
 	}
@@ -194,8 +189,8 @@ func (v *View) openTerm() {
 func (v *View) termOpen() bool { return v.focus != nil && v.focus.term.isOpen() }
 
 func (v *View) syncMenus() {
-	if open := v.termOpen(); open != v.termMenu {
-		v.termMenu = open
+	if open := v.termOpen(); open != v.term.menu {
+		v.term.menu = open
 		v.setMenus()
 	}
 }
@@ -210,7 +205,7 @@ func (v *View) termMenus() []caution.Menu {
 	if !v.termOpen() {
 		return nil
 	}
-	st := v.terms[v.focus.a]
+	st := v.term.open[v.focus.a]
 	if st == nil {
 		return nil
 	}
@@ -228,20 +223,20 @@ func (v *View) termMenus() []caution.Menu {
 			{Title: "Settings…", OnPick: v.openSettings},
 		}},
 		{Title: "Shell", Items: []caution.MenuItem{
-			{Title: "New Tab", Key: "cmd+t", OnPick: func() { w.Open(st.opts) }},
-			{Title: "Close Tab", Key: "cmd+w", OnPick: active(w.Close)},
+			{Title: "New Tab", Shortcut: "cmd+t", OnPick: func() { w.Open(st.opts) }},
+			{Title: "Close Tab", Shortcut: "cmd+w", OnPick: active(w.Close)},
 			{Sep: true},
-			{Title: "Next Tab", Key: "cmd+shift+]", OnPick: func() { w.Step(1) }},
-			{Title: "Previous Tab", Key: "cmd+shift+[", OnPick: func() { w.Step(-1) }},
+			{Title: "Next Tab", Shortcut: "cmd+shift+]", OnPick: func() { w.Step(1) }},
+			{Title: "Previous Tab", Shortcut: "cmd+shift+[", OnPick: func() { w.Step(-1) }},
 		}},
 		{Title: "Edit", Items: []caution.MenuItem{
-			{Title: "Copy", Key: "cmd+c", OnPick: active(func(t *term.Term) { t.CopySelection() })},
-			{Title: "Paste", Key: "cmd+v", OnPick: active((*term.Term).PasteClipboard)},
+			{Title: "Copy", Shortcut: "cmd+c", OnPick: active(func(t *term.Term) { t.CopySelection() })},
+			{Title: "Paste", Shortcut: "cmd+v", OnPick: active((*term.Term).PasteClipboard)},
 			{Sep: true},
-			{Title: "Clear Scrollback", Key: "cmd+k", OnPick: active((*term.Term).ClearScrollback)},
+			{Title: "Clear Scrollback", Shortcut: "cmd+k", OnPick: active((*term.Term).ClearScrollback)},
 		}},
 		term.ViewMenu(w, func() {
-			v.termSize, v.termLook = w.FontSize(), w.Look()
+			v.term.size, v.term.look = w.FontSize(), w.Look()
 			v.setMenus()
 		}),
 	}

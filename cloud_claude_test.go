@@ -9,7 +9,7 @@ import (
 	"switchboard/host"
 )
 
-func TestTheCloudReaderParsesWhatClaudeAnswers(t *testing.T) {
+func TestCloudReaderParsesAnswer(t *testing.T) {
 	r, err := parseCloudAnswer([]byte(`{"type":"control_response","response":{"subtype":"success","request_id":"r1","response":{"status":"ok","title":"Graph readers","waiting_connectors":[{"tool_use_id":"toolu_2","tool_name":"mcp__claude-code-remote__add_repo","id":"c1"}],"session":{"id":"session_1","status":"requires_action","last_event_at":"2026-12-03T04:48:42Z","summary":{"needs_action":"Approve attaching the repo"}}}}}`))
 	if err != nil || r.Session == nil || r.Session.Status != "requires_action" || r.Session.LastEventAt != "2026-12-03T04:48:42Z" ||
 		r.Session.Summary.NeedsAction != "Approve attaching the repo" || len(r.Waiting) != 1 || r.Waiting[0].ToolUseID != "toolu_2" {
@@ -33,7 +33,7 @@ func cloudEntry(uuid, typ string, content any) map[string]any {
 	return map[string]any{"uuid": uuid, "type": typ, "isSidechain": false, "message": map[string]any{"role": typ, "content": content}}
 }
 
-func TestACloudSessionsTranscriptAndStateReachItsTileAndTheDispatcher(t *testing.T) {
+func TestCloudSessionReachesTile(t *testing.T) {
 	h := newHub(nil, "")
 	h.Dispatcher.State = Working
 	a := wallSession(t, h, Meta{Title: "graph readers", Cwd: t.TempDir(), Parent: "dispatcher",
@@ -68,7 +68,7 @@ func TestACloudSessionsTranscriptAndStateReachItsTileAndTheDispatcher(t *testing
 	if s.State != Working || count(EntryAssistant, "Looking at the repo") != 1 || count(EntryUser, "make the walk faster") != 1 || count(EntryTool, "git status") != 1 {
 		t.Fatalf("after the first reading the tile is %s with %+v", s.State, s.Entries)
 	}
-	if text, _ := statusLine(s); strings.Contains(text, "Done") || strings.Contains(text, "Finished") {
+	if text, _ := statusLine(s.Status); strings.Contains(text, "Done") || strings.Contains(text, "Finished") {
 		t.Fatalf("a running cloud session reads %q", text)
 	}
 
@@ -82,7 +82,7 @@ func TestACloudSessionsTranscriptAndStateReachItsTileAndTheDispatcher(t *testing
 	if count(EntryAssistant, "Looking at the repo") != 1 || count(EntryTool, "git status") != 1 {
 		t.Fatal("reading the whole transcript again repeated what the tile already showed")
 	}
-	if text, _ := statusLine(s); !strings.Contains(text, "add_repo") || !strings.Contains(text, "claude.ai") {
+	if text, _ := statusLine(s.Status); !strings.Contains(text, "add_repo") || !strings.Contains(text, "claude.ai") {
 		t.Fatalf("the prompt reads %q", text)
 	}
 	if a.Answer(s.Pending[0].ReqID, true, false, nil) || a.Snapshot().State != NeedsYou {
@@ -108,7 +108,7 @@ func TestACloudSessionsTranscriptAndStateReachItsTileAndTheDispatcher(t *testing
 	if s.State != Done || !s.Meta.Cloud.Done || count(EntryAssistant, "Pushed the fix.") != 1 {
 		t.Fatalf("a finished cloud session shows %s, done %v", s.State, s.Meta.Cloud.Done)
 	}
-	if text, _ := statusLine(s); !strings.Contains(text, "Pushed the fix.") {
+	if text, _ := statusLine(s.Status); !strings.Contains(text, "Pushed the fix.") {
 		t.Fatalf("a finished cloud session reads %q", text)
 	}
 	if n := len(h.reports); n != 2 || !strings.Contains(h.reports[1], "finished its turn in Claude Code on the web") {
@@ -125,24 +125,24 @@ func TestACloudSessionsTranscriptAndStateReachItsTileAndTheDispatcher(t *testing
 	}
 
 	h.applyCloudRead(a, cloudRead{err: context.DeadlineExceeded})
-	if text, _ := statusLine(a.Snapshot()); !strings.Contains(text, "Cannot read the cloud session") {
+	if text, _ := statusLine(a.Status()); !strings.Contains(text, "Cannot read the cloud session") {
 		t.Fatalf("an unreadable session reads %q", text)
 	}
 }
 
-func TestACloudPromptWithNoToolInTheTranscriptStillNeedsTheUser(t *testing.T) {
+func TestCloudPromptWithoutTool(t *testing.T) {
 	h := newHub(nil, "")
 	a := wallSession(t, h, Meta{Title: "up", Cwd: t.TempDir(), Cloud: &CloudRef{Kind: "claude", ID: "session_1", Status: "running"}})
 	s := &cloudSession{Status: "requires_action"}
 	s.Summary.NeedsAction = "Approve the network request"
 	h.applyCloudRead(a, cloudRead{session: s})
 	snap := a.Snapshot()
-	if text, _ := statusLine(snap); snap.State != NeedsYou || text != "Needs you on claude.ai: Approve the network request" {
+	if text, _ := statusLine(snap.Status); snap.State != NeedsYou || text != "Needs you on claude.ai: Approve the network request" {
 		t.Fatalf("%s reads %q", snap.State, text)
 	}
 }
 
-func TestARefusedRefSaysWhyWithoutTheCLIsOwnAdvice(t *testing.T) {
+func TestRefusedRefSaysWhy(t *testing.T) {
 	out := "\x1b[2K Error: --ref main can't be used: the GitHub App is not set up for this repository, so the session would be seeded\r\nfrom your local working tree instead. Set up the GitHub integration at https://claude.ai/code, or drop --ref to seed from local HEAD.\r\n"
 	why, ok := refRefusal(terminalCodes.ReplaceAllString(out, ""))
 	if !ok || why != "the GitHub App is not set up for this repository, so the session would be seeded from your local working tree instead. Set up the GitHub integration at https://claude.ai/code." {
@@ -153,7 +153,7 @@ func TestARefusedRefSaysWhyWithoutTheCLIsOwnAdvice(t *testing.T) {
 	}
 }
 
-func TestTheCloudStartsFromThePushedBranchOrTheDefaultBranch(t *testing.T) {
+func TestCloudStartsFromBranch(t *testing.T) {
 	dir := t.TempDir()
 	origin, clone := filepath.Join(dir, "origin.git"), filepath.Join(dir, "clone")
 	run := func(d string, args ...string) {

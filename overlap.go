@@ -8,55 +8,101 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	caution "github.com/nullentropy/caution"
 )
 
 type overlap struct{ Path, With string }
 
-func (a *Agent) liveFiles() (repo, title string, files map[string]bool) {
+type liveSet struct {
+	rev                  int
+	host, repo, top, cwd string
+	key                  string
+	files                map[string]bool
+	seq                  int
+}
+
+func (a *Agent) liveFiles() (repo, title string, files map[string]bool, seq int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.State == Ended || a.Meta.Repo == "" {
-		return "", "", nil
-	}
-	files = map[string]bool{}
-	for p := range a.Meta.Touched {
-		files[p] = true
+		return "", "", nil, 0
 	}
 	top := cmp.Or(a.Meta.Worktree, a.Meta.Repo)
-	for p := range a.edited {
-		if rel, ok := relOn(a.Meta.Host, top, joinOn(a.Meta.Host, a.Meta.Cwd, p)); ok {
-			files[rel] = true
-		}
+	l := &a.files.live
+	if l.files == nil || l.rev != a.files.rev || l.host != a.Meta.Host || l.repo != a.Meta.Repo || l.top != top || l.cwd != a.Meta.Cwd {
+		*l = liveSet{rev: a.files.rev, host: a.Meta.Host, repo: a.Meta.Repo, top: top, cwd: a.Meta.Cwd,
+			key: a.Meta.Host + "\x00" + a.Meta.Repo, files: a.filesFrom(fromTouched|fromEdits, top), seq: l.seq + 1}
 	}
-	return a.Meta.Host + "\x00" + a.Meta.Repo, a.Meta.Title, files
+	return l.key, a.Meta.Title, l.files, l.seq
+}
+
+type overlapPeer struct {
+	a     *Agent
+	seq   int
+	title string
+}
+
+type overlapMemo struct {
+	mu    sync.Mutex
+	known bool
+	mine  int
+	peers []overlapPeer
+	list  []overlap
+	tip   string
 }
 
 func (h *Hub) overlaps(a *Agent) []overlap {
-	repo, _, mine := a.liveFiles()
+	repo, _, mine, seq := a.liveFiles()
 	if len(mine) == 0 {
 		return nil
 	}
-	var out []overlap
+	var peers []overlapPeer
+	var sets []map[string]bool
 	for _, b := range h.Agents() {
 		if b == a {
 			continue
 		}
-		r, title, theirs := b.liveFiles()
-		if r != repo {
+		r, title, theirs, theirSeq := b.liveFiles()
+		if r != repo || len(theirs) == 0 {
 			continue
 		}
+		peers = append(peers, overlapPeer{b, theirSeq, title})
+		sets = append(sets, theirs)
+	}
+	m := &a.files.overlaps
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.known && m.mine == seq && slices.Equal(m.peers, peers) {
+		return m.list
+	}
+	var out []overlap
+	for i, theirs := range sets {
 		for p := range theirs {
 			if mine[p] {
-				out = append(out, overlap{Path: p, With: title})
+				out = append(out, overlap{Path: p, With: peers[i].title})
 			}
 		}
 	}
 	slices.SortFunc(out, func(x, y overlap) int {
 		return cmp.Or(strings.Compare(x.Path, y.Path), strings.Compare(x.With, y.With))
 	})
+	m.known, m.mine, m.peers, m.list, m.tip = true, seq, peers, out, ""
 	return out
+}
+
+func (h *Hub) overlapNote(a *Agent) string {
+	if len(h.overlaps(a)) == 0 {
+		return ""
+	}
+	m := &a.files.overlaps
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.tip == "" {
+		m.tip = overlapTip(m.list)
+	}
+	return m.tip
 }
 
 func (h *Hub) touchedChanged(a *Agent) {
@@ -87,15 +133,15 @@ func overlapTip(list []overlap) string {
 
 type tileFlag struct{ glyph, color, tip, text string }
 
-func (h *Hub) sessionFlags(a *Agent, s Snapshot, brief bool) []tileFlag {
+func (h *Hub) sessionFlags(a *Agent, s Status, brief bool) []tileFlag {
 	var out []tileFlag
-	if list := h.overlaps(a); len(list) > 0 {
-		out = append(out, tileFlag{icLayers, "$stNeed", overlapTip(list), ""})
+	if tip := h.overlapNote(a); tip != "" {
+		out = append(out, tileFlag{icLayers, "$stNeed", tip, ""})
 	}
 	if len(s.Conflicts) > 0 {
 		out = append(out, tileFlag{icAlert, "$stFail", fmt.Sprintf("Merging %s into %s would conflict in %s", s.Meta.WorkBranch, filepath.Base(s.Meta.Repo), nameSome(s.Conflicts, 4)), ""})
 	}
-	if capped, why := h.goalCapped(s.Meta.Goal); capped {
+	if capped, why := h.goalCappedShown(s.Meta.Goal); capped {
 		out = append(out, tileFlag{icZap, "$stNeed", "Goal cap reached: " + why + ". The dispatcher cannot start or message sessions in it; your own messages still go through.", ""})
 	}
 	if brief && s.Meta.Brief != "" {
@@ -105,7 +151,7 @@ func (h *Hub) sessionFlags(a *Agent, s Snapshot, brief bool) []tileFlag {
 }
 
 type flagRow struct {
-	box *caution.Node
+	box *caution.StackNode
 	key string
 	w   float64
 }
@@ -126,7 +172,7 @@ func (r *flagRow) set(fs []tileFlag) {
 	for i, f := range fs {
 		if f.text != "" {
 			w := math.Ceil(textW(f.text, 11, false)) + 12
-			r.box.Add(caution.Panel().W(w).H(18).Radius(9).Border(f.color, 1).Tip(f.tip).Kids(
+			r.box.Add(caution.Panel().Width(w).Height(18).Radius(9).Border(f.color, 1).Tip(f.tip).Kids(
 				caution.Label(f.text).FontSize(11).Color(f.color).Anchor(caution.A{CenterX: px(0), CenterY: px(0)})))
 			r.w += w
 			if i > 0 {
@@ -135,7 +181,7 @@ func (r *flagRow) set(fs []tileFlag) {
 			continue
 		}
 		w := math.Ceil(iconW(f.glyph, 13))
-		r.box.Add(icon(f.glyph, 13, f.color).Tip(f.tip).W(w))
+		r.box.Add(icon(f.glyph, 13, f.color).Tip(f.tip).Width(w))
 		r.w += w
 		if i > 0 {
 			r.w += 6

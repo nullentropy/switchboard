@@ -135,7 +135,7 @@ type walker struct {
 	c     *creature
 	v     *View
 	st    idleStage
-	img   *caution.Node
+	img   *caution.ImageNode
 	art   map[string]string
 	src   string
 	x, y  float64
@@ -152,7 +152,7 @@ func startCreature(c *creature) func(v *View, st idleStage) idleScene {
 	return func(v *View, st idleStage) idleScene {
 		st.spots = walkable(st.spots, c.h())
 		w := &walker{c: c, v: v, st: st, art: c.art(v.set), face: "R", on: walkAway, x: -1000, side: 1}
-		w.img = caution.Image(w.art["standR"]).W(c.w()).H(c.h())
+		w.img = caution.Image(w.art["standR"]).Width(c.w()).Height(c.h())
 		w.place()
 		w.run(w.gen)
 		return w
@@ -175,7 +175,7 @@ func walkable(spots []idleRect, h float64) []idleRect {
 	return out
 }
 
-func (w *walker) node() *caution.Node { return w.img }
+func (w *walker) node() caution.Node { return w.img }
 
 func (w *walker) retint(set Settings) {
 	w.art = w.c.art(set)

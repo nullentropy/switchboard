@@ -10,8 +10,8 @@ import (
 	"unicode/utf8"
 
 	caution "github.com/nullentropy/caution"
-	"github.com/nullentropy/caution/terminal/gfx"
 
+	"switchboard/driver"
 	"switchboard/platform"
 )
 
@@ -24,6 +24,8 @@ const (
 	barErrH   = 24.0
 	barMaxRow = 8
 	barMenuW  = 380.0
+
+	dialogShade = "#00000073"
 )
 
 type barLayer int
@@ -44,10 +46,17 @@ type newBar struct {
 	v   *View
 	set Settings
 
-	d, wrap, top, divider, list, foot, chips, errL, startBtn, prompt, field *caution.Node
-	menu, menuList, menuScroll                                              *caution.Node
-	topKey, listKey, menuKey, chipKey, menuAt                               string
-	chipX                                                                   map[string]float64
+	d                                         *caution.DialogNode
+	top, divider, foot, menu                  *caution.PanelNode
+	list, chips                               *caution.StackNode
+	errL                                      *caution.LabelNode
+	startBtn                                  *caution.ButtonNode
+	prompt                                    *caution.TextAreaNode
+	field                                     *caution.TextFieldNode
+	menuList                                  *caution.StackNode
+	menuScroll                                *caution.ScrollNode
+	topKey, listKey, menuKey, chipKey, menuAt string
+	chipX                                     map[string]float64
 
 	on, account, provider, model, effort, mode, base, goal, folder string
 	wt, starting, forceFolders, errShown                           bool
@@ -70,7 +79,7 @@ type newBar struct {
 	choice   string
 	editing  string
 	items    []barItem
-	rows     []*caution.Node
+	rows     []caution.Node
 	hi       int
 	rowsN    int
 	bodyH    float64
@@ -96,7 +105,7 @@ func (v *View) openNew() {
 	v.bar = b
 	here := ""
 	if v.focus != nil {
-		if m := v.focus.a.Snapshot().Meta; m.Host == "" {
+		if m := v.focus.a.meta(); m.Host == "" {
 			here = sessionFolder(m)
 		}
 	}
@@ -113,23 +122,22 @@ func (v *View) openNew() {
 	b.hostNames, b.hostLabels = v.hub.newSessionHosts()
 	b.wt, _ = v.hub.wantsWorktree("", expandHome(b.folder))
 
-	b.prompt = caution.Textarea("").Placeholder("What should it do? The first line names the session").Rows(1).EnterSends().FontSize(14)
+	b.prompt = caution.TextArea("").Placeholder("What should it do? The first line names the session").Rows(1).EnterSends().FontSize(14)
 	b.prompt.OnInput(func(s string) { b.typed(s) })
 	b.prompt.OnSubmit(func(string) { b.enter() })
 	b.prompt.OnNav(b.nav).OnDismiss(b.back)
-	b.errL = caution.Label("").FontSize(12).Color("$stFail").SingleLine()
-	b.startBtn = caution.Button("Start").Primary().W(92).Tip("Enter starts. Shift+Enter adds a line to the prompt").OnClick(b.start)
+	b.errL = caution.Label("").FontSize(12).Color("$stFail")
+	b.startBtn = caution.Button("Start").Primary().Width(92).Tip("Enter starts. Shift+Enter adds a line to the prompt").OnClick(b.start)
 	b.top = caution.Panel().Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
 	b.list = caution.VStack().Gap(0).Align("stretch").NoFade().Anchor(caution.A{Left: px(6), Right: px(6), Top: px(0)})
 	b.chips = caution.HStack().Gap(6).Align("center")
-	b.foot = caution.Panel().H(barFootH).Bg("$panelAlt").Kids(
+	b.foot = caution.Panel().Height(barFootH).Bg("$panelAlt").Kids(
 		b.chips.Anchor(caution.A{Left: px(12), CenterY: px(0)}),
 		b.startBtn.Anchor(caution.A{Right: px(10), CenterY: px(0)}),
 	)
-	b.divider = caution.Panel().H(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Bottom: px(0)})
+	b.divider = caution.Panel().Height(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Bottom: px(0)})
 	b.newMenu()
 	b.d = caution.Dialog("")
-	b.wrap = caution.Panel().Anchor(fill()).Kids(b.d)
 
 	b.pickModel()
 	b.loadAgents()
@@ -137,23 +145,23 @@ func (v *View) openNew() {
 	b.loadBases(expandHome(strings.TrimSpace(b.folder)))
 	b.render()
 	b.place(func() {
-		v.showDialog(b.wrap)
-		v.blurBehind(b.wrap)
+		v.showDialog(b.d)
+		v.blurBehind(b.d)
 		b.d.OnDismiss(b.dismiss)
 		b.prompt.Focus()
 	})
 }
 
 func (b *newBar) newMenu() {
-	b.menuList = caution.VStack().Gap(0).Align("stretch").NoFade().W(barMenuW - 10)
+	b.menuList = caution.VStack().Gap(0).Align("stretch").NoFade().Width(barMenuW - 10)
 	b.menuScroll = caution.Scroll().NoFade().Anchor(caution.A{Left: px(4), Right: px(4), Top: px(2), Bottom: px(2)}).Kids(b.menuList)
-	b.menu = caution.Dialog("")
-	b.menu.SetKids(b.menuScroll)
-	b.menu.OnDismiss(b.dismiss)
+	b.menu = caution.Panel().Bg(dialogShade).Kids(
+		caution.Panel().Anchor(fill()).OnClick(func() {}).Disabled(),
+		caution.Panel().Bg("$panel").Radius(8).Border("$edge", 1).Shadow(40, 0, 18, "#00000080").Anchor(fill()).Kids(b.menuScroll))
 	b.menuKey = ""
 }
 
-func (b *newBar) open() bool { return b.v.bar == b && b.v.dialog == b.wrap }
+func (b *newBar) open() bool { return b.v.bar == b && b.v.dialog == b.d }
 
 func (b *newBar) dismiss() {
 	if b.layer != barBase {
@@ -186,7 +194,7 @@ func (b *newBar) folderName() string {
 
 func (b *newBar) folderPath(p string) string {
 	if b.on == cloudHost {
-		return shortPath(p)
+		return driver.ShortPath(p)
 	}
 	return shortPathOn(b.on, p)
 }
@@ -361,7 +369,7 @@ func (b *newBar) slotW() float64 {
 }
 
 func (b *newBar) renderTop() {
-	in := b.prompt
+	var in caution.Node = b.prompt
 	if b.editing != "" {
 		in = b.field
 	}
@@ -378,17 +386,17 @@ func (b *newBar) renderTop() {
 	b.topKey = key
 	inH := 34 + float64(rows-1)*20
 	b.prompt.Rows(rows)
-	in.H(inH)
+	in.Base().Height(inH)
 	chip := barChip(icFolder, b.folderName(), true, 24, b.toggleFolders)
-	chip.W(min(chipW(b.folderName()), slot))
-	b.top.H(inH+20).SetKids(
+	chip.Width(min(chipW(b.folderName()), slot))
+	b.top.Height(inH+20).SetKids(
 		chip.Anchor(caution.A{Left: px(14), Top: px(15)}),
-		in.Anchor(caution.A{Left: px(slot + 26), Right: px(14), Top: px(10)}),
+		in.Base().Anchor(caution.A{Left: px(slot + 26), Right: px(14), Top: px(10)}),
 		b.divider,
 	)
 }
 
-func (b *newBar) renderRows(into *caution.Node, items []barItem, head string, w float64, memo *string) []*caution.Node {
+func (b *newBar) renderRows(into *caution.StackNode, items []barItem, head string, w float64, memo *string) []caution.Node {
 	var k strings.Builder
 	fmt.Fprint(&k, head, b.hi, b.layer, w)
 	for _, it := range items {
@@ -402,35 +410,35 @@ func (b *newBar) renderRows(into *caution.Node, items []barItem, head string, w 
 	if len(items) == 0 {
 		return nil
 	}
-	hd := caution.Panel().H(barHeadH).NoFade().Kids(
+	hd := caution.Panel().Height(barHeadH).NoFade().Kids(
 		caution.Label(strings.ToUpper(head)).FontSize(10).Weight(650).Color("$inkFaint").Anchor(caution.A{Left: px(12), Bottom: px(6)}))
 	if b.layer != barBase {
 		hd.Add(caution.HStack().Gap(5).Align("center").Anchor(caution.A{Right: px(10), Bottom: px(4)}).Kids(
 			kbd("esc"), caution.Label("close").FontSize(11).Color("$inkFaint")))
 	}
 	into.Add(hd)
-	var rows []*caution.Node
+	var rows []caution.Node
 	for i, it := range items {
 		i, it := i, it
 		if it.head {
-			into.Add(caution.Panel().H(barHeadH).NoFade().Kids(
-				caution.Panel().H(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(8), Right: px(8), Top: px(4)}),
+			into.Add(caution.Panel().Height(barHeadH).NoFade().Kids(
+				caution.Panel().Height(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(8), Right: px(8), Top: px(4)}),
 				caution.Label(strings.ToUpper(it.label)).FontSize(10).Weight(650).Color("$inkFaint").Anchor(caution.A{Left: px(12), Bottom: px(6)})))
 			rows = append(rows, nil)
 			continue
 		}
-		row := caution.Panel().H(itemH(it, w)).Radius(6).NoFade()
+		row := caution.Panel().Height(itemH(it, w)).Radius(6).NoFade()
 		if i == b.hi {
-			row.Bg("$control").Kids(caution.Panel().W(2).Bg("$accent").Radius(1).Anchor(caution.A{Left: px(0), Top: px(7), Bottom: px(7)}))
+			row.Bg("$control").Kids(caution.Panel().Width(2).Bg("$accent").Radius(1).Anchor(caution.A{Left: px(0), Top: px(7), Bottom: px(7)}))
 		}
 		line := caution.HStack().Gap(10).Align("center").Anchor(caution.A{Left: px(12), Right: px(12), Top: px(0), Bottom: px(0)})
 		switch {
 		case b.layer == barChoice:
-			mark := caution.Panel().W(14)
+			var mark caution.Node = caution.Panel().Width(14)
 			if it.checked {
-				mark = icon(icCheck, 13, "$accent").W(14)
+				mark = icon(icCheck, 13, "$accent").Width(14)
 			}
-			text := caution.VStack().Gap(2).Align("stretch").Fill(1).Kids(caution.Label(it.label).FontSize(13))
+			text := caution.VStack().Gap(2).Align("stretch").Grow(1).Kids(caution.Label(it.label).FontSize(13))
 			if it.detail != "" {
 				text.Add(caution.Label(it.detail).FontSize(11).Color(it.detailColor).Wrap())
 			}
@@ -438,13 +446,13 @@ func (b *newBar) renderRows(into *caution.Node, items []barItem, head string, w 
 		default:
 			line.Kids(icon(it.glyph, 13, "$inkFaint"), caution.Label(it.label).FontSize(13))
 			if it.detail != "" {
-				line.Add(caution.Label(it.detail).FontSize(11).Mono().Color("$inkFaint").Clips().Fill(1))
+				line.Add(caution.Label(it.detail).FontSize(11).Mono().Color("$inkFaint").Clips().Grow(1))
 			} else {
-				line.Add(caution.Panel().Fill(1))
+				line.Add(caution.Panel().Grow(1))
 			}
 		}
 		row.Add(line)
-		row.Add(caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { b.click(i) }))
+		row.Add(caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { b.click(i) }))
 		into.Add(row)
 		rows = append(rows, row)
 	}
@@ -508,19 +516,19 @@ func (b *newBar) renderChips() {
 	}
 }
 
-func chipW(text string) float64 { return drawnW(text, 11, gfx.FontOpts{Weight: 550}) + 32 }
+func chipW(text string) float64 { return drawnW(text, 11, caution.TextOpts{Weight: 550}) + 32 }
 
-func barChip(glyph, text string, set bool, h float64, fn func()) *caution.Node {
+func barChip(glyph, text string, set bool, h float64, fn func()) *caution.PanelNode {
 	ic, ink := "$inkFaint", "$inkDim"
-	c := caution.Panel().W(chipW(text)).H(h).Bg("$panelAlt").Radius(5).Clips()
+	c := caution.Panel().Width(chipW(text)).Height(h).Bg("$panelAlt").Radius(5).Clips()
 	if set {
 		ic, ink = "$accent", "$ink"
 		c.Border("$controlEdge", 1)
 	}
 	return c.Kids(
 		icon(glyph, 11, ic).Anchor(caution.A{Left: px(8), CenterY: px(0)}),
-		caution.Label(text).FontSize(11).Weight(550).Color(ink).SingleLine().Anchor(caution.A{Left: px(23), CenterY: px(0)}),
-		caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { fn() }),
+		caution.Label(text).FontSize(11).Weight(550).Color(ink).Anchor(caution.A{Left: px(23), CenterY: px(0)}),
+		caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { fn() }),
 	)
 }
 
@@ -542,7 +550,7 @@ func itemH(it barItem, w float64) float64 {
 	if it.detail == "" || it.detailColor == "" {
 		return barRowH
 	}
-	lines := math.Ceil(drawnW(it.detail, 11, gfx.FontOpts{}) / max(w-60, 1))
+	lines := math.Ceil(drawnW(it.detail, 11, caution.TextOpts{}) / max(w-60, 1))
 	return 34 + 15*max(lines, 1)
 }
 
@@ -571,20 +579,16 @@ func (b *newBar) size() {
 	h := b.height()
 	b.list.Anchor(caution.A{Left: px(6), Right: px(6), Top: px(b.topH() + 2)})
 	b.foot.Anchor(caution.A{Left: px(1), Right: px(1), Top: px(h - barFootH - 1)})
-	kids := []*caution.Node{b.top, b.list, b.foot}
+	kids := []caution.Node{b.top, b.list, b.foot}
 	if b.errShown {
 		kids = append(kids, b.errL.Anchor(caution.A{Left: px(16), Right: px(16), Top: px(h - barFootH - barErrH + 2)}))
 	}
-	b.d.SetKids(kids...)
-	b.d.CardSize(barW, h).Anchor(caution.A{Left: px(0), Right: px(0), Top: px(-b.bodyH), Bottom: px(-(2*barTop + h))})
-	if b.layer == barBase {
-		b.wrap.SetKids(b.d)
-		return
+	if b.layer != barBase {
+		top, mh := menuSpot(listH(b.items, barMenuW-8)+4, b.bodyH, h)
+		kids = append(kids, b.menu.Frame(b.menuX(), top-barTop, barMenuW, mh))
 	}
-	left := (b.bodyW-barW)/2 + b.menuX()
-	top, mh := menuSpot(listH(b.items, barMenuW-8)+4, b.bodyH, h)
-	b.menu.CardSize(barMenuW, mh).Anchor(caution.A{Left: px(left), Top: px(top), Right: px(b.bodyW - left - barMenuW), Bottom: px(b.bodyH - top - mh)})
-	b.wrap.SetKids(b.d, b.menu)
+	b.d.SetKids(kids...)
+	b.d.CardSize(barW, h).Anchor(caution.A{Left: px(0), Right: px(0), Top: px(b.v.bodyTop() - b.bodyH), Bottom: px(-(2*barTop + h))})
 }
 
 func menuSpot(want, bodyH, barH float64) (top, h float64) {
@@ -646,7 +650,7 @@ func (b *newBar) nav(d int) {
 		b.render()
 	}
 	if b.hi < len(b.rows) && b.rows[b.hi] != nil {
-		b.rows[b.hi].Reveal()
+		b.rows[b.hi].Base().Reveal()
 	}
 }
 
@@ -726,7 +730,7 @@ func (b *newBar) openChip(key string) {
 	b.hi = max(b.hi, 0)
 	b.render()
 	if b.hi < len(b.rows) && b.rows[b.hi] != nil {
-		b.rows[b.hi].Reveal()
+		b.rows[b.hi].Base().Reveal()
 	}
 	b.prompt.Focus()
 }
@@ -961,11 +965,11 @@ vec4 effect(vec2 uv) {
   return c;
 }`
 
-func (v *View) blurBehind(keep *caution.Node) {
+func (v *View) blurBehind(keep *caution.DialogNode) {
 	v.unblur()
-	for _, k := range v.body.Children() {
+	for _, k := range kidsOf(v.body) {
 		if k != keep && k.Prop("effect") == nil {
-			k.Effect(caution.FX{Frag: blurFrag})
+			k.Base().Effect(caution.FX{Frag: blurFrag})
 			v.blurred = append(v.blurred, k)
 		}
 	}
@@ -973,7 +977,7 @@ func (v *View) blurBehind(keep *caution.Node) {
 
 func (v *View) unblur() {
 	for _, k := range v.blurred {
-		k.ClearEffect()
+		k.Base().ClearEffect()
 	}
 	v.blurred = nil
 }

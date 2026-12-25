@@ -52,7 +52,7 @@ func listedAccount(t *testing.T, h *Hub, name string) map[string]any {
 	return nil
 }
 
-func TestClaudeUsageIsReadForEveryAccountBeforeAnySession(t *testing.T) {
+func TestUsageReadForEveryAccount(t *testing.T) {
 	h := guideClaude(t)
 	h.UpdateSettings(func(s *Settings) {
 		s.Accounts = []Account{
@@ -67,7 +67,7 @@ func TestClaudeUsageIsReadForEveryAccountBeforeAnySession(t *testing.T) {
 	if usage["five_hour_used_percent"] != 42.0 || usage["weekly_used_percent"] != 7.0 || usage["read"] == nil {
 		t.Fatalf("arthur's usage %v", usage)
 	}
-	if usage["weekly_resets"] != "2042-12-09T19:59:59Z" {
+	if usage["weekly_resets"] != time.Date(2042, 12, 9, 19, 59, 59, 0, time.UTC).Local().Format(time.RFC3339) {
 		t.Fatalf("arthur's weekly reset %v", usage["weekly_resets"])
 	}
 	login, _ := arthur["claude_login"].(map[string]any)
@@ -96,7 +96,7 @@ func TestClaudeUsageIsReadForEveryAccountBeforeAnySession(t *testing.T) {
 
 func TestAddingAnAccountReadsItsUsage(t *testing.T) {
 	h := guideClaude(t)
-	h.watchingUsage.Store(true)
+	h.usage.watching.Store(true)
 	h.UpdateSettings(func(s *Settings) {
 		s.Accounts = []Account{{Name: "ford", Env: map[string]string{"CLAUDE_CONFIG_DIR": "/tmp/betelgeuse"}}}
 	})
@@ -113,7 +113,7 @@ func TestAddingAnAccountReadsItsUsage(t *testing.T) {
 	}
 }
 
-func TestAFailedReadKeepsTheLastReadingAndSaysWhy(t *testing.T) {
+func TestFailedReadKeepsReading(t *testing.T) {
 	h := newHub(nil, "")
 	key := accountKey(Meta{Provider: "claude", Account: "marvin"})
 	h.UpdateSettings(func(s *Settings) {
@@ -134,5 +134,36 @@ func TestAFailedReadKeepsTheLastReadingAndSaysWhy(t *testing.T) {
 	h.setLimits(key, func(l *Limits) { l.Five = 12 })
 	if usage, _ := listedAccount(t, h, "marvin")["usage"].(map[string]any)["claude"].(map[string]any); usage["last_read_failed"] != nil {
 		t.Fatalf("a later reading still shows the old failure: %v", usage)
+	}
+}
+
+func TestUsageReadAtNextReset(t *testing.T) {
+	h := newHub(nil, "")
+	h.usage.watching.Store(true)
+	t.Cleanup(func() {
+		h.mu.Lock()
+		if h.usage.reset != nil {
+			h.usage.reset.Stop()
+		}
+		h.mu.Unlock()
+	})
+	now := time.Now()
+	h.setLimits("claude", func(l *Limits) {
+		l.Five, l.HasFive, l.FiveResets = 80, true, now.Add(time.Hour)
+		l.Week, l.HasWeek, l.WeekResets = 30, true, now.Add(48*time.Hour)
+	})
+	h.setLimits("codex", func(l *Limits) { l.Five, l.HasFive, l.FiveResets = 10, true, now.Add(time.Minute) })
+	h.mu.Lock()
+	at, armed := h.usage.resetAt, h.usage.reset != nil
+	h.mu.Unlock()
+	if !armed || !at.Equal(now.Add(time.Hour)) {
+		t.Fatalf("the next read is set for %v (armed %v), want the five-hour reset at %v", at, armed, now.Add(time.Hour))
+	}
+	h.setLimits("claude", func(l *Limits) { l.FiveResets, l.WeekResets = now.Add(-time.Hour), time.Time{} })
+	h.mu.Lock()
+	at, armed = h.usage.resetAt, h.usage.reset != nil
+	h.mu.Unlock()
+	if armed || !at.IsZero() {
+		t.Fatalf("a read is still set for %v after every reset passed", at)
 	}
 }

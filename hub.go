@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"switchboard/driver"
 	"switchboard/host"
 	"switchboard/hostd"
 	"switchboard/repo"
@@ -112,153 +113,197 @@ type Hub struct {
 	archived  []*Agent
 	doneGoals map[string]time.Time
 	views     map[*View]struct{}
-	saveMu    sync.Mutex
 
 	launchUpdateFailure string
 
-	Dispatcher    *Agent
-	disp          dispCheck
-	reports       []string
-	reportTimer   *time.Timer
-	reportedAt    time.Time
-	cmds          map[string][]slashCmd
-	claudeModels  []string
-	limits        map[string]Limits
-	limitWhy      map[string]string
-	logins        map[string]Login
-	usageReading  map[string]bool
-	watchingUsage atomic.Bool
-	quitting      atomic.Bool
-	idleRestart   atomic.Bool
-	restarting    atomic.Bool
-	procMu        sync.Mutex
-	procs         map[*os.Process]struct{}
-	interrupted   []*Agent
-	updateTag     string
-	updateAsked   bool
-	restart       func() error
-	updater       *update.Updater
-	stageMu       sync.Mutex
-	mcp           *mcpServer
-	browser       *browserHost
-	uiStarts      int
-	uiSkip        bool
-	scripts       *scriptHost
-	scriptStarts  int
-	scriptsOff    bool
-	drafts        map[*Agent]Draft
-	barDraft      Draft
-	draftSave     *time.Timer
-	demo          bool
-	sample        bool
-	firstRun      atomic.Bool
-	slotMu        sync.Mutex
-	holding       atomic.Bool
-	cloudPolling  atomic.Bool
-	local         *host.Local
-	hostConfs     map[string]HostConfig
-	hostQueue     map[string][]func()
-	dropped       map[string][]*Agent
-	hostModels    map[string]map[string][]string
-	oldHelpers    map[string]*hostd.Host
-	oldDials      map[string]*sync.Mutex
-	hostRetry     *time.Timer
-	applyMu       sync.Mutex
-	cleanups      []pendingCleanup
-	link          *installLink
-	hostDown      map[string]bool
+	Dispatcher   *Agent
+	disp         dispCheck
+	reports      []string
+	reportTimer  *time.Timer
+	reportedAt   time.Time
+	cmds         map[string][]slashCmd
+	claudeModels []string
+	limits       map[string]Limits
+	limitWhy     map[string]string
+	logins       map[string]Login
+	loading      sync.WaitGroup
+	quitting     atomic.Bool
+	idleRestart  atomic.Bool
+	restarting   atomic.Bool
+	procMu       sync.Mutex
+	procs        map[*os.Process]struct{}
+	interrupted  []*Agent
+	updateTag    string
+	updateAsked  bool
+	restart      func() error
+	updater      *update.Updater
+	stageMu      sync.Mutex
+	mcp          *mcpServer
+	browser      *browserHost
+	uiStarts     int
+	uiSkip       bool
+	scripts      *scriptHost
+	scriptStarts int
+	scriptsOff   bool
+	drafts       map[*Agent]Draft
+	changes      heldChanges
+	checkouts    sharedCheckouts
+	sprites      spritePicks
+	policies     policies
+	barDraft     Draft
+	demo         bool
+	sample       bool
+	firstRun     atomic.Bool
+	slotMu       sync.Mutex
+	holding      atomic.Bool
+	releaseAsked atomic.Bool
+	cloudPolling atomic.Bool
+	local        *host.Local
+	applyMu      sync.Mutex
+	cleanups     []pendingCleanup
+	link         *installLink
+	saves        stateSaves
+	usage        usageReads
+	remote       remoteHosts
+}
+
+type stateSaves struct {
+	mu, timerMu sync.Mutex
+	timer       *time.Timer
+	at          time.Time
+	err         string
+	off         bool
+	loadNote    string
+}
+
+type usageReads struct {
+	reading  map[string]bool
+	watching atomic.Bool
+	at       time.Time
+	due      bool
+	reset    *time.Timer
+	resetAt  time.Time
+}
+
+type remoteHosts struct {
+	confs      map[string]HostConfig
+	queue      map[string][]func()
+	dropped    map[string][]*Agent
+	models     map[string]map[string][]string
+	oldHelpers map[string]*hostd.Host
+	oldDials   map[string]*sync.Mutex
+	retry      *time.Timer
+	down       map[string]bool
+}
+
+func keepPrivate(path string, mode os.FileMode) {
+	if err := os.Chmod(path, mode); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.Printf("keep %s private: %v", path, err)
+	}
 }
 
 func newHub(bins map[string]string, path string) *Hub {
 	h := &Hub{bins: bins, path: path, views: map[*View]struct{}{}, doneGoals: map[string]time.Time{}, procs: map[*os.Process]struct{}{},
-		settings: Settings{Theme: "Graphite", Sounds: true, Mode: "default"}, hostQueue: map[string][]func(){}}
+		settings: Settings{Theme: "Graphite", Sounds: true, Mode: "default"}, remote: remoteHosts{queue: map[string][]func(){}}}
 	h.local = &host.Local{Starter: h.start, Reaped: h.reaped}
 	h.scripts = newScriptHost(h, path)
 	if path != "" {
-		_ = os.Chmod(filepath.Dir(path), 0o700)
-		_ = os.Chmod(path, 0o600)
+		keepPrivate(filepath.Dir(path), 0o700)
+		keepPrivate(path, 0o600)
 	}
-	b, err := os.ReadFile(path)
-	h.firstRun.Store(path != "" && errors.Is(err, fs.ErrNotExist))
-	if path != "" && err == nil {
-		var s saved
-		if err := json.Unmarshal(b, &s); err != nil {
-			log.Printf("read %s: %v", path, err)
-		} else {
-			h.settings = keepCustomSprites(s.Settings)
-			for _, c := range s.Cleanups {
-				h.queueCleanupLoaded(c)
-			}
-			h.uiStarts = s.UIStarts
-			h.scriptStarts, h.scriptsOff = s.ScriptStarts, s.ScriptsOff
-			h.limits = s.Limits
-			h.forgetRemovedAccounts()
-			h.drafts = map[*Agent]Draft{}
-			h.barDraft = Draft{Text: s.BarDraft}
-			for _, g := range s.DoneGoals {
-				h.doneGoals[g] = s.DoneAt[g]
-			}
-			if s.Dispatcher != nil {
-				s.Dispatcher.Archived = time.Time{}
-				h.Dispatcher = newAgent(h, *s.Dispatcher)
-				if t := s.Drafts[s.Dispatcher.ID]; t != "" {
-					h.drafts[h.Dispatcher] = Draft{Text: t}
-				}
-			}
-			for _, m := range s.Sessions {
-				a := newAgent(h, m)
-				switch {
-				case m.Launched && m.Host == "":
-					a.drv.history(a)
-				case m.HostProc != "":
-					h.queueOnHost(m.Host, func() { h.adopt(a) })
-				case m.Launched:
-					h.queueOnHost(m.Host, func() { h.lateHistory(a) })
-				}
-				a.State = restoredState(m.Last)
-				if m.Cloud != nil && m.Cloud.Kind == "claude" {
-					a.restoreCloud()
-				}
-				a.lastAtQuit = m.Last
-				if m.HostProc != "" {
-					a.State, a.Activity = Working, "Reconnecting to "+m.Host
-				}
-				if m.Held {
-					a.enqueueWith(m.Brief, "dispatcher", nil)
-					h.holding.Store(true)
-				}
-				if a.State == Interrupted {
-					h.interrupted = append(h.interrupted, a)
-				}
-				go a.refreshBranch()
-				h.agents = append(h.agents, a)
-				if t := s.Drafts[m.ID]; t != "" {
-					h.drafts[a] = Draft{Text: t}
-				}
-			}
-			for _, m := range s.Archived {
-				if s.Dispatcher != nil && m.ID == s.Dispatcher.ID {
-					continue
-				}
-				h.archived = append(h.archived, newAgent(h, m))
-			}
-		}
+	var loaded loadedState
+	if path != "" {
+		loaded = loadState(path)
+	}
+	h.firstRun.Store(path != "" && !loaded.found && loaded.note == "")
+	h.saves.loadNote, h.saves.off = loaded.note, loaded.frozen
+	if loaded.found {
+		migrateShellClaims(path, loaded.raw)
+		h.restore(loaded.saved)
 	}
 	if h.settings.Theme == "" {
 		h.settings.Theme = "Graphite"
 	}
 	if h.Dispatcher == nil {
 		home, _ := os.UserHomeDir()
-		h.Dispatcher = newAgent(h, Meta{ID: newID(), Title: "Dispatcher", Cwd: home, Mode: "default", Created: time.Now()})
+		h.Dispatcher = newAgent(h, Meta{ID: driver.NewID(), Title: "Dispatcher", Cwd: home, Mode: "default", Created: time.Now()})
 	}
 	fixDispatcherPlace(&h.settings)
 	if d := h.Dispatcher; d.Meta.Host != h.settings.DispatcherHost {
-		d.Meta.ID, d.Meta.Thread, d.Meta.Launched, d.Meta.HostProc = newID(), "", false, ""
+		d.Meta.ID, d.Meta.Thread, d.Meta.Launched, d.Meta.HostProc = driver.NewID(), "", false, ""
 		d.Meta.Cwd = dispatcherHome(h.settings.DispatcherHost)
 	}
 	h.Dispatcher.Meta.Host, h.Dispatcher.Meta.Account = h.settings.DispatcherHost, h.settings.DispatcherAccount
 	h.restoreDispatcher()
+	h.loading.Go(h.loadSaved)
 	return h
+}
+
+func (h *Hub) restore(s saved) {
+	h.settings = keepCustomSprites(s.Settings)
+	for _, c := range s.Cleanups {
+		h.queueCleanupLoaded(c)
+	}
+	h.uiStarts = s.UIStarts
+	h.scriptStarts, h.scriptsOff = s.ScriptStarts, s.ScriptsOff
+	h.limits = s.Limits
+	h.forgetRemovedAccounts()
+	h.drafts = map[*Agent]Draft{}
+	h.barDraft = Draft{Text: s.BarDraft}
+	for _, g := range s.DoneGoals {
+		h.doneGoals[g] = s.DoneAt[g]
+	}
+	for i := range s.Sessions {
+		s.Sessions[i].Origins = shortOrigins(s.Sessions[i].Origins)
+	}
+	for i := range s.Archived {
+		s.Archived[i].Origins = shortOrigins(s.Archived[i].Origins)
+	}
+	if s.Dispatcher != nil {
+		s.Dispatcher.Archived = time.Time{}
+		s.Dispatcher.Origins = shortOrigins(s.Dispatcher.Origins)
+		h.Dispatcher = newAgent(h, *s.Dispatcher)
+		if t := s.Drafts[s.Dispatcher.ID]; t != "" {
+			h.drafts[h.Dispatcher] = Draft{Text: t}
+		}
+	}
+	for _, m := range s.Sessions {
+		a := newAgent(h, m)
+		switch {
+		case m.Launched && m.Host == "":
+			_, a.historyDue = a.drv.(driver.Claude)
+		case m.HostProc != "":
+			h.queueOnHost(m.Host, func() { h.adopt(a) })
+		case m.Launched:
+			h.queueOnHost(m.Host, func() { h.lateHistory(a) })
+		}
+		a.State = restoredState(m.Last)
+		if m.Cloud != nil && m.Cloud.Kind == "claude" {
+			a.restoreCloud()
+		}
+		a.lastAtQuit = m.Last
+		if m.HostProc != "" {
+			a.State, a.Activity = Working, "Reconnecting to "+m.Host
+		}
+		if m.Held {
+			a.enqueueWith(m.Brief, "dispatcher", nil)
+			h.holding.Store(true)
+		}
+		if a.State == Interrupted {
+			h.interrupted = append(h.interrupted, a)
+		}
+		go a.refreshBranch()
+		h.agents = append(h.agents, a)
+		if t := s.Drafts[m.ID]; t != "" {
+			h.drafts[a] = Draft{Text: t}
+		}
+	}
+	for _, m := range s.Archived {
+		if s.Dispatcher != nil && m.ID == s.Dispatcher.ID {
+			continue
+		}
+		h.archived = append(h.archived, newAgent(h, m))
+	}
 }
 
 func (h *Hub) Agents() []*Agent {
@@ -292,10 +337,10 @@ func (h *Hub) updateSettings(fn func(*Settings), endSkip bool) {
 	h.mu.Unlock()
 	h.placeDispatcher()
 	h.save()
-	if h.hostConfs != nil {
+	if h.remote.confs != nil {
 		go h.applyHosts()
 	}
-	if accountsChanged && h.watchingUsage.Load() {
+	if accountsChanged && h.usage.watching.Load() {
 		h.readAllClaudeLimits()
 	}
 	h.each(func(v *View) {
@@ -316,8 +361,8 @@ func (h *Hub) SetDispatcherModel(model string) {
 }
 
 func (h *Hub) dispatcherModelChoices() ([]string, int) {
-	model := h.Dispatcher.Snapshot().Meta.Model
-	names := append([]string{"Default"}, h.models(providerOf(h.Dispatcher.Snapshot().Meta))...)
+	model := h.Dispatcher.meta().Model
+	names := append([]string{"Default"}, h.models(providerOf(h.Dispatcher.meta()))...)
 	if model != "" && indexOf(names, model) == 0 && names[0] != model {
 		names = append(names, model)
 	}
@@ -330,7 +375,7 @@ func (h *Hub) RepoBusy(on, dir string) bool {
 		return false
 	}
 	for _, a := range h.Agents() {
-		if m := a.Snapshot().Meta; m.Host == on && m.Repo == root {
+		if m := a.meta(); m.Host == on && m.Repo == root {
 			return true
 		}
 	}
@@ -346,7 +391,7 @@ func (h *Hub) New(m Meta, worktree bool) (*Agent, error) {
 			return nil, err
 		}
 	}
-	m.ID, m.Created = newID(), time.Now()
+	m.ID, m.Created = driver.NewID(), time.Now()
 	if m.Provider == "claude" {
 		m.Provider = ""
 	}
@@ -381,7 +426,7 @@ func (h *Hub) New(m Meta, worktree bool) (*Agent, error) {
 	}
 	h.mu.Unlock()
 	h.reopenGoal(m.Goal)
-	if r, ok := h.operatorRunFor(a.Snapshot().Meta); ok {
+	if r, ok := h.operatorRunFor(a.meta()); ok {
 		r.logStart()
 	}
 	go a.refreshBranch()
@@ -392,10 +437,10 @@ func (h *Hub) New(m Meta, worktree bool) (*Agent, error) {
 }
 
 func (a *Agent) setUp() {
-	m := a.Snapshot().Meta
+	m := a.meta()
 	in := repo.SetupIn{Repo: m.Repo, Top: m.Worktree, Copy: []string{".claude/settings.local.json"}}
 	var out repo.SetupOut
-	if p, err := readPolicy(m.Host, m.Repo); err != nil {
+	if p, err := a.hub.readPolicy(m.Host, m.Repo); err != nil {
 		out.Err = err.Error()
 	} else {
 		in.Copy = append(in.Copy, p.Worktree.Copy...)
@@ -441,7 +486,7 @@ func sessionFolder(m Meta) string {
 func (h *Hub) recentFolders(first string) []string {
 	var metas []Meta
 	for _, a := range h.Agents() {
-		metas = append(metas, a.Snapshot().Meta)
+		metas = append(metas, a.meta())
 	}
 	sort.SliceStable(metas, func(i, j int) bool { return metas[i].Created.After(metas[j].Created) })
 	var out []string
@@ -475,7 +520,7 @@ func (h *Hub) Remove(a *Agent, dropWorktree bool) {
 	if a == h.Dispatcher {
 		return
 	}
-	if dropWorktree && h.worktreeHeir(a, a.Snapshot().Meta) != nil {
+	if dropWorktree && h.worktreeHeir(a, a.meta()) != nil {
 		dropWorktree = false
 	}
 	h.wrapUp(a, "removed", func() { h.remove(a, dropWorktree) }, false)
@@ -486,17 +531,35 @@ func (h *Hub) worktreeHeir(a *Agent, m Meta) *Agent {
 		return nil
 	}
 	for _, o := range append(h.Agents(), h.Archived()...) {
-		if om := o.Snapshot().Meta; o != a && om.Host == m.Host && withinOn(m.Host, m.Worktree, om.Cwd) {
+		if om := o.meta(); o != a && om.Host == m.Host && withinOn(m.Host, m.Worktree, om.Cwd) {
 			return o
 		}
 	}
 	return nil
 }
 
+func (h *Hub) forget(a *Agent) {
+	h.mu.Lock()
+	delete(h.drafts, a)
+	m, br := h.mcp, h.browser
+	h.mu.Unlock()
+	if m != nil {
+		m.forget(a)
+	}
+	if br != nil {
+		go br.close(a)
+	}
+	h.forgetChanges(a)
+	h.sprites.mu.Lock()
+	delete(h.sprites.of, a)
+	h.sprites.mu.Unlock()
+	h.scripts.forget(a)
+}
+
 func (h *Hub) remove(a *Agent, dropWorktree bool) {
-	proc := a.Snapshot().Meta.HostProc
+	proc := a.meta().HostProc
 	a.halt()
-	meta := a.Snapshot().Meta
+	meta := a.meta()
 	if heir := h.worktreeHeir(a, meta); heir != nil {
 		dropWorktree = false
 		heir.mu.Lock()
@@ -515,6 +578,7 @@ func (h *Hub) remove(a *Agent, dropWorktree bool) {
 	if dir := imageStoreDir(h, meta.ID); dir != "" {
 		_ = os.RemoveAll(dir)
 	}
+	removeShellClaims(h, meta.ID)
 	if meta.Host != "" {
 		if c := transcriptCache(meta); c != "" {
 			_ = os.Remove(c)
@@ -529,16 +593,8 @@ func (h *Hub) remove(a *Agent, dropWorktree bool) {
 	h.agents = slices.DeleteFunc(h.agents, func(x *Agent) bool { return x == a })
 	wasArchived := slices.Contains(h.archived, a)
 	h.archived = slices.DeleteFunc(h.archived, func(x *Agent) bool { return x == a })
-	delete(h.drafts, a)
-	m, br := h.mcp, h.browser
 	h.mu.Unlock()
-	if m != nil {
-		m.forget(a)
-	}
-	if br != nil {
-		go br.close(a)
-	}
-	h.forgetChanges(a)
+	h.forget(a)
 	h.save()
 	h.each(func(v *View) {
 		v.agentRemoved(a)
@@ -567,7 +623,7 @@ func (h *Hub) goalSessions(name string) []*Agent {
 	}
 	var out []*Agent
 	for _, a := range h.Agents() {
-		if a.Snapshot().Meta.Goal == name {
+		if a.meta().Goal == name {
 			out = append(out, a)
 		}
 	}
@@ -607,7 +663,7 @@ func (h *Hub) SetGoalDone(name string, done bool, byUser bool) bool {
 	} else {
 		h.scripts.event("goal-reopened", nil, map[string]any{"goal": name, "by-user": byUser})
 	}
-	if byUser && slices.ContainsFunc(list, func(a *Agent) bool { return reportsToDispatcher(a.Snapshot().Meta.Parent) }) {
+	if byUser && slices.ContainsFunc(list, func(a *Agent) bool { return reportsToDispatcher(a.meta().Parent) }) {
 		what := "marked the goal done; its sessions were stopped"
 		if !done {
 			what = "reopened the goal"
@@ -623,7 +679,7 @@ func (h *Hub) SetGoalDone(name string, done bool, byUser bool) bool {
 func (h *Hub) goalLeftovers(name string) []string {
 	var out []string
 	for _, a := range h.goalSessions(name) {
-		m := a.Snapshot().Meta
+		m := a.meta()
 		if m.Worktree == "" {
 			continue
 		}
@@ -643,10 +699,10 @@ func (h *Hub) RemoveGoal(name string, keepWork bool, byUser bool) int {
 		return 0
 	}
 	list := h.goalSessions(name)
-	dispatched := slices.ContainsFunc(list, func(a *Agent) bool { return reportsToDispatcher(a.Snapshot().Meta.Parent) })
+	dispatched := slices.ContainsFunc(list, func(a *Agent) bool { return reportsToDispatcher(a.meta().Parent) })
 	gone := 0
 	for _, a := range list {
-		m := a.Snapshot().Meta
+		m := a.meta()
 		drop := m.Worktree != ""
 		if drop && keepWork {
 			left, err := worktreeLeftovers(m)
@@ -736,7 +792,7 @@ func (h *Hub) StopAll() {
 		}
 	}
 	kept := map[string]bool{}
-	var remote []*proc
+	var remote []*driver.Proc
 	all := append(h.Agents(), h.Dispatcher)
 	for _, a := range all {
 		a.mu.Lock()
@@ -750,7 +806,7 @@ func (h *Hub) StopAll() {
 		}
 		a.mu.Unlock()
 	}
-	h.save()
+	h.saveNow()
 	h.mu.Lock()
 	br := h.browser
 	h.mu.Unlock()
@@ -758,7 +814,7 @@ func (h *Hub) StopAll() {
 		br.shutdown()
 	}
 	for _, a := range all {
-		m := a.Snapshot().Meta
+		m := a.meta()
 		if kept[m.Host] && m.HostProc != "" {
 			continue
 		}
@@ -770,10 +826,10 @@ func (h *Hub) StopAll() {
 	var kills sync.WaitGroup
 	for _, p := range remote {
 		select {
-		case <-p.done:
+		case <-p.Done():
 		default:
-			if p.hp != nil {
-				kills.Go(p.hp.Kill)
+			if hp := p.HostProc(); hp != nil {
+				kills.Go(hp.Kill)
 			}
 		}
 	}
@@ -784,7 +840,7 @@ func (h *Hub) StopAll() {
 	kills.Wait()
 	h.detachKept(kept)
 	h.mu.Lock()
-	names := slices.Collect(maps.Keys(h.hostConfs))
+	names := slices.Collect(maps.Keys(h.remote.confs))
 	h.mu.Unlock()
 	for _, name := range names {
 		if c, ok := hosts.get(name).(host.Closer); ok {
@@ -823,7 +879,7 @@ func (h *Hub) takeInterrupted() []*Agent {
 	h.mu.Unlock()
 	var out []*Agent
 	for _, a := range list {
-		if a.Snapshot().State == Interrupted {
+		if a.Status().State == Interrupted {
 			out = append(out, a)
 		}
 	}
@@ -836,7 +892,7 @@ const resumeBackgroundNote = "[switchboard] Switchboard restarted while your bac
 
 func (h *Hub) Resume(list []*Agent) {
 	for _, a := range list {
-		if s := a.Snapshot(); s.State == Interrupted && s.Meta.Last == "background" {
+		if s := a.Status(); s.State == Interrupted && s.Meta.Last == "background" {
 			go a.SendFrom(resumeBackgroundNote, "switchboard")
 		} else if s.State == Interrupted {
 			go a.SendFrom(resumeNote, "switchboard")
@@ -844,12 +900,7 @@ func (h *Hub) Resume(list []*Agent) {
 	}
 }
 
-func (h *Hub) save() {
-	if h.path == "" {
-		return
-	}
-	h.saveMu.Lock()
-	defer h.saveMu.Unlock()
+func (h *Hub) savedState() saved {
 	h.mu.Lock()
 	s := saved{Settings: h.settings, UIStarts: h.uiStarts, ScriptStarts: h.scriptStarts, ScriptsOff: h.scriptsOff, BarDraft: savedDraft(h.barDraft), Cleanups: slices.Clone(h.cleanups), Limits: maps.Clone(h.limits)}
 	agents := append([]*Agent(nil), h.agents...)
@@ -896,15 +947,7 @@ func (h *Hub) save() {
 		d.mu.Unlock()
 		s.Dispatcher = &m
 	}
-	b, _ := json.MarshalIndent(s, "", "  ")
-	_ = os.MkdirAll(filepath.Dir(h.path), 0o700)
-	tmp := h.path + ".tmp"
-	_ = os.Remove(tmp)
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		log.Printf("save: %v", err)
-		return
-	}
-	_ = os.Rename(tmp, h.path)
+	return s
 }
 
 func (h *Hub) attach(v *View) {
@@ -934,7 +977,7 @@ func (h *Hub) each(fn func(*View)) {
 func (h *Hub) notify(a *Agent) {
 	h.each(func(v *View) { v.agentChanged(a) })
 	h.scripts.touch(a)
-	if h.holding.Load() {
+	if h.holding.Load() && !h.releaseAsked.Swap(true) {
 		go h.releaseHeld()
 	}
 }
@@ -960,16 +1003,16 @@ func (h *Hub) done(a *Agent) {
 	s := a.Snapshot()
 	switch s.State {
 	case Failed:
-		h.notifyOS("fail", a, "Failed: "+oneLine(s.Err))
+		h.notifyOS("fail", a, "Failed: "+driver.OneLine(s.Err))
 	case Done:
 		h.notifyOS("done", a, "Done")
 	}
 	switch {
 	case s.State == Failed:
-		h.report(a, "failed: "+oneLine(s.Err))
+		h.report(a, "failed: "+driver.OneLine(s.Err))
 		h.scripts.event("turn-end", a, map[string]any{"outcome": kwv("failed")})
 	case len(s.Entries) > 0 && s.Entries[len(s.Entries)-1].Kind == EntryError:
-		h.report(a, "stopped with an error: "+oneLine(s.Entries[len(s.Entries)-1].Text))
+		h.report(a, "stopped with an error: "+driver.OneLine(s.Entries[len(s.Entries)-1].Text))
 		h.scripts.event("turn-end", a, map[string]any{"outcome": kwv("error")})
 	default:
 		if !userTurn(s.Meta.TurnBy) {
@@ -980,7 +1023,7 @@ func (h *Hub) done(a *Agent) {
 }
 
 func (h *Hub) report(a *Agent, what string) {
-	s := a.Snapshot()
+	s := a.Status()
 	if !reportsToDispatcher(s.Meta.Parent) {
 		return
 	}
@@ -1009,7 +1052,6 @@ func (h *Hub) report(a *Agent, what string) {
 	h.mu.Unlock()
 }
 
-// session reports wait a moment so a burst from a swarm reaches the dispatcher as one turn
 var (
 	reportWindow = 3 * time.Second
 	reportGap    = 30 * time.Second
@@ -1017,7 +1059,7 @@ var (
 
 func (h *Hub) flushReports() {
 	d := h.Dispatcher
-	if st := d.Snapshot().State; st == Working || st == Starting || st == NeedsYou || st == Waiting {
+	if st := d.Status().State; st == Working || st == Starting || st == NeedsYou || st == Waiting {
 		return
 	}
 	h.mu.Lock()

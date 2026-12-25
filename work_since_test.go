@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"switchboard/driver"
 	"testing"
 	"time"
 )
@@ -43,7 +44,7 @@ func TestWindowWork(t *testing.T) {
 	from := time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)
 	to := from.AddDate(0, 0, 1)
 	at := func(h int) time.Time { return from.Add(time.Duration(h) * time.Hour) }
-	ask := []Question{{Question: "Bring a towel?"}}
+	ask := []driver.Question{{Question: "Bring a towel?"}}
 	s := Snapshot{State: Done, Meta: Meta{Title: "Heart of Gold", Created: at(-30)}, Entries: []Entry{
 		{Kind: EntryAssistant, Text: "old reply", At: at(-20)},
 		{Kind: EntryTool, Questions: ask, Detail: "Always", At: at(-19)},

@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"strings"
+	"switchboard/driver"
 )
 
 func searchWords(q string) []string { return strings.Fields(strings.ToLower(q)) }
@@ -11,12 +12,12 @@ func archivedPrompt(m Meta) string { return cmp.Or(m.Prompt, m.Brief) }
 
 func searchFolder(m Meta) string {
 	if m.Host == "" {
-		return shortPath(m.Cwd)
+		return driver.ShortPath(m.Cwd)
 	}
 	return m.Cwd
 }
 
-func searchSession(s Snapshot, words []string) (bool, string) {
+func searchSession(s Status, words []string) (bool, string) {
 	m := s.Meta
 	prompt := archivedPrompt(m)
 	hay := strings.ToLower(strings.Join([]string{m.Title, prompt, m.Goal, searchFolder(m), cmp.Or(s.Branch, m.WorkBranch)}, "\n"))

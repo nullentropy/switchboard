@@ -69,11 +69,11 @@ func prSummary(s Snapshot, w sessionWork) string {
 	return b.String()
 }
 
-func (v *View) goalBriefs() *caution.Node {
+func (v *View) goalBriefs() *caution.StackNode {
 	if v.goal == "" {
 		return nil
 	}
-	var kids []*caution.Node
+	var kids []caution.Node
 	key := v.goal
 	for _, a := range v.shown {
 		t := v.tiles[a]
@@ -82,7 +82,7 @@ func (v *View) goalBriefs() *caution.Node {
 		}
 		title, brief := t.snap.Meta.Title, t.snap.Meta.Brief
 		key += "\x00" + title + "\x00" + brief
-		kids = append(kids, caution.VStack().Gap(4).Pad(12).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Align("stretch").Kids(
+		kids = append(kids, caution.VStack().Gap(4).Pad(12).Align("stretch").Kids(
 			caution.Label(title).FontSize(13).Weight(620),
 			caution.Label(brief).FontSize(12).Color("$inkDim").Wrap().Selectable(),
 		))
@@ -93,7 +93,7 @@ func (v *View) goalBriefs() *caution.Node {
 	if key != v.briefKey || v.briefs == nil {
 		v.briefKey = key
 		v.briefs = caution.VStack().Gap(8).Align("stretch").Kids(
-			append([]*caution.Node{caution.Label("DISPATCHER PROMPTS").FontSize(11).Weight(650).Color("$inkDim")}, kids...)...)
+			append([]caution.Node{caution.Label("DISPATCHER PROMPTS").FontSize(11).Weight(650).Color("$inkDim")}, kids...)...)
 	}
 	return v.briefs
 }

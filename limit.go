@@ -90,7 +90,7 @@ func resumeLabel(at, now time.Time) string {
 func (a *Agent) waitLimit(errText string, at time.Time) {
 	a.addEntry(Entry{Kind: EntryError, Text: errText})
 	if len(a.queue) > 0 || len(a.unread) > 0 {
-		a.turnEnd("")
+		a.TurnEnd("")
 		return
 	}
 	a.State = Waiting
@@ -155,6 +155,7 @@ func dueWaiting(agents []*Agent, now time.Time) *Agent {
 }
 
 func (h *Hub) waiting(a *Agent, at time.Time) {
+	go h.wantUsage()
 	h.report(a, "hit its usage limit; Switchboard resumes it at "+resumeLabel(at, clock()))
 	h.scripts.event("limit-hit", a, map[string]any{"resumes-at": resumeLabel(at, clock())})
 	if a == h.Dispatcher {
@@ -176,7 +177,7 @@ func (h *Hub) watchLimits() {
 func (h *Hub) resumeDue(now time.Time) []*Agent {
 	byHost := map[string][]*Agent{}
 	for _, a := range append(h.Agents(), h.Dispatcher) {
-		on := a.Snapshot().Meta.Host
+		on := a.meta().Host
 		byHost[on] = append(byHost[on], a)
 	}
 	var out []*Agent

@@ -18,7 +18,7 @@ func twoFileNotes(t *testing.T) (*Hub, *Agent, string) {
 	return h, zaphod, dir
 }
 
-func TestNextNoteWalksEveryNoteAcrossFilesInOrder(t *testing.T) {
+func TestNextNoteAcrossFiles(t *testing.T) {
 	_, zaphod, _ := twoFileNotes(t)
 	v, p := openChanges(t, zaphod)
 	var got []string
@@ -45,7 +45,8 @@ func TestNextNoteWalksEveryNoteAcrossFilesInOrder(t *testing.T) {
 	}
 	lit := false
 	for _, c := range p.dv.cards {
-		if c.id == p.dv.focus && c.node.Parent() != nil && c.node.Prop("borderColor") == "$accent" {
+		border, _ := c.node.Prop("border").(map[string]any)
+		if c.id == p.dv.focus && c.node.Parent() != nil && border["color"] == "$accent" {
 			lit = true
 		}
 	}

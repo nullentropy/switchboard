@@ -27,16 +27,16 @@ type busyPick struct {
 	still bool
 }
 
-var busyPicks = struct {
-	sync.Mutex
-	m map[*Agent]busyPick
-}{m: map[*Agent]busyPick{}}
+type spritePicks struct {
+	mu sync.Mutex
+	of map[*Agent]busyPick
+}
 
-func pickSprite(a *Agent, turn time.Time, set Settings) busyPick {
-	busyPicks.Lock()
-	defer busyPicks.Unlock()
+func (h *Hub) pickSprite(a *Agent, turn time.Time, set Settings) busyPick {
+	h.sprites.mu.Lock()
+	defer h.sprites.mu.Unlock()
 	pool := spritePool(set)
-	prev, ok := busyPicks.m[a]
+	prev, ok := h.sprites.of[a]
 	if ok && prev.turn.Equal(turn) && slices.Contains(pool, prev.name) {
 		return prev
 	}
@@ -44,18 +44,21 @@ func pickSprite(a *Agent, turn time.Time, set Settings) busyPick {
 		pool = slices.DeleteFunc(slices.Clone(pool), func(n string) bool { return n == prev.name })
 	}
 	name := pool[rand.IntN(len(pool))]
-	if a.hub != nil {
-		name = a.hub.scripts.pickSprite(a, name, spritePool(set))
+	if h.scripts != nil {
+		name = h.scripts.pickSprite(a, name, spritePool(set))
 	}
 	p := busyPick{turn: turn, name: name, still: reduceMotion()}
-	busyPicks.m[a] = p
+	if h.sprites.of == nil {
+		h.sprites.of = map[*Agent]busyPick{}
+	}
+	h.sprites.of[a] = p
 	return p
 }
 
 type busyAnim struct {
 	f     *focusView
-	box   *caution.Node
-	img   *caution.Node
+	box   *caution.PanelNode
+	img   *caution.ImageNode
 	on    bool
 	pick  busyPick
 	frame int
@@ -63,12 +66,12 @@ type busyAnim struct {
 	timer *time.Timer
 }
 
-func newBusy(f *focusView, box *caution.Node) *busyAnim {
+func newBusy(f *focusView, box *caution.PanelNode) *busyAnim {
 	return &busyAnim{f: f, box: box,
-		img: caution.Image("").W(busyW).H(busyH).Anchor(caution.A{Left: px(0), CenterY: px(0)})}
+		img: caution.Image("").Width(busyW).Height(busyH).Anchor(caution.A{Left: px(0), CenterY: px(0)})}
 }
 
-func (b *busyAnim) set(s Snapshot) {
+func (b *busyAnim) set(s Status) {
 	if b == nil {
 		return
 	}
@@ -77,7 +80,7 @@ func (b *busyAnim) set(s Snapshot) {
 		return
 	}
 	set := b.f.v.set
-	p := pickSprite(b.f.a, s.TurnFrom, set)
+	p := b.f.v.hub.pickSprite(b.f.a, s.TurnFrom, set)
 	if b.on && p == b.pick {
 		b.show()
 		return

@@ -13,7 +13,7 @@ import (
 	"switchboard/host"
 )
 
-func TestAClaudeHandOffStartsACloudSessionNoticesItsBranchAndBringsItBack(t *testing.T) {
+func TestClaudeHandOffRoundTrip(t *testing.T) {
 	var sent, from string
 	createClaudeCloud = func(_ context.Context, _, _ string, _ []string, ref, text string) (string, error) {
 		sent, from = text, ref
@@ -108,7 +108,7 @@ func TestAClaudeHandOffStartsACloudSessionNoticesItsBranchAndBringsItBack(t *tes
 	local.Stop()
 }
 
-func TestTwoCodexHandOffsAtOnceTrackTheirOwnTasks(t *testing.T) {
+func TestTwoCodexHandOffsTrackTasks(t *testing.T) {
 	dir := t.TempDir()
 	tasks := filepath.Join(dir, "tasks")
 	fake := filepath.Join(dir, "codex")
@@ -153,7 +153,7 @@ esac
 	}
 }
 
-func TestACodexHandOffPicksItsTaskByTitleOrRefusesToGuess(t *testing.T) {
+func TestCodexHandOffPicksByTitle(t *testing.T) {
 	two := []codexTask{{ID: "a", Title: "Fix the login form"}, {ID: "b", Title: "Write release notes"}}
 	if got, err := pickCodexTask(two, "Write release notes\nfor 1.2"); err != nil || got.ID != "b" {
 		t.Fatalf("picked %+v %v", got, err)
@@ -163,7 +163,7 @@ func TestACodexHandOffPicksItsTaskByTitleOrRefusesToGuess(t *testing.T) {
 	}
 }
 
-func TestCloudTextThatLooksLikeAFlagIsSentAsText(t *testing.T) {
+func TestCloudFlagLikeTextSentAsText(t *testing.T) {
 	dir := t.TempDir()
 	argsFile, inFile := filepath.Join(dir, "args"), filepath.Join(dir, "stdin")
 	fake := filepath.Join(dir, "claude")
@@ -199,7 +199,7 @@ func TestCloudTextThatLooksLikeAFlagIsSentAsText(t *testing.T) {
 	}
 }
 
-func TestASnapshotsCloudStateIsItsOwnCopy(t *testing.T) {
+func TestSnapshotCloudStateIsCopy(t *testing.T) {
 	h := newHub(nil, "")
 	a := wallSession(t, h, Meta{Title: "up", Cwd: t.TempDir(), Cloud: &CloudRef{Kind: "codex", ID: "t1"}})
 	s := a.Snapshot()
@@ -211,7 +211,7 @@ func TestASnapshotsCloudStateIsItsOwnCopy(t *testing.T) {
 	}
 }
 
-func TestAFollowUpReportsAPushOnlyWhenItsBranchMovesAgain(t *testing.T) {
+func TestFollowUpReportsPushOnMove(t *testing.T) {
 	dir := t.TempDir()
 	origin, clone := filepath.Join(dir, "origin.git"), filepath.Join(dir, "clone")
 	run := func(d string, args ...string) {
@@ -250,7 +250,7 @@ func pushNotes(a *Agent) int {
 	return n
 }
 
-func TestACodexTaskNoLongerListedStopsCountingAsAtWork(t *testing.T) {
+func TestUnlistedCodexTaskNotAtWork(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "codex")
 	_ = os.WriteFile(bin, []byte("#!/bin/sh\necho '{\"tasks\":[]}'\n"), 0o755)
 	h := newHub(map[string]string{"codex": bin}, "")
@@ -267,7 +267,7 @@ func TestACodexTaskNoLongerListedStopsCountingAsAtWork(t *testing.T) {
 	}
 }
 
-func TestACloudHandOffWithAnUnknownAccountIsRefused(t *testing.T) {
+func TestCloudHandOffUnknownAccount(t *testing.T) {
 	_, m, known := guardHub(t)
 	_, err := m.call("start_session", map[string]any{"title": "Marvin", "host": cloudHost, "agent": "codex", "account": "wrok", "folder": known, "prompt": "Ask Deep Thought"})
 	if err == nil || !strings.Contains(err.Error(), "no account named") {
@@ -275,7 +275,7 @@ func TestACloudHandOffWithAnUnknownAccountIsRefused(t *testing.T) {
 	}
 }
 
-func TestAFollowUpWhoseBranchCouldNotBeReadWaitsForABaseline(t *testing.T) {
+func TestFollowUpUnreadBranchWaits(t *testing.T) {
 	dir := t.TempDir()
 	origin, clone := filepath.Join(dir, "origin.git"), filepath.Join(dir, "clone")
 	run := func(d string, args ...string) {
@@ -305,7 +305,7 @@ func TestAFollowUpWhoseBranchCouldNotBeReadWaitsForABaseline(t *testing.T) {
 	}
 }
 
-func TestTheCloudApprovalIsPerRepoNotPerFolder(t *testing.T) {
+func TestCloudApprovalPerRepo(t *testing.T) {
 	dir := t.TempDir()
 	wt := filepath.Join(t.TempDir(), "wt")
 	if _, err := host.Output(context.Background(), &host.Local{}, host.Cmd{Dir: dir, Argv: []string{"sh", "-c",
@@ -322,7 +322,7 @@ func TestTheCloudApprovalIsPerRepoNotPerFolder(t *testing.T) {
 	}
 }
 
-func TestAHandOffFromARepoTheCloudIsNotSetUpForIsRefused(t *testing.T) {
+func TestCloudUnsetupRepoRefused(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := host.Output(context.Background(), &host.Local{}, host.Cmd{Dir: dir, Argv: []string{"sh", "-c",
 		`git init -q -b main && git remote add origin git@github.com:acme/other.git`}}); err != nil {
@@ -370,7 +370,7 @@ func codexRepo(t *testing.T) string {
 	return dir
 }
 
-func TestACloudHandOffThatStartedAlwaysGetsItsTile(t *testing.T) {
+func TestStartedHandOffGetsTile(t *testing.T) {
 	t.Run("a repo policy that refuses the mode", func(t *testing.T) {
 		bin, _ := fakeCloudCodex(t, false)
 		dir := codexRepo(t)
@@ -401,7 +401,7 @@ func TestACloudHandOffThatStartedAlwaysGetsItsTile(t *testing.T) {
 	})
 }
 
-func TestClaudeCloudReadsTheNewSessionFromItsTerminal(t *testing.T) {
+func TestClaudeCloudReadsTerminal(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake claude is a sh script")
 	}

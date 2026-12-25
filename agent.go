@@ -3,18 +3,18 @@ package main
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log"
 	"maps"
-	"os"
-	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"switchboard/attach"
+	"switchboard/driver"
 	"switchboard/host"
 	"switchboard/repo"
 	"switchboard/widget"
@@ -107,37 +107,19 @@ type Entry struct {
 	End       time.Time
 	Widget    *widget.Widget
 	Answer    *widget.Answer
-	Images    []Image
-	Diff      []fileDiff
-	Questions []Question
+	Images    []attach.Image
+	Diff      []repo.FileDiff
+	Questions []driver.Question
 	From      string
 	At        time.Time
-}
-
-type Option struct {
-	Label       string `json:"label"`
-	Description string `json:"description"`
-}
-
-type Question struct {
-	Question    string   `json:"question"`
-	Header      string   `json:"header"`
-	Options     []Option `json:"options"`
-	MultiSelect bool     `json:"multiSelect"`
+	joined    bool
 }
 
 type Pending struct {
-	ReqID       string
-	Tool        string
-	Summary     string
-	Input       map[string]any
-	Suggestions []any
-	Questions   []Question
-	CanAlways   bool
-	raw         any
-	decide      func(allow bool)
-	concerns    []*Pending
-	screened    bool
+	driver.Ask
+	decide   func(allow bool)
+	concerns []*Pending
+	screened bool
 }
 
 type Queued struct {
@@ -145,7 +127,7 @@ type Queued struct {
 	Text    string
 	From    string
 	Editing bool
-	Images  []Image
+	Images  []attach.Image
 }
 
 type Meta struct {
@@ -180,7 +162,6 @@ type Meta struct {
 	Cost         *float64          `json:"cost,omitempty"`
 	TurnBy       string            `json:"turnBy,omitempty"`
 	Touched      map[string]string `json:"touched,omitempty"`
-	Shell        shellLines        `json:"shell,omitempty"`
 	Tools        map[string]string `json:"tools,omitempty"`
 	Brief        string            `json:"brief,omitempty"`
 	Prompt       string            `json:"prompt,omitempty"`
@@ -193,19 +174,9 @@ type Meta struct {
 	Finished     time.Time         `json:"finished,omitzero"`
 }
 
-type driver interface {
-	launch(a *Agent) (*proc, error)
-	send(a *Agent, text string, imgs []Image) error
-	interrupt(a *Agent)
-	answer(a *Agent, p *Pending, allow, always bool, answers map[string]string, reason string)
-	setMode(a *Agent, mode string)
-	setEffort(a *Agent, effort string)
-	history(a *Agent)
-}
-
 type Agent struct {
 	hub *Hub
-	drv driver
+	drv driver.Driver
 
 	rewrites map[string]string
 	mu       sync.Mutex
@@ -231,22 +202,23 @@ type Agent struct {
 
 	extraArgs func() []string
 
-	p          *proc
+	p          *driver.Proc
 	procModel  string
 	effortSeen string
 	toolIdx    map[string]int
+	reading    map[string]bool
+	toolEndAt  time.Time
 
 	costBase, procCost float64
-	edited             map[string]bool
-	claims             repo.Claims
 	costUnknown        bool
 	ctxUsed, ctxWindow int
 	replaying          bool
+	historyDue         bool
 	replayEnded        bool
 	lastAt             time.Time
 	station            string
 	demoAsked          bool
-	subs               map[string]*Sub
+	subs               map[string]*driver.Sub
 	subOrder           []string
 	stopped            bool
 	stopAsked          bool
@@ -259,6 +231,8 @@ type Agent struct {
 	marks              []Mark
 	note               string
 	cleared            int
+	revised            int
+	replied            *replyLine
 	resetting          bool
 	widgets            map[string]int
 	widgetUses         map[string]map[string]any
@@ -269,14 +243,28 @@ type Agent struct {
 	idleFrom           time.Time
 	compacting         bool
 	idleCompacted      bool
-	cloudAt            string
-	cloudSeen          map[string]bool
-	cloudOpen          []cloudTool
-	cloudEcho          []string
-	cloudNext          time.Time
-	cloudTipNext       time.Time
 	refl               *reflection
 	memTool            bool
+	files              fileState
+	cloud              cloudState
+}
+
+type fileState struct {
+	edited   map[string]bool
+	claims   repo.Claims
+	shell    shellLines
+	rev      int
+	live     liveSet
+	overlaps overlapMemo
+	changed  changedCount
+}
+
+type cloudState struct {
+	at            string
+	seen          map[string]bool
+	open          []cloudTool
+	echo          []string
+	next, tipNext time.Time
 }
 
 type Mark struct {
@@ -284,21 +272,8 @@ type Mark struct {
 	Phase string
 }
 
-type Sub struct {
-	ID       string
-	TaskID   string
-	Kind     string
-	Desc     string
-	Activity string
-	Start    time.Time
-	BG       bool
-	Agent    string
-	Out      string
-	Cmd      string
-}
-
-func background(subs []Sub) []Sub {
-	var out []Sub
+func background(subs []driver.Sub) []driver.Sub {
+	var out []driver.Sub
 	for _, s := range subs {
 		if s.BG {
 			out = append(out, s)
@@ -307,7 +282,7 @@ func background(subs []Sub) []Sub {
 	return out
 }
 
-func workCounts(subs []Sub) string {
+func workCounts(subs []driver.Sub) string {
 	n := map[string]int{}
 	for _, s := range subs {
 		n[s.Kind]++
@@ -324,19 +299,18 @@ func workCounts(subs []Sub) string {
 	return strings.Join(parts, ", ")
 }
 
-func waitingOn(subs []Sub) string {
+func waitingOn(subs []driver.Sub) string {
 	if c := workCounts(background(subs)); c != "" {
 		return "Waiting on " + c
 	}
 	return ""
 }
 
-type Snapshot struct {
+type Status struct {
 	Meta           Meta
 	State          State
 	Activity       string
 	Branch         string
-	Entries        []Entry
 	Pending        []*Pending
 	Queued         []Queued
 	Cost           float64
@@ -345,7 +319,7 @@ type Snapshot struct {
 	LastAt         time.Time
 	Err            string
 	Station        string
-	Subs           []Sub
+	Subs           []driver.Sub
 	Marks          []Mark
 	CtxUsed        int
 	CtxWindow      int
@@ -353,14 +327,17 @@ type Snapshot struct {
 	ReportedEffort string
 	Conflicts      []string
 	Finish         *finishStatus
+	EntryCount     int
+	Reply          string
+	Steps          []toolStep
+	Unseen         bool
+	Latest         latestOutput
+	replied        *replyLine
 }
 
-func newID() string {
-	var b [16]byte
-	_, _ = rand.Read(b[:])
-	b[6] = b[6]&0x0f | 0x40
-	b[8] = b[8]&0x3f | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+type Snapshot struct {
+	Status
+	Entries []Entry
 }
 
 func newAgent(h *Hub, m Meta) *Agent {
@@ -409,7 +386,7 @@ type spend struct {
 	some, unknowns bool
 }
 
-func (s *spend) add(snap Snapshot) {
+func (s *spend) add(snap Status) {
 	if snap.CostUnknown {
 		s.unknowns = true
 		return
@@ -418,7 +395,7 @@ func (s *spend) add(snap Snapshot) {
 	s.some = true
 }
 
-func shownCost(s Snapshot) string {
+func shownCost(s Status) string {
 	if s.CostUnknown || s.Cost <= 0 {
 		return ""
 	}
@@ -479,17 +456,76 @@ func (a *Agent) markPhase() {
 func (a *Agent) Snapshot() Snapshot {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	return Snapshot{Status: a.status(), Entries: append([]Entry(nil), a.Entries...)}
+}
+
+func (a *Agent) Status() Status {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.status()
+}
+
+type entryAt struct {
+	i int
+	e Entry
+}
+
+type entryDelta struct {
+	cleared, revised, total int
+	changed                 []entryAt
+	from                    int
+	added                   []Entry
+}
+
+func (a *Agent) revise(i int) {
+	a.Entries[i].Rev++
+	a.revised++
+}
+
+func (a *Agent) entriesSince(cleared, revised int, revs []int) entryDelta {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	d := entryDelta{cleared: a.cleared, revised: a.revised, total: len(a.Entries), from: min(len(revs), len(a.Entries))}
+	switch {
+	case cleared != a.cleared:
+		d.from = 0
+	case revised != a.revised:
+		for i := range d.from {
+			if a.Entries[i].Rev != revs[i] {
+				d.changed = append(d.changed, entryAt{i, a.Entries[i]})
+			}
+		}
+	}
+	d.added = append(d.added, a.Entries[d.from:]...)
+	return d
+}
+
+func (a *Agent) entry(i int) (Entry, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if i < 0 || i >= len(a.Entries) {
+		return Entry{}, false
+	}
+	return a.Entries[i], true
+}
+
+func (a *Agent) status() Status {
 	act := a.Activity
 	if a.refl != nil && a.busy() {
 		act = "Reflecting"
 	}
-	return Snapshot{
+	if r := lastReply(a.Entries); a.replied == nil || a.replied.text != r {
+		a.replied = &replyLine{text: r}
+	}
+	return Status{
 		Meta: a.Meta.copied(), State: a.State, Activity: act, Branch: a.Branch,
-		Entries: append([]Entry(nil), a.Entries...), Pending: append([]*Pending(nil), a.Pending...),
-		Cost: a.Cost, CostUnknown: a.costUnknown, TurnFrom: a.TurnFrom, LastAt: a.lastAt, Err: a.Err, Station: a.station, Subs: a.subList(),
+		Pending: append([]*Pending(nil), a.Pending...),
+		Cost:    a.Cost, CostUnknown: a.costUnknown, TurnFrom: a.TurnFrom, LastAt: a.lastAt, Err: a.Err, Station: a.station, Subs: a.subList(),
 		Marks: append([]Mark(nil), a.marks...), CtxUsed: a.ctxUsed, CtxWindow: a.ctxWindow,
 		Cleared: a.cleared, Queued: a.queued(), ReportedEffort: a.effortSeen, Conflicts: a.conflicts,
-		Finish: a.finishSnap(),
+		Finish:     a.finishSnap(),
+		EntryCount: len(a.Entries), Reply: a.replied.text, replied: a.replied, Steps: lastSteps(a.Entries),
+		Unseen: unseenSince(a.Entries, a.Meta.Seen), Latest: latestOutputOf(a.Entries),
 	}
 }
 
@@ -501,32 +537,50 @@ func (a *Agent) queued() []Queued {
 	return out
 }
 
-func (a *Agent) clearConversation() {
+func (a *Agent) ClearConversation() {
 	a.Entries = nil
+	a.historyDue = false
 	a.toolIdx = map[string]int{}
 	a.widgets = nil
 	a.cleared++
 	a.resetting = true
 }
 
-func (a *Agent) adoptSession(id string) {
+func (a *Agent) AdoptSession(id string) {
 	if !a.resetting || id == "" {
 		return
 	}
 	a.resetting = false
-	if id != a.Meta.ID {
+	if old := a.Meta.ID; id != old {
 		a.Meta.ID = id
-		go a.hub.save()
+		go func() {
+			moveShellClaims(a.hub, old, id)
+			a.hub.save()
+		}()
+	}
+}
+
+func (a *Agent) needHistory() {
+	if !a.historyDue || a.replaying {
+		return
+	}
+	a.historyDue = false
+	st, act, at := a.State, a.Activity, a.lastAt
+	a.drv.History(a)
+	a.State, a.Activity = st, act
+	if at.After(a.lastAt) {
+		a.lastAt = at
 	}
 }
 
 func (a *Agent) addEntry(e Entry) int {
+	a.needHistory()
 	if !a.replaying {
 		a.lastAt = time.Now()
 		e.At = a.lastAt
 	}
 	if e.Kind == EntryUser && e.From == "" {
-		e.From = messageOrigin(a.Meta, e.Text)
+		e.From = messageOrigin(a.Meta, e.Text, a.saidBefore)
 	}
 	a.Entries = append(a.Entries, e)
 	return len(a.Entries) - 1
@@ -546,10 +600,8 @@ func (a *Agent) Send(text string) { a.SendFrom(text, "") }
 
 func (a *Agent) busy() bool { return a.State.busy() }
 
-type steerer interface{ steersMidTurn() }
-
 func (a *Agent) steers() bool {
-	_, ok := a.drv.(steerer)
+	_, ok := a.drv.(driver.Steerer)
 	return ok
 }
 
@@ -558,7 +610,7 @@ func (a *Agent) steerable() bool {
 		a.editing == 0 && !a.stopAsked && !a.waitsForHost()
 }
 
-func (a *Agent) consumed() bool {
+func (a *Agent) Consumed() bool {
 	if len(a.unread) == 0 {
 		return false
 	}
@@ -574,14 +626,14 @@ func (a *Agent) consumed() bool {
 
 func (a *Agent) enqueue(text, from string) { a.enqueueWith(text, from, nil) }
 
-func (a *Agent) enqueueWith(text, from string, imgs []Image) {
+func (a *Agent) enqueueWith(text, from string, imgs []attach.Image) {
 	a.queueID++
 	a.queue = append(a.queue, Queued{ID: a.queueID, Text: text, From: from, Images: imgs})
 }
 
 func (a *Agent) Queue(text, from string, denyPending bool) (bool, *Pending) {
 	text = strings.TrimSpace(text)
-	a.wakeHost(a.Snapshot().Meta.Host)
+	a.wakeHost(a.meta().Host)
 	a.mu.Lock()
 	waiting := a.blockingPrompt(denyPending)
 	held := text != "" && (a.refl != nil || (a.busy() && !a.steerable()) || a.editing != 0 || waiting != nil || a.waitsForHost())
@@ -648,8 +700,43 @@ func userFrom(from string) string {
 	return "user"
 }
 
-func messageOrigin(m Meta, text string) string {
-	if o := m.Origins[text]; o != "" {
+const originKeyMax = 64
+
+func originKey(text string) string {
+	if len(text) <= originKeyMax {
+		return text
+	}
+	sum := sha256.Sum256([]byte(text))
+	return "sha256:" + hex.EncodeToString(sum[:16])
+}
+
+func shortOrigins(by map[string]string) map[string]string {
+	if len(by) == 0 {
+		return by
+	}
+	out := make(map[string]string, len(by))
+	for text, from := range by {
+		out[originKey(text)] = from
+	}
+	return out
+}
+
+func (m Meta) notedOrigin(text string, earlier func(string) int) string {
+	if len(m.Origins) == 0 {
+		return ""
+	}
+	each := strings.Split(m.Origins[originKey(text)], "\n")
+	if len(each) == 1 {
+		return each[0]
+	}
+	if n := earlier(text); n < len(each) {
+		return each[n]
+	}
+	return ""
+}
+
+func messageOrigin(m Meta, text string, earlier func(string) int) string {
+	if o := m.notedOrigin(text, earlier); o != "" {
 		return o
 	}
 	if strings.HasPrefix(text, "[switchboard]") {
@@ -661,36 +748,46 @@ func messageOrigin(m Meta, text string) string {
 	return ""
 }
 
+func (a *Agent) saidBefore(text string) int {
+	n := 0
+	for i := range a.Entries {
+		if a.Entries[i].Kind == EntryUser && a.Entries[i].Text == text {
+			n++
+		}
+	}
+	return n
+}
+
 func (a *Agent) noteOrigins(said []Queued, send string) {
 	if len(said) == 0 {
 		return
-	}
-	bare := a.Meta
-	bare.Origins = nil
-	add := map[string]string{}
-	keep := func(text, from string) {
-		if derived := cmp.Or(messageOrigin(bare, text), "user"); derived != from {
-			add[text] = from
-		}
 	}
 	from := userFrom(said[0].From)
 	for _, q := range said {
 		if userFrom(q.From) != from {
 			from = "user"
 		}
-		keep(q.Text, userFrom(q.From))
 	}
-	if len(said) > 1 || send != said[0].Text {
-		keep(send, from)
+	own := from
+	if cmp.Or(messageOrigin(Meta{Parent: a.Meta.Parent, Brief: a.Meta.Brief}, send, nil), "user") == from {
+		own = ""
 	}
-	if len(add) == 0 {
+	key := originKey(send)
+	was, known := a.Meta.Origins[key]
+	next := was + "\n" + own
+	switch {
+	case !known && own == "", known && was == from:
 		return
+	case !known:
+		next = strings.Repeat("\n", a.saidBefore(send)) + own
+	case !strings.Contains(was, "\n"):
+		next = strings.Repeat(was+"\n", max(a.saidBefore(send), 1)) + own
 	}
 	origins := maps.Clone(a.Meta.Origins)
 	if origins == nil {
 		origins = map[string]string{}
 	}
-	maps.Copy(origins, add)
+	origins[key] = next
 	a.Meta.Origins = origins
 }
 
@@ -772,7 +869,7 @@ func (a *Agent) EndEdit(id int, text string, save bool) {
 
 func (a *Agent) SendNow(text string) bool { return a.SendNowImages(text, nil) }
 
-func (a *Agent) SendNowImages(text string, imgs []Image) bool {
+func (a *Agent) SendNowImages(text string, imgs []attach.Image) bool {
 	text = strings.TrimSpace(text)
 	a.mu.Lock()
 	if text != "" || len(imgs) > 0 {
@@ -783,7 +880,7 @@ func (a *Agent) SendNowImages(text string, imgs []Image) bool {
 	a.mu.Unlock()
 	a.changed()
 	if live {
-		a.drv.interrupt(a)
+		a.drv.Interrupt(a)
 		return true
 	}
 	a.SendFrom("", "")
@@ -826,9 +923,44 @@ func (a *Agent) flush() {
 
 func (a *Agent) SendFrom(text, from string) { a.deliver(text, from, nil) }
 
-func (a *Agent) SendImages(text string, imgs []Image) { a.deliver(text, "", imgs) }
+func (a *Agent) SendImages(text string, imgs []attach.Image) { a.deliver(text, "", imgs) }
 
-func (a *Agent) deliver(text, from string, imgs []Image) {
+type delivery struct {
+	goal       string
+	msgs, said []Queued
+	send       string
+	imgs       []attach.Image
+	steer      bool
+	running    bool
+	toolsMoved bool
+	reflecting bool
+	old        *driver.Proc
+	declined   []*Pending
+}
+
+func (a *Agent) deliver(text, from string, imgs []attach.Image) {
+	text = a.outgoing(text, from)
+	a.wakeHost(a.meta().Host)
+	if a.meta().Cloud != nil {
+		a.deliverCloud(text, imgs)
+		return
+	}
+	d, ok := a.claimTurn(text, from, imgs)
+	if !ok {
+		return
+	}
+	if d.steer {
+		a.changed()
+		a.checkpoint(d.said)
+		if err := a.drv.Send(a, d.send, d.imgs); err != nil {
+			a.fail(err)
+		}
+		return
+	}
+	a.run(d)
+}
+
+func (a *Agent) outgoing(text, from string) string {
 	text = strings.TrimSpace(text)
 	if text != "" && (from == "" || from == "dispatcher") && a.hub != nil && a != a.hub.Dispatcher {
 		if t := a.hub.scripts.rewrite(a, text, from); t != text {
@@ -848,25 +980,28 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 		}
 		a.mu.Unlock()
 	}
-	a.wakeHost(a.Snapshot().Meta.Host)
-	if a.Snapshot().Meta.Cloud != nil {
-		if len(imgs) > 0 {
-			a.mu.Lock()
-			a.addEntry(Entry{Kind: EntryError, Text: "A cloud session takes text only; the images were not sent."})
-			a.mu.Unlock()
-			a.changed()
-		}
-		if text == "" {
-			return
-		}
-		if err := a.hub.cloudSend(a, text); err != nil {
-			a.mu.Lock()
-			a.addEntry(Entry{Kind: EntryError, Text: err.Error()})
-			a.mu.Unlock()
-			a.changed()
-		}
+	return text
+}
+
+func (a *Agent) deliverCloud(text string, imgs []attach.Image) {
+	if len(imgs) > 0 {
+		a.mu.Lock()
+		a.addEntry(Entry{Kind: EntryError, Text: "A cloud session takes text only; the images were not sent."})
+		a.mu.Unlock()
+		a.changed()
+	}
+	if text == "" {
 		return
 	}
+	if err := a.hub.cloudSend(a, text); err != nil {
+		a.mu.Lock()
+		a.addEntry(Entry{Kind: EntryError, Text: err.Error()})
+		a.mu.Unlock()
+		a.changed()
+	}
+}
+
+func (a *Agent) claimTurn(text, from string, imgs []attach.Image) (delivery, bool) {
 	has := text != "" || len(imgs) > 0
 	a.mu.Lock()
 	goal := a.Meta.Goal
@@ -878,7 +1013,7 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 		a.enqueueWith(text, from, imgs)
 		a.mu.Unlock()
 		a.changed()
-		return
+		return delivery{}, false
 	}
 	stopping := a.p != nil && a.stopAsked
 	steer := a.steerable()
@@ -893,22 +1028,15 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 		if has {
 			a.changed()
 		}
-		return
+		return delivery{}, false
 	}
-	var msgs, kept []Queued
-	for _, q := range a.queue {
-		if (steer && q.From == "widget") || (a.refl != nil && q.ID != a.refl.prompt) {
-			kept = append(kept, q)
-		} else {
-			msgs = append(msgs, q)
-		}
-	}
+	msgs, kept := a.due(steer)
 	if has {
 		msgs = append(msgs, Queued{Text: text, From: from, Images: imgs})
 	}
 	if len(msgs) == 0 {
 		a.mu.Unlock()
-		return
+		return delivery{}, false
 	}
 	if capped && turnSource(msgs) == "dispatcher" {
 		if has {
@@ -917,117 +1045,119 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 		a.mu.Unlock()
 		a.changed()
 		go a.hub.report(a, "did not start your message because "+why)
-		return
+		return delivery{}, false
 	}
 	a.queue = kept
 	a.Meta.Held = false
+	d := delivery{goal: goal, msgs: msgs, steer: steer, running: true}
 	var texts []string
-	var said []Queued
-	var sendImgs []Image
+	texts, d.said, d.imgs = turnParts(msgs)
+	if !steer {
+		d.old, d.running, d.toolsMoved = a.procForTurn()
+	}
+	d.send = strings.Join(texts, "\n\n")
+	if a.note != "" {
+		d.send, a.note = a.note+"\n\n"+d.send, ""
+	}
+	a.noteOrigins(d.said, d.send)
+	if steer {
+		for i, q := range d.said {
+			a.addEntry(Entry{Kind: EntryUser, Text: q.Text, Images: q.Images, From: userFrom(q.From), joined: i > 0})
+		}
+		a.unread = append(a.unread, msgs)
+	} else {
+		a.begin(&d)
+	}
+	a.mu.Unlock()
+	return d, true
+}
+
+func (a *Agent) due(steer bool) (msgs, kept []Queued) {
+	for _, q := range a.queue {
+		if (steer && q.From == "widget") || (a.refl != nil && q.ID != a.refl.prompt) {
+			kept = append(kept, q)
+		} else {
+			msgs = append(msgs, q)
+		}
+	}
+	return msgs, kept
+}
+
+func turnParts(msgs []Queued) (texts []string, said []Queued, imgs []attach.Image) {
 	for _, q := range msgs {
 		if q.Text != "" {
 			texts = append(texts, q.Text)
 		}
-		sendImgs = append(sendImgs, q.Images...)
+		imgs = append(imgs, q.Images...)
 		if q.From != "widget" {
 			said = append(said, q)
 		}
 	}
-	var old *proc
-	running, toolsMoved := true, false
-	if !steer {
-		if a.p != nil && a.procModel != a.Meta.Model && a.State != NeedsYou && !a.hasBackground() {
-			old, a.p = a.p, nil
-			a.costBase += a.procCost
-			a.procCost = 0
-		}
-		running = a.p != nil
-		if !running {
-			toolsMoved = a.noteToolChanges()
-		}
+	return texts, said, imgs
+}
+
+func (a *Agent) procForTurn() (old *driver.Proc, running, toolsMoved bool) {
+	if a.p != nil && a.procModel != a.Meta.Model && a.State != NeedsYou && !a.hasBackground() {
+		old, a.p = a.p, nil
+		a.costBase += a.procCost
+		a.procCost = 0
 	}
-	joined := strings.Join(texts, "\n\n")
-	send := joined
-	if a.note != "" {
-		send, a.note = a.note+"\n\n"+joined, ""
-	}
-	a.noteOrigins(said, send)
-	if steer {
-		for _, q := range said {
-			a.addEntry(Entry{Kind: EntryUser, Text: q.Text, Images: q.Images, From: userFrom(q.From)})
-		}
-		a.unread = append(a.unread, msgs)
-		a.mu.Unlock()
-		a.changed()
-		a.checkpoint(said)
-		if err := a.drv.send(a, send, sendImgs); err != nil {
-			a.fail(err)
-		}
-		return
-	}
+	running = a.p != nil
 	if !running {
+		toolsMoved = a.noteToolChanges()
+	}
+	return old, running, toolsMoved
+}
+
+func (a *Agent) begin(d *delivery) {
+	if !d.running {
 		a.stopped, a.stopAsked = false, false
 		a.procModel = a.Meta.Model
 		a.effortSeen = ""
 		a.unread = nil
 	}
 	if a.steers() {
-		a.unread = append(a.unread, msgs)
+		a.unread = append(a.unread, d.msgs)
 	}
 	a.turnMsgs = nil
 	a.State = Starting
-	a.Meta.TurnBy = turnSource(msgs)
+	a.Meta.TurnBy = turnSource(d.msgs)
 	a.Meta.Unreflected = a.Meta.Operator != ""
-	reflecting := a.refl != nil
-	declined := a.Pending
+	d.reflecting = a.refl != nil
+	d.declined = a.Pending
 	a.Pending = nil
-	for _, q := range said {
-		a.addEntry(Entry{Kind: EntryUser, Text: q.Text, Images: q.Images, From: userFrom(q.From)})
+	for i, q := range d.said {
+		a.addEntry(Entry{Kind: EntryUser, Text: q.Text, Images: q.Images, From: userFrom(q.From), joined: i > 0})
 	}
 	a.Activity = "Starting"
 	a.TurnFrom = time.Now()
 	a.Err = ""
 	a.Meta.ResumeAt = time.Time{}
-	a.mu.Unlock()
-	if toolsMoved {
+}
+
+func (a *Agent) run(d delivery) {
+	if d.toolsMoved {
 		go a.hub.save()
 	}
-	if !reflecting {
-		a.hub.reopenGoal(goal)
+	if !d.reflecting {
+		a.hub.reopenGoal(d.goal)
 	}
-	if old != nil {
-		old.stop()
+	if d.old != nil {
+		d.old.Stop()
 	}
 	a.changed()
-	a.checkpoint(said)
-	if !running {
-		if a == a.hub.Dispatcher {
-			if err := a.hub.pickDispatcher(); err != nil {
-				a.fail(err)
-				return
-			}
-		}
-		p, err := a.drv.launch(a)
-		if err != nil {
-			a.fail(err)
-			return
-		}
-		a.mu.Lock()
-		a.p = p
-		if !a.Meta.Launched {
-			a.Meta.Launched = true
-			go a.hub.save()
-		}
-		a.mu.Unlock()
+	a.checkpoint(d.said)
+	if !d.running && !a.launch() {
+		return
 	}
-	if len(declined) > 0 {
-		reason := declineReason(msgs)
-		for _, p := range declined {
+	if len(d.declined) > 0 {
+		reason := declineReason(d.msgs)
+		for _, p := range d.declined {
 			if p.decide != nil {
 				p.decide(false)
 				continue
 			}
-			a.drv.answer(a, p, false, false, nil, reason)
+			a.drv.Answer(a, &p.Ask, false, false, nil, reason)
 		}
 	}
 	a.mu.Lock()
@@ -1036,11 +1166,33 @@ func (a *Agent) deliver(text, from string, imgs []Image) {
 	a.station = "Think"
 	a.mu.Unlock()
 	a.changed()
-	if err := a.drv.send(a, send, sendImgs); err != nil {
+	if err := a.drv.Send(a, d.send, d.imgs); err != nil {
 		a.fail(err)
 		return
 	}
 	a.flush()
+}
+
+func (a *Agent) launch() bool {
+	if a == a.hub.Dispatcher {
+		if err := a.hub.pickDispatcher(); err != nil {
+			a.fail(err)
+			return false
+		}
+	}
+	p, err := a.drv.Launch(a)
+	if err != nil {
+		a.fail(err)
+		return false
+	}
+	a.mu.Lock()
+	a.p = p
+	if !a.Meta.Launched {
+		a.Meta.Launched = true
+		go a.hub.save()
+	}
+	a.mu.Unlock()
+	return true
 }
 
 func (a *Agent) checkpoint(said []Queued) {
@@ -1048,7 +1200,7 @@ func (a *Agent) checkpoint(said []Queued) {
 		return
 	}
 	a.mu.Lock()
-	c := checkoutOf(a.Meta)
+	c := a.hub.checkoutOf(a.Meta)
 	a.mu.Unlock()
 	seq := 0
 	if c != nil {
@@ -1056,13 +1208,11 @@ func (a *Agent) checkpoint(said []Queued) {
 	}
 	cp := a.takeCheckpoint()
 	if c != nil {
-		c.settle(seq, cp)
+		c.settle(seq, cp, time.Time{})
 	}
 	a.mu.Lock()
 	first := firstCheckpoint(a.Meta.Checkpoints) == ""
-	for range said {
-		a.Meta.Checkpoints = append(a.Meta.Checkpoints, cp)
-	}
+	a.Meta.Checkpoints = append(a.Meta.Checkpoints, cp)
 	a.mu.Unlock()
 	go a.hub.save()
 	if first && cp != "" {
@@ -1122,8 +1272,8 @@ func (a *Agent) Restore(n int, before string) error {
 		return err
 	}
 	a.mu.Lock()
-	a.note = "[switchboard] The user restored the files in this folder to how they were just before their message \"" + oneLine(before) + "\". Every change made after that point, by you or anyone else, is gone. Check the files again before relying on what you did since."
-	a.addEntry(Entry{Kind: EntryNote, Text: "Files restored to before “" + oneLine(before) + "”"})
+	a.note = "[switchboard] The user restored the files in this folder to how they were just before their message \"" + driver.OneLine(before) + "\". Every change made after that point, by you or anyone else, is gone. Check the files again before relying on what you did since."
+	a.addEntry(Entry{Kind: EntryNote, Text: "Files restored to before “" + driver.OneLine(before) + "”"})
 	a.mu.Unlock()
 	a.changed()
 	a.hub.refreshChanges(a)
@@ -1138,7 +1288,7 @@ func (a *Agent) running() bool {
 
 func (a *Agent) Interrupt() {
 	if a.running() {
-		a.drv.interrupt(a)
+		a.drv.Interrupt(a)
 	}
 }
 
@@ -1171,7 +1321,7 @@ func (a *Agent) halt() {
 		a.hub.queueCleanup(away)
 	}
 	if p != nil {
-		p.stop()
+		p.Stop()
 	}
 	if idle || away.Proc != "" {
 		a.changed()
@@ -1184,7 +1334,7 @@ func (a *Agent) release() {
 	a.stopped = true
 	a.mu.Unlock()
 	if p != nil {
-		p.closeInput()
+		p.CloseInput()
 	}
 }
 
@@ -1210,7 +1360,7 @@ func (a *Agent) SetMode(mode string) error {
 	a.mu.Unlock()
 	go a.hub.save()
 	if a.running() {
-		a.drv.setMode(a, mode)
+		a.drv.SetMode(a, mode)
 	}
 	a.changed()
 	return nil
@@ -1247,7 +1397,7 @@ func (a *Agent) resolve(reqID string, allow, always bool, answers map[string]str
 		betweenTurns = a.askedFrom == Background || a.askedFrom == Done
 		if betweenTurns {
 			a.State, a.Activity = Background, ""
-			a.settle()
+			a.Settle()
 		} else {
 			a.State = Working
 			a.Activity = "Thinking"
@@ -1258,7 +1408,7 @@ func (a *Agent) resolve(reqID string, allow, always bool, answers map[string]str
 	if p.decide != nil {
 		p.decide(allow)
 	} else {
-		a.drv.answer(a, p, allow, always, answers, reason)
+		a.drv.Answer(a, &p.Ask, allow, always, answers, reason)
 	}
 	a.flush()
 	if a.hub != nil && len(p.Questions) > 0 {
@@ -1267,7 +1417,7 @@ func (a *Agent) resolve(reqID string, allow, always bool, answers map[string]str
 	return true
 }
 
-func (a *Agent) event(fn func() bool) {
+func (a *Agent) Event(fn func() bool) {
 	a.mu.Lock()
 	changed := fn()
 	if len(a.Pending) > 0 {
@@ -1287,30 +1437,30 @@ func (a *Agent) event(fn func() bool) {
 	}
 }
 
-func (a *Agent) live() {
+func (a *Agent) Live() {
 	if a.State == Starting {
 		a.State = Working
 	}
 }
 
-func (a *Agent) say(text string) {
+func (a *Agent) Say(text string) {
 	if strings.TrimSpace(text) == "" {
 		return
 	}
 	a.addEntry(Entry{Kind: EntryAssistant, Text: text})
 	a.Activity = "Writing"
-	a.live()
+	a.Live()
 }
 
-func (a *Agent) think() {
+func (a *Agent) Think() {
 	a.Activity = "Thinking"
 	if !a.replaying {
 		a.station = "Think"
 	}
-	a.live()
+	a.Live()
 }
 
-func (a *Agent) toolStart(id, name, summary, station string) {
+func (a *Agent) ToolStart(id, name, summary, station string) {
 	e := Entry{ID: id, Kind: EntryTool, Tool: name, Text: summary}
 	if !a.replaying {
 		e.Start = time.Now()
@@ -1320,13 +1470,19 @@ func (a *Agent) toolStart(id, name, summary, station string) {
 	if station == "Run" || station == "Test" {
 		a.shellStart(id, summary)
 	}
+	if station == "Read" && !a.replaying {
+		if a.reading == nil {
+			a.reading = map[string]bool{}
+		}
+		a.reading[id] = true
+	}
 	if !a.replaying {
 		a.station = station
 	}
-	a.live()
+	a.Live()
 }
 
-func (a *Agent) toolEnd(id, detail string, failed bool) bool {
+func (a *Agent) ToolEnd(id, detail string, failed bool) bool {
 	i, ok := a.toolIdx[id]
 	if !ok {
 		return false
@@ -1336,38 +1492,45 @@ func (a *Agent) toolEnd(id, detail string, failed bool) bool {
 	if !a.Entries[i].Start.IsZero() {
 		a.Entries[i].End = time.Now()
 	}
-	a.Entries[i].Rev++
+	a.revise(i)
 	if a.State == Working {
 		a.Activity = "Thinking"
 	}
 	if !a.replaying {
+		read := a.reading[id]
+		delete(a.reading, id)
+		a.toolEndAt = time.Now()
 		a.shellEnd(id)
-		a.hub.changesSoon(a)
+		if !read {
+			a.hub.changesSoon(a)
+		}
 	}
 	return true
 }
 
-func (a *Agent) claim(d []fileDiff) {
+func (a *Agent) claim(d []repo.FileDiff) {
+	a.files.rev++
 	for _, f := range d {
-		p := joinOn(a.Meta.Host, a.Meta.Cwd, f.path)
-		a.claims.Add(p, 0, "")
-		for _, l := range f.changed {
-			a.claims.Add(p, l.kind, l.text)
+		p := joinOn(a.Meta.Host, a.Meta.Cwd, f.Path)
+		a.files.claims.Add(p, 0, "")
+		for _, l := range f.Changed {
+			a.files.claims.Add(p, l.Kind, l.Text)
 		}
 	}
 }
 
-func (a *Agent) setDiff(id string, d []fileDiff) {
+func (a *Agent) SetDiff(id string, d []repo.FileDiff) {
 	if i, ok := a.toolIdx[id]; ok && len(d) > 0 {
 		a.Entries[i].Diff = d
 		a.claim(d)
 		if !a.replaying {
-			if a.edited == nil {
-				a.edited = map[string]bool{}
+			if a.files.edited == nil {
+				a.files.edited = map[string]bool{}
 			}
 			for _, f := range d {
-				a.edited[f.path] = true
+				a.files.edited[f.Path] = true
 			}
+			a.files.rev++
 			a.hub.changesSoon(a)
 		}
 	}
@@ -1381,7 +1544,7 @@ func (a *Agent) ask(p *Pending) {
 			a.replayDeny = append(a.replayDeny, p)
 			return
 		}
-		go a.drv.answer(a, p, false, false, nil, readOnlyRefusal)
+		go a.drv.Answer(a, &p.Ask, false, false, nil, readOnlyRefusal)
 		return
 	}
 	if len(p.Questions) == 0 && !a.replaying && !p.screened && a.hub != nil && a != a.hub.Dispatcher && a.hub.scripts.has("before", "permission-request") {
@@ -1404,16 +1567,16 @@ func (a *Agent) screenAsk(p *Pending) {
 		a.addEntry(Entry{Kind: EntryNote, Text: "Your script denied " + promptLine(p) + ": " + why})
 		a.mu.Unlock()
 		a.changed()
-		a.drv.answer(a, p, false, false, nil, "The user's script denied this: "+why)
+		a.drv.Answer(a, &p.Ask, false, false, nil, "The user's script denied this: "+why)
 		return
 	}
-	a.event(func() bool {
+	a.Event(func() bool {
 		a.ask(p)
 		return true
 	})
 }
 
-func (a *Agent) turnEnd(errText string) {
+func (a *Agent) TurnEnd(errText string) {
 	if errText != "" {
 		a.addEntry(Entry{Kind: EntryError, Text: errText})
 	}
@@ -1438,9 +1601,13 @@ func (a *Agent) turnEnd(errText string) {
 		return
 	}
 	go a.refreshBranch()
-	if len(a.edited) > 0 {
-		go a.noteEdits(slices.Collect(maps.Keys(a.edited)))
-		a.edited = nil
+	if cmp.Or(a.Meta.Provider, "claude") == "claude" {
+		go a.hub.wantUsage()
+	}
+	if len(a.files.edited) > 0 {
+		go a.noteEdits(slices.Collect(maps.Keys(a.files.edited)))
+		a.files.edited = nil
+		a.files.rev++
 	}
 	if len(a.unread) > 0 {
 		a.State, a.Activity, a.station = Working, "Thinking", "Think"
@@ -1480,7 +1647,7 @@ func (a *Agent) hasBackground() bool {
 	return false
 }
 
-func (a *Agent) wake() {
+func (a *Agent) Wake() {
 	if a.State != Done && a.State != Background {
 		return
 	}
@@ -1491,13 +1658,13 @@ func (a *Agent) wake() {
 	a.turnMsgs = nil
 }
 
-func (a *Agent) settle() {
+func (a *Agent) Settle() {
 	if a.State == Background && !a.hasBackground() {
 		a.State = Done
 	}
 }
 
-func (a *Agent) exited(p *proc, err error) {
+func (a *Agent) Exited(p *driver.Proc, err error) {
 	a.mu.Lock()
 	if a.p != p {
 		a.mu.Unlock()
@@ -1517,7 +1684,7 @@ func (a *Agent) exited(p *proc, err error) {
 	a.procCost = 0
 	a.Pending = nil
 	a.Activity = ""
-	if p.reaped && !a.stopped {
+	if p.Reaped() && !a.stopped {
 		what := "between turns"
 		if between {
 			a.State = Done
@@ -1531,9 +1698,9 @@ func (a *Agent) exited(p *proc, err error) {
 		if a.State == Interrupted {
 			a.hub.noteInterrupted(a)
 		}
-	} else if p.lost && !a.stopped && between {
+	} else if p.Lost() && !a.stopped && between {
 		a.State = Done
-	} else if p.lost && !a.stopped {
+	} else if p.Lost() && !a.stopped {
 		a.State = Interrupted
 		what := "this turn"
 		switch {
@@ -1546,7 +1713,7 @@ func (a *Agent) exited(p *proc, err error) {
 		a.hub.noteInterrupted(a)
 	} else if err != nil && !a.stopped {
 		a.State = Failed
-		a.Err = strings.TrimSpace(p.stderr.String())
+		a.Err = strings.TrimSpace(p.Stderr())
 		if a.Err == "" {
 			a.Err = err.Error()
 		}
@@ -1566,8 +1733,8 @@ func (a *Agent) exited(p *proc, err error) {
 	}
 }
 
-func (a *Agent) subList() []Sub {
-	var out []Sub
+func (a *Agent) subList() []driver.Sub {
+	var out []driver.Sub
 	for _, id := range a.subOrder {
 		if s, ok := a.subs[id]; ok {
 			out = append(out, *s)
@@ -1576,7 +1743,7 @@ func (a *Agent) subList() []Sub {
 	return out
 }
 
-func (a *Agent) dropSub(id string) {
+func (a *Agent) DropSub(id string) {
 	if s := a.subs[id]; s != nil && a.hub != nil {
 		a.hub.scripts.event("sub-finished", a, map[string]any{"kind": kwv(s.Kind), "desc": s.Desc})
 	}
@@ -1621,38 +1788,6 @@ func (a *Agent) refreshBranch() {
 	}
 }
 
-var testCmd = regexp.MustCompile(`(?i)\b(test|tests|pytest|jest|vitest|mocha|rspec|spec|go vet|lint|eslint|tsc|mypy|cargo check|cargo clippy|make check|ruff|golangci)\b`)
-
-func commandStation(cmd string) string {
-	if testCmd.MatchString(cmd) {
-		return "Test"
-	}
-	return "Run"
-}
-
-func shortPath(p string) string {
-	if home, err := os.UserHomeDir(); err == nil && strings.HasPrefix(p, home) {
-		p = "~" + p[len(home):]
-	}
-	sep := string(filepath.Separator)
-	parts := strings.Split(p, sep)
-	if len(parts) > 4 {
-		p = "…" + sep + strings.Join(parts[len(parts)-3:], sep)
-	}
-	return p
-}
-
-func oneLine(s string) string {
-	s = strings.TrimSpace(s)
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = s[:i] + " …"
-	}
-	if r := []rune(s); len(r) > 160 {
-		s = string(r[:160]) + "…"
-	}
-	return s
-}
-
 func expandTabs(ln string) string {
 	if !strings.Contains(ln, "\t") {
 		return ln
@@ -1672,14 +1807,35 @@ func expandTabs(ln string) string {
 	return b.String()
 }
 
+func nthNewline(s string, n int) int {
+	at := 0
+	for ; n > 0; n-- {
+		i := strings.IndexByte(s[at:], '\n')
+		if i < 0 {
+			return -1
+		}
+		at += i + 1
+	}
+	return at - 1
+}
+
 func trimLines(s string, lines, chars int) string {
-	ls := strings.Split(strings.TrimRight(s, "\n "), "\n")
+	s = strings.TrimRight(s, "\n ")
+	cut := false
+	if i := nthNewline(s, lines); i >= 0 {
+		s, cut = s[:i], true
+	}
+	n := 0
+	for i := range s {
+		if n > chars {
+			s = s[:i]
+			break
+		}
+		n++
+	}
+	ls := strings.Split(s, "\n")
 	for i, ln := range ls {
 		ls[i] = expandTabs(ln)
-	}
-	cut := false
-	if len(ls) > lines {
-		ls, cut = ls[:lines], true
 	}
 	s = strings.Join(ls, "\n")
 	if r := []rune(s); len(r) > chars {

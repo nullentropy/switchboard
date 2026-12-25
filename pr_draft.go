@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"switchboard/driver"
 	"time"
 )
 
@@ -212,15 +213,14 @@ func (h *Hub) prepareDraft(a *Agent, cli string, step finishStep, base string) {
 func (h *Hub) askDraft(ctx context.Context, a *Agent, prompt string, asked func()) (string, error) {
 	tick := time.NewTicker(draftTick)
 	defer tick.Stop()
-	idle := func(s Snapshot) bool { return !s.State.busy() && s.State != NeedsYou }
-	for !idle(a.Snapshot()) {
+	for !a.settled() {
 		select {
 		case <-ctx.Done():
 			return "", ctx.Err()
 		case <-tick.C:
 		}
 	}
-	from := len(a.Snapshot().Entries)
+	from := a.entryCount()
 	a.SendFrom(prompt, "switchboard")
 	asked()
 	limit := time.NewTimer(draftLimit)
@@ -233,8 +233,10 @@ func (h *Hub) askDraft(ctx context.Context, a *Agent, prompt string, asked func(
 			return "", errors.New("The session did not reply within 10 minutes")
 		case <-tick.C:
 		}
-		s := a.Snapshot()
-		if sentFrom(s.Entries, from, prompt) && idle(s) {
+		if !a.settledAfter(from, prompt) {
+			continue
+		}
+		if s := a.Snapshot(); sentFrom(s.Entries, from, prompt) && s.State.settled() {
 			return draftReply(s, from)
 		}
 	}
@@ -247,7 +249,7 @@ func draftReply(s Snapshot, from int) (string, error) {
 		case EntryAssistant:
 			reply = append(reply, e.Text)
 		case EntryError:
-			return "", errors.New("The session stopped with an error before it finished the texts: " + oneLine(e.Text))
+			return "", errors.New("The session stopped with an error before it finished the texts: " + driver.OneLine(e.Text))
 		}
 	}
 	switch s.State {

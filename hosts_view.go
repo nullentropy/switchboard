@@ -6,10 +6,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"switchboard/driver"
 	"switchboard/host"
 	"switchboard/hostd"
 	"sync/atomic"
@@ -39,7 +39,7 @@ func (h *Hub) recentFoldersOn(on string) []string {
 	}
 	if on == cloudHost {
 		for _, a := range h.Agents() {
-			if m := a.Snapshot().Meta; m.Host == "" {
+			if m := a.meta(); m.Host == "" {
 				add(cmpOr(m.Repo, m.Cwd))
 			}
 		}
@@ -50,7 +50,7 @@ func (h *Hub) recentFoldersOn(on string) []string {
 		add(p)
 	}
 	for _, a := range h.Agents() {
-		if m := a.Snapshot().Meta; m.Host == on {
+		if m := a.meta(); m.Host == on {
 			add(sessionFolder(m))
 		}
 	}
@@ -77,13 +77,13 @@ func (h *Hub) noteRecent(on, dir string) {
 	})
 }
 
-func (v *View) startSession(on, account, folder, provider, model, effort, mode, goal, prompt, base string, wt bool, errL, btn *caution.Node, busy *bool) {
+func (v *View) startSession(on, account, folder, provider, model, effort, mode, goal, prompt, base string, wt bool, errL *caution.LabelNode, btn *caution.ButtonNode, busy *bool) {
 	if *busy {
 		return
 	}
 	*busy = true
 	d := v.dialog
-	btn.SetDisabled(true).SetLabel("Starting…")
+	btn.Disabled(true).SetLabel("Starting…")
 	if on == "" {
 		errL.SetText("")
 	} else {
@@ -103,7 +103,7 @@ func (v *View) startSession(on, account, folder, provider, model, effort, mode, 
 		fail := func(err error) {
 			v.s.Update(func() {
 				*busy = false
-				btn.SetDisabled(false).SetLabel("Start")
+				btn.Disabled(false).SetLabel("Start")
 				errL.SetText(err.Error())
 			})
 		}
@@ -219,11 +219,11 @@ func (p *settingsPane) hosts() {
 			desc += ": " + e.LastError()
 		}
 		title := caution.HStack().Gap(8).Align("center").Kids(
-			caution.Panel().W(8).H(8).Radius(4).Bg(stateColor(st)),
+			caution.Panel().Width(8).Height(8).Radius(4).Bg(stateColor(st)),
 			caution.Label(c.Name).FontSize(13).Color("$ink"))
-		p.body.Add(caution.Panel().H(1).Bg("$edgeSoft"))
+		p.body.Add(caution.Panel().Height(1).Bg("$edgeSoft"))
 		p.body.Add(caution.VStack().Pad(12).Gap(4).Align("stretch").Kids(
-			caution.Grid([]caution.GridCol{{Weight: 1, Align: "stretch"}, {Align: "end"}}).ColGap(16).Kids(
+			caution.Grid([]caution.GridCol{{Grow: 1, Align: "stretch"}, {Align: "end"}}).ColGap(16).Kids(
 				title,
 				caution.HStack().Gap(6).Kids(
 					caution.Button("Test").OnClick(func() { p.s.testHost(c.Name) }),
@@ -280,8 +280,8 @@ func (p *settingsPane) hosts() {
 	env.OnInput(func(string) { save() })
 	codexRepos, read := listEditor(p.set.Cloud.CodexRepos, "git@github.com:you/app.git", "Add repo", save)
 	readCodexRepos = read
-	p.row("Codex environment", "The Codex cloud environment the task runs in, from codex cloud.", env.W(p.ctrlW()))
-	p.row("Codex environment repos", "The repo origins the environment was set up for. Switchboard refuses a hand off from any other repo.", codexRepos.W(p.ctrlW()))
+	p.row("Codex environment", "The Codex cloud environment the task runs in, from codex cloud.", env.Width(p.ctrlW()))
+	p.row("Codex environment repos", "The repo origins the environment was set up for. Switchboard refuses a hand off from any other repo.", codexRepos.Width(p.ctrlW()))
 	caps := []string{"1", "2", "3", "5", "8"}
 	capSel := caution.Select(caps, max(0, indexOf(caps, fmt.Sprint(p.set.Cloud.cap())))).OnSelect(func(i int) {
 		n, _ := strconv.Atoi(caps[i])
@@ -303,7 +303,7 @@ func hostKindLabel(c HostConfig) string {
 	case c.Kind == "docker":
 		return "Docker container " + c.Container
 	case c.Kind == "devcontainer":
-		return "Dev container for " + shortPath(c.Folder)
+		return "Dev container for " + driver.ShortPath(c.Folder)
 	}
 	mode := "with the helper"
 	if c.PlainSSH {
@@ -348,7 +348,7 @@ func (v *View) editAccounts(on string) {
 	}
 	v.showDialog(caution.Dialog("Accounts on "+hostLabel(on)).CardSize(560, 520).Kids(
 		caution.Scroll().Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16), Bottom: px(64)}).Kids(
-			caution.VStack().Gap(12).Align("stretch").W(500).Kids(
+			caution.VStack().Gap(12).Align("stretch").Width(500).Kids(
 				caution.Label("An account picks which login each agent uses. Leave a folder empty to use that agent's default.").FontSize(12).Color("$inkDim").Wrap(),
 				editor)),
 		errL.Anchor(caution.A{Left: px(20), Bottom: px(26)}),
@@ -369,7 +369,7 @@ func (v *View) removeHost(name string) {
 	}
 	busy := 0
 	for _, a := range v.hub.Agents() {
-		if a.Snapshot().Meta.Host == name {
+		if a.meta().Host == name {
 			busy++
 		}
 	}
@@ -384,7 +384,7 @@ func (v *View) removeHost(name string) {
 	go func() {
 		extra := ""
 		for _, a := range v.hub.Agents() {
-			if m := a.Snapshot().Meta; m.Host == name {
+			if m := a.meta(); m.Host == name {
 				if u := v.hub.unfetched(m); u != "" {
 					extra += " " + m.Title + ": " + u + "."
 				}
@@ -420,7 +420,7 @@ func (v *View) editHost(c HostConfig, adding bool) {
 	name := input(c.Name).Placeholder("A short name, such as buildbox")
 	target := input(cmpOr(c.Target, cmpOr(c.Container, cmpOr(c.Folder, c.Workspace)))).Placeholder(targetHint(kind))
 	ctxF := input(c.Context).Placeholder("Context (optional)")
-	ctxBox := caution.Panel().H(32).W((hostFormW - 110 - 12 - 8) / 2)
+	ctxBox := caution.Panel().Height(32).Width((hostFormW - 110 - 12 - 8) / 2)
 	if names := dockerContexts(); len(names) > 1 {
 		opts := append([]string{"Current context"}, names...)
 		ctxBox.Add(caution.Select(opts, max(0, indexOf(opts, c.Context))).OnSelect(func(i int) {
@@ -446,7 +446,7 @@ func (v *View) editHost(c HostConfig, adding bool) {
 	placeBox := caution.Checkbox("The dispatcher may place sessions here on its own", c.Placeable).OnToggle(func(b bool) { c.Placeable = b })
 	quitBox := caution.Checkbox("End its sessions when Switchboard quits", c.StopOnQuit).OnToggle(func(b bool) { c.StopOnQuit = b })
 	plainBox := caution.Checkbox("Plain ssh without the helper (sessions end when the connection drops)", c.PlainSSH).OnToggle(func(b bool) { c.PlainSSH = b })
-	pickBox := caution.Panel().H(32)
+	pickBox := caution.Panel().Height(32)
 	fillPicks := func() {
 		pickBox.Clear()
 		var opts []string
@@ -472,11 +472,11 @@ func (v *View) editHost(c HostConfig, adding bool) {
 			}
 		}).Anchor(fill()))
 	}
-	form := caution.Grid([]caution.GridCol{{Px: 110}, {Weight: 1, Align: "stretch"}}).W(hostFormW).ColGap(12).RowGap(8)
+	form := caution.Grid([]caution.GridCol{{Fixed: 110}, {Grow: 1, Align: "stretch"}}).Width(hostFormW).ColGap(12).RowGap(8)
 	var layout func()
 	kindSel := caution.Select(hostKindNames, max(0, indexOf(hostKinds, kind))).OnSelect(func(i int) {
 		kind = hostKinds[i]
-		target.SetProp("placeholder", targetHint(kind))
+		target.Placeholder(targetHint(kind))
 		fillPicks()
 		layout()
 	})
@@ -527,21 +527,21 @@ func (v *View) editHost(c HostConfig, adding bool) {
 		})
 		v.openSettings()
 	}
-	lbl := func(s string) *caution.Node { return caution.Label(s).FontSize(13).Color("$inkDim") }
-	hint := func(s string) *caution.Node { return caution.Label(s).FontSize(12).Color("$inkFaint").Wrap() }
-	topRow := func(label string, n *caution.Node) *caution.Node {
+	lbl := func(s string) *caution.LabelNode { return caution.Label(s).FontSize(13).Color("$inkDim") }
+	hint := func(s string) caution.Node { return caution.Label(s).FontSize(12).Color("$inkFaint").Wrap() }
+	topRow := func(label string, n caution.Node) caution.Node {
 		return caution.HStack().Gap(12).Align("start").Span(2).Kids(
-			caution.Panel().W(110).H(32).Kids(lbl(label).Anchor(caution.A{Left: px(0), CenterY: px(0)})),
-			n.Fill(1))
+			caution.Panel().Width(110).Height(32).Kids(lbl(label).Anchor(caution.A{Left: px(0), CenterY: px(0)})),
+			n.Base().Grow(1))
 	}
-	withHint := func(n *caution.Node, s string) *caution.Node {
+	withHint := func(n caution.Node, s string) caution.Node {
 		return caution.VStack().Gap(4).Align("stretch").Kids(n, hint(s))
 	}
-	docker := []*caution.Node{lbl("Docker"), caution.HStack().Gap(8).Kids(ctxBox, user.W((hostFormW-110-12-8)/2))}
-	rest := []*caution.Node{
+	docker := []caution.Node{lbl("Docker"), caution.HStack().Gap(8).Kids(ctxBox, user.Width((hostFormW-110-12-8)/2))}
+	rest := []caution.Node{
 		lbl("Session cap"), capSel,
-		lbl("Idle timeout"), caution.HStack().Gap(8).Align("center").Kids(idle.W(60), caution.Label("minutes with no working session before the connection closes; 0 keeps it open").FontSize(12).Color("$inkFaint").Wrap().Fill(1)),
-		lbl("Agent timeout"), caution.HStack().Gap(8).Align("center").Kids(quiet.W(60), caution.Label("hours an agent can go without output while Switchboard is away before the helper ends it").FontSize(12).Color("$inkFaint").Wrap().Fill(1)),
+		lbl("Idle timeout"), caution.HStack().Gap(8).Align("center").Kids(idle.Width(60), caution.Label("minutes with no working session before the connection closes; 0 keeps it open").FontSize(12).Color("$inkFaint").Wrap().Grow(1)),
+		lbl("Agent timeout"), caution.HStack().Gap(8).Align("center").Kids(quiet.Width(60), caution.Label("hours an agent can go without output while Switchboard is away before the helper ends it").FontSize(12).Color("$inkFaint").Wrap().Grow(1)),
 		lbl("Wake"), wake,
 		topRow("Repos", withHint(repos, "The same repo on "+here+" and on this host. A session can then start here from the folder on "+here+".")),
 		topRow("Accounts", withHint(accounts, "An account picks which login each agent uses on this host. Leave a folder empty to use that agent's default.")),
@@ -596,7 +596,7 @@ func (h *Hub) workingOn(name string) int {
 	}
 	n := 0
 	for _, a := range h.Agents() {
-		s := a.Snapshot()
+		s := a.Status()
 		if s.Meta.Host != name || s.Meta.HostProc == "" {
 			continue
 		}
@@ -642,7 +642,7 @@ func (h *Hub) checkHostConfig(c HostConfig, old string, adding bool) error {
 	if !adding && c.Name != old {
 		n := 0
 		for _, a := range append(h.Agents(), h.Archived()...) {
-			if a.Snapshot().Meta.Host == old {
+			if a.meta().Host == old {
 				n++
 			}
 		}
@@ -658,7 +658,7 @@ func (h *Hub) checkHostConfig(c HostConfig, old string, adding bool) error {
 	if c.PlainSSH && c.Kind != "docker" && c.Kind != "devcontainer" {
 		n := 0
 		for _, a := range h.Agents() {
-			if m := a.Snapshot().Meta; m.Host == c.Name && m.HostProc != "" {
+			if m := a.meta(); m.Host == c.Name && m.HostProc != "" {
 				n++
 			}
 		}
@@ -677,10 +677,10 @@ func (h *Hub) checkHostConfig(c HostConfig, old string, adding bool) error {
 }
 
 func (v *View) hostItems(a *Agent, g string) []paletteItem {
-	m := a.Snapshot().Meta
+	m := a.meta()
 	var items []paletteItem
 	if c := m.Cloud; c != nil {
-		items = append(items, paletteItem{"Open in browser", "", icSend, func() { openURL(c.URL) }, g})
+		items = append(items, paletteItem{"Open in browser", "", icSend, func() { v.openWeb(c.URL) }, g})
 		if c.Kind == "claude" {
 			items = append(items, paletteItem{"Copy the teleport command", "", icCircle, func() { v.s.WriteClipboard(teleportCommand(m)) }, g})
 		}
@@ -743,7 +743,7 @@ func (v *View) runNotice(title string, fn func() (string, error)) {
 func (v *View) openSendRepo(on string) {
 	local := input(v.hub.Settings().LastCwd).Placeholder("Repo on " + here)
 	remote := input("").Placeholder("New folder on " + on + ", such as ~/code/app")
-	lbl := func(s string) *caution.Node { return caution.Label(s).FontSize(13).Color("$inkDim") }
+	lbl := func(s string) *caution.LabelNode { return caution.Label(s).FontSize(13).Color("$inkDim") }
 	send := func() {
 		l, r := strings.TrimSpace(valueOf(local)), strings.TrimSpace(valueOf(remote))
 		v.runNotice("Send a repo to "+on, func() (string, error) {
@@ -754,28 +754,12 @@ func (v *View) openSendRepo(on string) {
 		})
 	}
 	v.showDialog(caution.Dialog("Send a repo to "+on).CardSize(520, 230).Kids(
-		caution.Grid([]caution.GridCol{{Px: 90}, {Weight: 1, Align: "stretch"}}).ColGap(12).RowGap(10).
+		caution.Grid([]caution.GridCol{{Fixed: 90}, {Grow: 1, Align: "stretch"}}).ColGap(12).RowGap(10).
 			Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)}).Kids(lbl("From"), local, lbl("To"), remote),
 		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(20)}).Kids(
 			caution.Button("Cancel").OnClick(v.closeDialog),
 			caution.Button("Send").Primary().OnClick(send)),
 	))
-}
-
-func openURL(url string) {
-	if !strings.HasPrefix(url, "https://") {
-		return
-	}
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.Command("open", url)
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
-	default:
-		cmd = exec.Command("xdg-open", url)
-	}
-	_ = cmd.Start()
 }
 
 func (v *View) wallHosts() []string {

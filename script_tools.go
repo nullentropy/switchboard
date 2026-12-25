@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -80,8 +79,7 @@ func (m *mcpServer) scriptCall(ctx context.Context, name string, args map[string
 		if !sh.onRunner(func() { out = sh.listing() }) {
 			return "", fmt.Errorf("the scripts are busy; try again")
 		}
-		b, _ := json.MarshalIndent(out, "", "  ")
-		return string(b), nil
+		return jsonIndented(out)
 	case "save_script":
 		file, err := scriptFileName(fmt.Sprint(args["name"]))
 		if err != nil {

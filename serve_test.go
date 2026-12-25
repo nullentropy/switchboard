@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestBrowserModeBindsLoopbackUnlessAHostIsGiven(t *testing.T) {
+func TestBrowserModeBindsLoopback(t *testing.T) {
 	for in, want := range map[string]string{
 		":8790":          "127.0.0.1:8790",
 		"localhost:8790": "localhost:8790",
@@ -31,7 +31,7 @@ func TestBrowserModeBindsLoopbackUnlessAHostIsGiven(t *testing.T) {
 	}
 }
 
-func TestBrowserModeRefusesAConnectionWithoutTheToken(t *testing.T) {
+func TestBrowserModeNeedsToken(t *testing.T) {
 	b, err := newBrowserServer(":8790")
 	if err != nil {
 		t.Fatal(err)

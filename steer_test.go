@@ -3,14 +3,15 @@ package main
 import (
 	"reflect"
 	"slices"
+	"switchboard/driver"
 	"testing"
 )
 
 type steerDriver struct{ stubDriver }
 
-func (*steerDriver) steersMidTurn() {}
+func (*steerDriver) SteersMidTurn() {}
 
-func steerAgent(t *testing.T, d driver) *Agent {
+func steerAgent(t *testing.T, d driver.Driver) *Agent {
 	t.Helper()
 	a, _ := stubAgent(t)
 	a.drv = d
@@ -22,9 +23,7 @@ func steerAgent(t *testing.T, d driver) *Agent {
 }
 
 func echo(a *Agent) {
-	a.event(func() bool {
-		return claudeApply(a, a.p, map[string]any{"type": "user", "isReplay": true, "message": map[string]any{"role": "user", "content": "x"}})
-	})
+	claudeSays(a, map[string]any{"type": "user", "isReplay": true, "message": map[string]any{"role": "user", "content": "x"}})
 }
 
 func TestMidTurnMessageRouting(t *testing.T) {
@@ -38,11 +37,11 @@ func TestMidTurnMessageRouting(t *testing.T) {
 		{name: "claude working", steers: true},
 		{name: "codex or gemini working", queued: true},
 		{name: "claude permission prompt", steers: true, from: "dispatcher", queued: true, setup: func(a *Agent) {
-			a.Pending = []*Pending{{ReqID: "r1", Tool: "Bash"}}
+			a.Pending = []*Pending{{Ask: driver.Ask{ReqID: "r1", Tool: "Bash"}}}
 			a.State = NeedsYou
 		}},
 		{name: "claude question", steers: true, from: "dispatcher", queued: true, setup: func(a *Agent) {
-			a.Pending = []*Pending{{ReqID: "r1", Questions: []Question{{}}}}
+			a.Pending = []*Pending{{Ask: driver.Ask{ReqID: "r1", Questions: []driver.Question{{}}}}}
 			a.State = NeedsYou
 		}},
 		{name: "claude stopping", steers: true, queued: true, setup: func(a *Agent) { a.stopAsked = true }},
@@ -55,7 +54,7 @@ func TestMidTurnMessageRouting(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			var d driver = &stubDriver{}
+			var d driver.Driver = &stubDriver{}
 			if c.steers {
 				d = &steerDriver{}
 			}
@@ -87,7 +86,7 @@ func TestMidTurnMessageRouting(t *testing.T) {
 	}
 }
 
-func TestMidTurnMessageRouting_TurnTracking(t *testing.T) {
+func TestMidTurnRoutingTurnTracking(t *testing.T) {
 	t.Run("absorbed into the running turn", func(t *testing.T) {
 		a := steerAgent(t, &steerDriver{})
 		echo(a)

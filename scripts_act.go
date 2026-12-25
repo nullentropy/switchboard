@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -201,28 +203,44 @@ func (sh *scriptHost) startSession(args map[string]any, origin string) *startHan
 
 func (sh *scriptHost) storePath() string { return filepath.Join(sh.dir, scriptStoreFile) }
 
-func (sh *scriptHost) loadStore() {
+func (sh *scriptHost) loadStore() error {
 	if sh.store != nil {
-		return
+		return nil
 	}
-	sh.store = map[string]map[string]string{}
-	if b, err := os.ReadFile(sh.storePath()); err == nil {
-		_ = json.Unmarshal(b, &sh.store)
+	path := sh.storePath()
+	store := map[string]map[string]string{}
+	b, err := os.ReadFile(path)
+	if err == nil {
+		err = json.Unmarshal(b, &store)
 	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		aside, mvErr := keepAside(path)
+		if mvErr != nil {
+			return fmt.Errorf("the script store %s is unreadable (%v) and could not be moved aside (%v), so nothing is stored", path, err, mvErr)
+		}
+		log.Printf("scripts: the store was unreadable (%v) and is kept as %s", err, aside)
+		store = map[string]map[string]string{}
+	}
+	sh.store = store
+	return nil
 }
 
-func (sh *scriptHost) saveStore() {
-	b, _ := json.MarshalIndent(sh.store, "", "  ")
+func (sh *scriptHost) saveStore() error {
+	b, err := json.MarshalIndent(sh.store, "", "  ")
+	if err != nil {
+		return err
+	}
 	tmp := sh.storePath() + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		log.Printf("scripts: save the store: %v", err)
-		return
+		return err
 	}
-	_ = os.Rename(tmp, sh.storePath())
+	return os.Rename(tmp, sh.storePath())
 }
 
 func (sh *scriptHost) storeGet(file string, k any) (any, bool) {
-	sh.loadStore()
+	if err := sh.loadStore(); err != nil {
+		return nil, false
+	}
 	raw, ok := sh.store[file][lisp.Pr(k)]
 	if !ok {
 		return nil, false
@@ -270,7 +288,9 @@ func (sh *scriptHost) storePut(file string, k, v any) error {
 	if err := storable(v); err != nil {
 		return err
 	}
-	sh.loadStore()
+	if err := sh.loadStore(); err != nil {
+		return err
+	}
 	key, val := lisp.Pr(k), lisp.Pr(v)
 	if len(val) > scriptStoreVal || len(key) > 1024 {
 		return fmt.Errorf("a stored value is at most %d bytes", scriptStoreVal)
@@ -288,118 +308,136 @@ func (sh *scriptHost) storePut(file string, k, v any) error {
 	} else {
 		m[key] = val
 	}
-	sh.saveStore()
+	if err := sh.saveStore(); err != nil {
+		return fmt.Errorf("could not save the script store: %w", err)
+	}
 	return nil
 }
 
 func (sh *scriptHost) installWork(env *scriptEnv) {
-	in := env.in
-	h := sh.h
-	in.DefFn("sb/start!", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/start!", a, 1, 1); err != nil {
-			return nil, err
-		}
-		m, ok := a[0].(*lisp.Map)
-		if !ok {
-			return nil, fmt.Errorf("sb/start! takes a map such as {:title ... :folder ... :prompt ...}")
-		}
-		args, err := sh.startArgs(m)
-		if err != nil {
-			return nil, err
-		}
-		if sh.call == nil || !sh.call.canWait {
-			if sh.dry() {
-				return nil, nil
-			}
-			return nil, fmt.Errorf("sb/start! works only in event handlers, commands, keys and timers")
-		}
-		sh.mu.Lock()
-		ok = allowRate(&sh.starts, 6, 10*time.Minute)
-		sh.mu.Unlock()
-		if !ok {
-			return nil, fmt.Errorf("sb/start! is limited to 6 sessions in 10 minutes")
-		}
-		return sh.startSession(args, scriptOrigin(sh.call.file)), nil
-	})
-	in.DefFn("sb/await", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/await", a, 1, 2); err != nil {
-			return nil, err
-		}
-		var opts any
-		if len(a) == 2 {
-			opts = a[1]
-		}
-		d, err := awaitTimeout(opts)
-		if err != nil {
-			return nil, err
-		}
+	lib := scriptLib{sh, env}
+	lib.define(
+		builtin{"sb/start!", lib.start},
+		builtin{"sb/await", lib.await},
+		builtin{"sb/get", lib.get},
+		builtin{"sb/put!", lib.put},
+		builtin{"sb/once", lib.once},
+	)
+}
+
+func (lib scriptLib) start(in *lisp.Interp, a []any) (any, error) {
+	sh := lib.sh
+	if err := nargs("sb/start!", a, 1, 1); err != nil {
+		return nil, err
+	}
+	m, ok := a[0].(*lisp.Map)
+	if !ok {
+		return nil, fmt.Errorf("sb/start! takes a map such as {:title ... :folder ... :prompt ...}")
+	}
+	args, err := sh.startArgs(m)
+	if err != nil {
+		return nil, err
+	}
+	if sh.call == nil || !sh.call.canWait {
 		if sh.dry() {
 			return nil, nil
 		}
-		var ag *Agent
-		switch x := a[0].(type) {
-		case *startHandle:
-			if err := sh.park(in, func() error {
-				if err := awaitChan(x.done, d); err != nil {
-					return err
-				}
-				if x.err != nil {
-					return x.err
-				}
-				return awaitChan(x.turn, d)
-			}); err != nil {
-				return nil, err
-			}
-			ag = x.a
-		case nil:
-			return nil, fmt.Errorf("sb/await needs what sb/start! returned, or a session")
-		default:
-			if ag, err = sh.agentArg("sb/await", a[0]); err != nil {
-				return nil, err
-			}
-			ch := make(chan struct{}, 1)
-			sh.addWaiter(ag, ch)
-			err := sh.park(in, func() error { return awaitChan(ch, d) })
-			sh.dropWaiter(ag, ch)
-			if err != nil {
-				return nil, err
-			}
-		}
-		return scriptSession(h, ag, ag.Snapshot()), nil
-	})
-	in.DefFn("sb/get", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/get", a, 1, 2); err != nil {
-			return nil, err
-		}
-		if v, ok := sh.storeGet(sh.callFile(), a[0]); ok {
-			return v, nil
-		}
-		if len(a) == 2 {
-			return a[1], nil
-		}
+		return nil, fmt.Errorf("sb/start! works only in event handlers, commands, keys and timers")
+	}
+	sh.mu.Lock()
+	ok = allowRate(&sh.starts, 6, 10*time.Minute)
+	sh.mu.Unlock()
+	if !ok {
+		return nil, fmt.Errorf("sb/start! is limited to 6 sessions in 10 minutes")
+	}
+	return sh.startSession(args, scriptOrigin(sh.call.file)), nil
+}
+
+func (lib scriptLib) await(in *lisp.Interp, a []any) (any, error) {
+	sh, h := lib.sh, lib.sh.h
+	if err := nargs("sb/await", a, 1, 2); err != nil {
+		return nil, err
+	}
+	var opts any
+	if len(a) == 2 {
+		opts = a[1]
+	}
+	d, err := awaitTimeout(opts)
+	if err != nil {
+		return nil, err
+	}
+	if sh.dry() {
 		return nil, nil
-	})
-	in.DefFn("sb/put!", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/put!", a, 2, 2); err != nil {
+	}
+	var ag *Agent
+	switch x := a[0].(type) {
+	case *startHandle:
+		if err := sh.park(in, func() error {
+			if err := awaitChan(x.done, d); err != nil {
+				return err
+			}
+			if x.err != nil {
+				return x.err
+			}
+			return awaitChan(x.turn, d)
+		}); err != nil {
 			return nil, err
 		}
-		if sh.dry() {
-			return a[1], nil
-		}
-		return a[1], sh.storePut(sh.callFile(), a[0], a[1])
-	})
-	in.DefFn("sb/once", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/once", a, 1, 1); err != nil {
+		ag = x.a
+	case nil:
+		return nil, fmt.Errorf("sb/await needs what sb/start! returned, or a session")
+	default:
+		if ag, err = sh.agentArg("sb/await", a[0]); err != nil {
 			return nil, err
 		}
-		if _, seen := sh.storeGet(sh.callFile(), lisp.Vector{lisp.Keyword("once"), a[0]}); seen {
-			return false, nil
+		ch := make(chan struct{}, 1)
+		sh.addWaiter(ag, ch)
+		err := sh.park(in, func() error { return awaitChan(ch, d) })
+		sh.dropWaiter(ag, ch)
+		if err != nil {
+			return nil, err
 		}
-		if sh.dry() {
-			return true, nil
-		}
-		return true, sh.storePut(sh.callFile(), lisp.Vector{lisp.Keyword("once"), a[0]}, true)
-	})
+	}
+	return scriptSession(h, ag.row()), nil
+}
+
+func (lib scriptLib) get(_ *lisp.Interp, a []any) (any, error) {
+	sh := lib.sh
+	if err := nargs("sb/get", a, 1, 2); err != nil {
+		return nil, err
+	}
+	if v, ok := sh.storeGet(sh.callFile(), a[0]); ok {
+		return v, nil
+	}
+	if len(a) == 2 {
+		return a[1], nil
+	}
+	return nil, nil
+}
+
+func (lib scriptLib) put(_ *lisp.Interp, a []any) (any, error) {
+	sh := lib.sh
+	if err := nargs("sb/put!", a, 2, 2); err != nil {
+		return nil, err
+	}
+	if sh.dry() {
+		return a[1], nil
+	}
+	return a[1], sh.storePut(sh.callFile(), a[0], a[1])
+}
+
+func (lib scriptLib) once(_ *lisp.Interp, a []any) (any, error) {
+	sh := lib.sh
+	if err := nargs("sb/once", a, 1, 1); err != nil {
+		return nil, err
+	}
+	if _, seen := sh.storeGet(sh.callFile(), lisp.Vector{lisp.Keyword("once"), a[0]}); seen {
+		return false, nil
+	}
+	if sh.dry() {
+		return true, nil
+	}
+	return true, sh.storePut(sh.callFile(), lisp.Vector{lisp.Keyword("once"), a[0]}, true)
 }
 
 func (sh *scriptHost) callFile() string {

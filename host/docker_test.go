@@ -35,7 +35,7 @@ func setFile(t *testing.T, dir, name, s string) {
 	}
 }
 
-func TestADevContainerIsBroughtUpOnlyAtTheStartAndWhenTheUserAsks(t *testing.T) {
+func TestDevContainerStartsOnDemand(t *testing.T) {
 	old := DockerCheckEvery
 	DockerCheckEvery = 50 * time.Millisecond
 	t.Cleanup(func() { DockerCheckEvery = old })
@@ -80,7 +80,7 @@ func TestADevContainerIsBroughtUpOnlyAtTheStartAndWhenTheUserAsks(t *testing.T) 
 	}
 }
 
-func TestTheUserADevContainerReportsIsReadSafelyWhileCommandsAreBuilt(t *testing.T) {
+func TestDevContainerReadWhileBuild(t *testing.T) {
 	dir, _ := fakeDevcontainer(t)
 	setFile(t, dir, "ok", "1")
 	setFile(t, dir, "running", "true\n")

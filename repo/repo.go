@@ -243,7 +243,6 @@ func (d Direct) startPoint(top, base string) (from, note string) {
 		return ref, ""
 	}
 	from, what := "HEAD", "local HEAD"
-	// an explicit choice keeps its last fetched copy, the default keeps the old fallback to HEAD
 	if chosen && d.verified(top, ref) {
 		from, what = ref, "the last fetched "+base
 	}
@@ -314,7 +313,6 @@ func (d Direct) copyInto(in SetupIn) error {
 	for _, g := range in.Copy {
 		args = append(args, ":(glob)"+g)
 	}
-	// no exclude options, so ignored files are listed too
 	list, err := d.Git(in.Repo, nil, args...)
 	if err != nil {
 		return fmt.Errorf("could not list files to copy: %w", err)

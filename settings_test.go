@@ -8,10 +8,10 @@ func (r *openRig) do(fn func()) {
 	done := make(chan struct{})
 	r.v.s.Update(func() { fn(); close(done) })
 	<-done
-	r.settle()
+	r.w.Settle()
 }
 
-func nodeTexts(n *caution.Node) []string {
+func nodeTexts(n caution.Node) []string {
 	var out []string
 	for _, k := range []string{"text", "label", "title"} {
 		if s, ok := n.Prop(k).(string); ok && s != "" {
@@ -21,7 +21,7 @@ func nodeTexts(n *caution.Node) []string {
 	if opts, ok := n.Prop("options").([]string); ok {
 		out = append(out, opts...)
 	}
-	for _, c := range n.Children() {
+	for _, c := range kidsOf(n) {
 		out = append(out, nodeTexts(c)...)
 	}
 	return out

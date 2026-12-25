@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"time"
 )
@@ -11,8 +10,7 @@ const (
 	idleCompactMinContext = 50_000
 	idleCompactTick       = 30 * time.Second
 	cacheTTL              = time.Hour
-	// the cache timer starts at the turn's last request and that could be minutes before turn end
-	compactDeadline = cacheTTL - 5*time.Minute
+	compactDeadline       = cacheTTL - 5*time.Minute
 )
 
 var compactAfter = idleCompactAfter
@@ -63,25 +61,7 @@ func (h *Hub) compactIdleDispatcher() {
 	d.TurnFrom = time.Now()
 	d.mu.Unlock()
 	d.changed()
-	if err := d.drv.send(d, "/compact", nil); err != nil {
+	if err := d.drv.Send(d, "/compact", nil); err != nil {
 		d.fail(err)
 	}
-}
-
-func claudeCompacted(a *Agent, m map[string]any) bool {
-	meta, _ := m["compact_metadata"].(map[string]any)
-	pre, _ := meta["pre_tokens"].(float64)
-	post, _ := meta["post_tokens"].(float64)
-	if meta == nil {
-		meta, _ = m["compactMetadata"].(map[string]any)
-		pre, _ = meta["preTokens"].(float64)
-		post, _ = meta["postTokens"].(float64)
-	}
-	text := "Compacted the conversation"
-	if pre > 0 && post > 0 {
-		text = fmt.Sprintf("%s from %dk to %dk tokens", text, int(pre)/1000, int(post)/1000)
-		a.ctxUsed = int(post)
-	}
-	a.addEntry(Entry{Kind: EntryNote, Text: text})
-	return true
 }

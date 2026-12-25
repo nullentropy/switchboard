@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"switchboard/driver"
 	"sync"
 	"time"
 )
@@ -126,7 +127,7 @@ func (h *Hub) workSince(from, to time.Time) string {
 	goalOpened := map[string]time.Time{}
 	seen := map[string]bool{}
 	for _, a := range append(h.Agents(), h.Archived()...) {
-		if m := a.Snapshot().Meta; !m.Archived.IsZero() && m.Archived.Before(from) && !inWindow(m.Created, from, to) {
+		if m := a.meta(); !m.Archived.IsZero() && m.Archived.Before(from) && !inWindow(m.Created, from, to) {
 			seen[m.ID] = true
 			continue
 		}
@@ -171,7 +172,7 @@ func (h *Hub) workSince(from, to time.Time) string {
 			if r == nil {
 				r = repoFor("", "", cmp.Or(run.Repo, "no repo"))
 			}
-			r.sessions = append(r.sessions, workSession{title: run.Title, operator: o.Name, goal: run.Goal, outcome: clipRunes(oneLine(run.Outcome), 200), tags: []string{"started", "removed"}})
+			r.sessions = append(r.sessions, workSession{title: run.Title, operator: o.Name, goal: run.Goal, outcome: clipRunes(driver.OneLine(run.Outcome), 200), tags: []string{"started", "removed"}})
 		}
 	}
 	var opened, closed []string
@@ -277,13 +278,13 @@ func windowWork(s Snapshot, from, to time.Time) (workSession, []workQuestion, bo
 			if len(e.Questions) > 1 {
 				ask = fmt.Sprintf("%s (+%d more)", ask, len(e.Questions)-1)
 			}
-			qs = append(qs, workQuestion{session: m.Title, ask: clipRunes(oneLine(ask), 120), answer: clipRunes(oneLine(chosen(e.Detail)), 120)})
+			qs = append(qs, workQuestion{session: m.Title, ask: clipRunes(driver.OneLine(ask), 120), answer: clipRunes(driver.OneLine(chosen(e.Detail)), 120)})
 		}
 	}
 	if !started && !worked {
 		return workSession{}, nil, false
 	}
-	ws := workSession{title: m.Title, branch: cmp.Or(s.Branch, m.WorkBranch), goal: m.Goal, reply: clipRunes(oneLine(reply), 240)}
+	ws := workSession{title: m.Title, branch: cmp.Or(s.Branch, m.WorkBranch), goal: m.Goal, reply: clipRunes(driver.OneLine(reply), 240)}
 	if started {
 		ws.tags = append(ws.tags, "started")
 	}

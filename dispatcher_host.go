@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"switchboard/driver"
 	"switchboard/host"
 )
 
@@ -55,7 +56,7 @@ func (h *Hub) restoreDispatcher() {
 	switch {
 	case !m.Launched:
 	case m.Host == "":
-		d.drv.history(d)
+		_, d.historyDue = d.drv.(driver.Claude)
 	default:
 		h.queueOnHost(m.Host, func() { h.lateHistory(d) })
 	}
@@ -89,7 +90,7 @@ func (h *Hub) placeDispatcher() {
 	}
 	moved := d.Meta.Host != on
 	d.Meta.Host, d.Meta.Account = on, account
-	d.Meta.ID, d.Meta.Thread, d.Meta.Launched, d.Meta.HostProc = newID(), "", false, ""
+	d.Meta.ID, d.Meta.Thread, d.Meta.Launched, d.Meta.HostProc = driver.NewID(), "", false, ""
 	d.Meta.Cwd = dispatcherHome(on)
 	if d.State == Failed {
 		d.State, d.Err = Done, ""
@@ -102,7 +103,7 @@ func (h *Hub) placeDispatcher() {
 		h.queueCleanup(away)
 	}
 	if old != nil {
-		old.stop()
+		old.Stop()
 	}
 	d.changed()
 	go h.save()
@@ -261,7 +262,7 @@ func (h *Hub) pickDispatcher() error {
 		if p == "claude" {
 			d.Meta.Provider = ""
 		}
-		d.Meta.ID, d.Meta.Thread, d.Meta.Launched = newID(), "", false
+		d.Meta.ID, d.Meta.Thread, d.Meta.Launched = driver.NewID(), "", false
 		d.Meta.Model, d.Meta.Effort = "", ""
 		d.drv = driverFor(p)
 	}

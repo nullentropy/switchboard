@@ -10,7 +10,6 @@ import (
 	"time"
 
 	caution "github.com/nullentropy/caution"
-	"github.com/nullentropy/caution/terminal/gfx"
 
 	"switchboard/host"
 	"switchboard/platform"
@@ -18,36 +17,66 @@ import (
 
 type section struct {
 	key, title string
-	head, body *caution.Node
-	count      *caution.Node
-	node       *caution.Node
-	more       *caution.Node
-	moreText   *caution.Node
+	head       *caution.StackNode
+	body       nodeHolder
+	count      *caution.LabelNode
+	node       *caution.StackNode
+	more       *caution.PanelNode
+	moreText   *caution.LabelNode
 	slot       wallSlot
 	inbox      bool
 	shown      bool
 }
 
-type wallSlot struct{ box, gap *caution.Node }
-
-func newWallSlot() wallSlot {
-	return wallSlot{caution.VStack().Gap(26).Align("stretch"), caution.Panel().H(0)}
+type wallSlot struct {
+	box *caution.StackNode
+	gap *caution.PanelNode
 }
 
-func setKids(n *caution.Node, want []*caution.Node) {
-	keep := map[*caution.Node]bool{}
+func newWallSlot() wallSlot {
+	return wallSlot{caution.VStack().Gap(26).Align("stretch"), caution.Panel().Height(0)}
+}
+
+type nodeHolder interface {
+	caution.Node
+	Add(child caution.Node) caution.Node
+	Insert(i int, child caution.Node) caution.Node
+}
+
+func kidsOf(n caution.Node) []caution.Node {
+	kids := make([]caution.Node, n.NumKids())
+	for i := range kids {
+		kids[i] = n.Kid(i)
+	}
+	return kids
+}
+
+func setKids(n nodeHolder, want []caution.Node) {
+	have := kidsOf(n)
+	if slices.Equal(have, want) {
+		return
+	}
+	keep := make(map[caution.Node]bool, len(want))
 	for _, k := range want {
 		keep[k] = true
 	}
-	for _, k := range n.Children() {
-		if !keep[k] {
-			k.Remove()
+	kept := have[:0]
+	for _, k := range have {
+		if keep[k] {
+			kept = append(kept, k)
+			continue
 		}
+		k.Remove()
 	}
 	for i, k := range want {
-		if kids := n.Children(); i >= len(kids) || kids[i] != k {
-			n.Insert(i, k)
+		if i < len(kept) && kept[i] == k {
+			continue
 		}
+		n.Insert(i, k)
+		if at := slices.Index(kept, k); at >= 0 {
+			kept = slices.Delete(kept, at, at+1)
+		}
+		kept = slices.Insert(kept, i, k)
 	}
 }
 
@@ -92,12 +121,12 @@ func groupOf(s State) string {
 
 func miniGroup(g string) bool { return g == "done" || g == "ended" }
 
-func (v *View) buildWall() *caution.Node {
-	v.wallPark = caution.Panel().H(wallParkH)
+func (v *View) buildWall() *caution.StackNode {
+	v.wallHidden = caution.Panel().Height(wallHiddenH)
 	v.goals = caution.VStack().Gap(8).Align("start")
 	v.goalChips, v.goalLines = nil, nil
 	v.notesSlot, v.goalsSlot = newWallSlot(), newWallSlot()
-	v.filterSlot = wallSlot{caution.VStack().Gap(16).Align("stretch"), caution.Panel().H(0)}
+	v.filterSlot = wallSlot{caution.VStack().Gap(16).Align("stretch"), caution.Panel().Height(0)}
 	v.sections = nil
 	for _, sc := range wallSections {
 		s := &section{key: sc.key, title: sc.title, inbox: sc.key == "need", slot: newWallSlot()}
@@ -105,7 +134,7 @@ func (v *View) buildWall() *caution.Node {
 		s.head = caution.HStack().Gap(8).Align("center").Kids(
 			caution.Label(strings.ToUpper(sc.title)).FontSize(11).Weight(650).Color("$inkDim"),
 			s.count,
-			caution.Panel().Fill(1),
+			caution.Panel().Grow(1),
 		)
 		if help := stateHelp[sc.key]; help != "" {
 			s.head.Tip(help)
@@ -117,8 +146,8 @@ func (v *View) buildWall() *caution.Node {
 		case s.inbox:
 			s.body = caution.VStack().Gap(8).Align("stretch")
 			s.moreText = caution.Label("").FontSize(13).Color("$inkDim")
-			s.more = caution.Panel().H(40).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Kids(
-				caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { v.nextWaiting() }),
+			s.more = caution.Panel().Height(40).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Kids(
+				caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { v.nextWaiting() }),
 				caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(16), CenterY: px(0)}).Kids(
 					s.moreText, kbd(platform.ModLabel+"J")),
 			)
@@ -139,14 +168,14 @@ func (v *View) buildWall() *caution.Node {
 	return v.wallStack
 }
 
-func (v *View) fillWall(notes []*caution.Node) {
+func (v *View) fillWall(notes []caution.Node) {
 	slots := []wallSlot{v.filterSlot, v.notesSlot, v.goalsSlot}
-	content := [][]*caution.Node{nil, notes, nil}
+	content := [][]caution.Node{nil, notes, nil}
 	if f := v.filterRow(&v.wallFilt, false); f != nil {
-		content[0] = []*caution.Node{f}
+		content[0] = []caution.Node{f}
 	}
-	if len(v.goals.Children()) > 0 {
-		content[2] = []*caution.Node{v.goals}
+	if v.goals.NumKids() > 0 {
+		content[2] = []caution.Node{v.goals}
 	}
 	if b := v.goalBriefs(); b != nil {
 		content[2] = append(content[2], b)
@@ -154,7 +183,7 @@ func (v *View) fillWall(notes []*caution.Node) {
 	for _, s := range v.sections {
 		slots = append(slots, s.slot)
 		if s.shown {
-			content = append(content, []*caution.Node{s.node})
+			content = append(content, []caution.Node{s.node})
 		} else {
 			content = append(content, nil)
 		}
@@ -166,7 +195,7 @@ func (v *View) fillWall(notes []*caution.Node) {
 		}
 	}
 	for i, sl := range slots {
-		kids := append([]*caution.Node(nil), content[i]...)
+		kids := append([]caution.Node(nil), content[i]...)
 		if len(kids) > 0 && i < last {
 			kids = append(kids, sl.gap)
 		}
@@ -257,12 +286,12 @@ func (v *View) layoutWall() {
 	disp := v.display()
 	v.shown = disp
 	v.uiCur = nil
-	var tiles map[*Agent]*caution.Node
-	var notes []*caution.Node
+	var tiles map[*Agent]caution.Node
+	var notes []caution.Node
 	if v.uiActive() {
 		v.uiCur = v.uiNow()
 		if v.uiSlot("tile") != nil {
-			tiles = map[*Agent]*caution.Node{}
+			tiles = map[*Agent]caution.Node{}
 			first := ""
 			for _, a := range disp {
 				out, err := v.uiRenderSession("tile", v.uiCur, a)
@@ -286,10 +315,10 @@ func (v *View) layoutWall() {
 			waiting++
 		}
 	}
-	bodies := make([][]*caution.Node, len(v.sections))
+	bodies := make([][]caution.Node, len(v.sections))
 	for i, s := range v.sections {
 		n := 0
-		var kids []*caution.Node
+		var kids []caution.Node
 		for _, a := range disp {
 			t := v.tiles[a]
 			if groupOf(t.state) != s.key {
@@ -322,7 +351,7 @@ func (v *View) layoutWall() {
 	}
 	for i, s := range v.sections {
 		if len(bodies[i]) > 0 && s.node.Parent() == nil {
-			v.wallPark.Add(s.node)
+			v.wallHidden.Add(s.node)
 		}
 		for _, k := range bodies[i] {
 			if k.Parent() != s.body {
@@ -353,7 +382,7 @@ func (v *View) markTarget() {
 	}
 }
 
-func hints(hs [][2]string) *caution.Node {
+func hints(hs [][2]string) *caution.StackNode {
 	row := caution.HStack().Gap(12).Align("center")
 	for _, h := range hs {
 		row.Add(caution.HStack().Gap(5).Align("center").Kids(kbd(h[0]), caution.Label(h[1]).FontSize(11).Color("$inkFaint")))
@@ -398,10 +427,13 @@ func (v *View) goalRows() (open, done []*goalRow) {
 }
 
 type goalChip struct {
-	node, glass, row, count, hand, cost *caution.Node
-	lead                                []*caution.Node
-	tip, text, border, costText         string
-	w                                   float64
+	node                        *caution.PanelNode
+	glass                       *caution.GlassNode
+	row                         *caution.StackNode
+	count, hand, cost           *caution.LabelNode
+	lead                        []caution.Node
+	tip, text, border, costText string
+	w                           float64
 }
 
 func (c *goalChip) set(tip, count, cost, border string, w float64, need bool) {
@@ -418,7 +450,7 @@ func (c *goalChip) set(tip, count, cost, border string, w float64, need bool) {
 		c.border = border
 	}
 	if c.w != w {
-		c.node.W(w)
+		c.node.Base().Width(w)
 		c.w = w
 	}
 	if c.costText != cost {
@@ -439,9 +471,9 @@ func (v *View) layoutGoals() {
 	open, done := v.goalRows()
 	was := v.goalChips
 	v.goalChips = map[string]*goalChip{}
-	var chips []*caution.Node
+	var chips []caution.Node
 	var widths []float64
-	add := func(key string, w float64, build func(c *goalChip) *caution.Node) *goalChip {
+	add := func(key string, w float64, build func(c *goalChip) *caution.PanelNode) *goalChip {
 		c := was[key]
 		if c == nil {
 			c = &goalChip{glass: caution.Glass().HoverFill("$hover").Anchor(fill())}
@@ -482,25 +514,25 @@ func (v *View) layoutGoals() {
 		if g.cost.known > 0 {
 			cost = g.cost.String()
 		}
-		w := 12 + iconW(icTarget, 13) + 7 + drawnW(title, 13, gfx.FontOpts{Weight: 620}) + 7 + drawnW(count, 12, gfx.FontOpts{}) + 12
+		w := 12 + iconW(icTarget, 13) + 7 + drawnW(title, 13, caution.TextOpts{Weight: 620}) + 7 + drawnW(count, 12, caution.TextOpts{}) + 12
 		if cost != "" {
-			w += 7 + drawnW(cost, 12, gfx.FontOpts{Mono: true})
+			w += 7 + drawnW(cost, 12, caution.TextOpts{Mono: true})
 		}
 		if need > 0 {
 			w += 7 + iconW(icHand, 12)
 		}
-		key, lead, pick := "open|"+name, icon(icTarget, 13, "$accent"), func(*caution.Node) { v.filterGoal(name) }
+		key, lead, pick := "open|"+name, icon(icTarget, 13, "$accent"), func(caution.Node) { v.filterGoal(name) }
 		if fin {
-			key, lead, pick = "fin|"+name, icon(icCheck, 13, "$stReady"), func(chip *caution.Node) { v.openRecap(name, chip) }
+			key, lead, pick = "fin|"+name, icon(icCheck, 13, "$stReady"), func(chip caution.Node) { v.openRecap(name, chip) }
 		}
-		add(key, w, func(c *goalChip) *caution.Node {
+		add(key, w, func(c *goalChip) *caution.PanelNode {
 			c.count = caution.Label("").FontSize(12).Color("$inkDim")
 			c.cost = caution.Label("").FontSize(12).Mono().Color("$inkFaint")
 			c.hand = icon(icHand, 12, "$stNeed")
-			c.lead = []*caution.Node{lead, caution.Label(title).FontSize(13).Weight(620), c.count}
+			c.lead = []caution.Node{lead, caution.Label(title).FontSize(13).Weight(620), c.count}
 			c.row = caution.HStack().Gap(7).Align("center").Anchor(caution.A{Left: px(12), CenterY: px(0)}).Kids(c.lead...)
-			return caution.Panel().H(30).Bg("$panel").Radius(15).Clips().Kids(
-				c.glass.OnPick(func(_, _ float64, _ *caution.Node) { pick(c.node) }),
+			return caution.Panel().Height(30).Bg("$panel").Radius(15).Clips().Kids(
+				c.glass.OnPick(func(_, _ float64, _ caution.Node) { pick(c.node) }),
 				c.row,
 			).Context(
 				caution.ContextItem{Title: "Goal done", OnPick: func() { v.markGoalDone(name) }},
@@ -511,10 +543,10 @@ func (v *View) layoutGoals() {
 	if v.doneFilter && v.hub.GoalDone(v.goal) {
 		name := v.goal
 		title := clip(name, 28)
-		w := 12 + iconW(icCheck, 13) + 7 + drawnW(title, 13, gfx.FontOpts{Weight: 600}) + 12
-		add("filter|"+name, w, func(c *goalChip) *caution.Node {
-			return caution.Panel().H(30).Radius(15).Border("$accent", 1).W(w).Clips().Kids(
-				c.glass.Tip(name+"  ·  Showing this done goal's sessions  ·  Esc shows all").OnPick(func(_, _ float64, _ *caution.Node) { v.filterGoal(name) }),
+		w := 12 + iconW(icCheck, 13) + 7 + drawnW(title, 13, caution.TextOpts{Weight: 600}) + 12
+		add("filter|"+name, w, func(c *goalChip) *caution.PanelNode {
+			return caution.Panel().Height(30).Radius(15).Border("$accent", 1).Width(w).Clips().Kids(
+				c.glass.Tip(name+"  ·  Showing this done goal's sessions  ·  Esc shows all").OnPick(func(_, _ float64, _ caution.Node) { v.filterGoal(name) }),
 				caution.HStack().Gap(7).Align("center").Anchor(caution.A{Left: px(12), CenterY: px(0)}).Kids(
 					icon(icCheck, 13, "$inkFaint"),
 					caution.Label(title).FontSize(13).Weight(600).Color("$inkDim"),
@@ -530,10 +562,10 @@ func (v *View) layoutGoals() {
 		if len(done) == 1 {
 			label = "1 done goal"
 		}
-		w := 12 + iconW(icCheck, 13) + 7 + drawnW(label, 12, gfx.FontOpts{Weight: 600}) + 12
-		add("done|"+label, w, func(c *goalChip) *caution.Node {
-			return caution.Panel().H(30).Radius(15).Border("$edgeSoft", 1).W(w).Clips().Kids(
-				c.glass.Tip("Show the done goals").OnPick(func(_, _ float64, _ *caution.Node) { v.openDoneGoals() }),
+		w := 12 + iconW(icCheck, 13) + 7 + drawnW(label, 12, caution.TextOpts{Weight: 600}) + 12
+		add("done|"+label, w, func(c *goalChip) *caution.PanelNode {
+			return caution.Panel().Height(30).Radius(15).Border("$edgeSoft", 1).Width(w).Clips().Kids(
+				c.glass.Tip("Show the done goals").OnPick(func(_, _ float64, _ caution.Node) { v.openDoneGoals() }),
 				caution.HStack().Gap(7).Align("center").Anchor(caution.A{Left: px(12), CenterY: px(0)}).Kids(
 					icon(icCheck, 13, "$inkDim"),
 					caution.Label(label).FontSize(12).Weight(600).Color("$inkDim"),
@@ -543,10 +575,10 @@ func (v *View) layoutGoals() {
 	}
 	if n := len(v.hub.Archived()); n > 0 {
 		label := fmt.Sprintf("%d archived", n)
-		w := 12 + iconW(icArchive, 13) + 7 + drawnW(label, 12, gfx.FontOpts{Weight: 600}) + 12
-		add("archived|"+label, w, func(c *goalChip) *caution.Node {
-			return caution.Panel().H(30).Radius(15).Border("$edgeSoft", 1).W(w).Clips().Kids(
-				c.glass.Tip("Show the archived sessions").OnPick(func(_, _ float64, _ *caution.Node) { v.openArchived() }),
+		w := 12 + iconW(icArchive, 13) + 7 + drawnW(label, 12, caution.TextOpts{Weight: 600}) + 12
+		add("archived|"+label, w, func(c *goalChip) *caution.PanelNode {
+			return caution.Panel().Height(30).Radius(15).Border("$edgeSoft", 1).Width(w).Clips().Kids(
+				c.glass.Tip("Show the archived sessions").OnPick(func(_, _ float64, _ caution.Node) { v.openArchived() }),
 				caution.HStack().Gap(7).Align("center").Anchor(caution.A{Left: px(12), CenterY: px(0)}).Kids(
 					icon(icArchive, 13, "$inkDim"),
 					caution.Label(label).FontSize(12).Weight(600).Color("$inkDim"),
@@ -560,7 +592,7 @@ func (v *View) layoutGoals() {
 		v.goalLines = append(v.goalLines, caution.HStack().Gap(8).Align("center"))
 	}
 	for i, r := range rows {
-		setKids(v.goalLines[i], chips[r[0]:r[1]])
+		setKids(v.goalLines[i].(*caution.StackNode), chips[r[0]:r[1]])
 	}
 	setKids(v.goals, v.goalLines[:len(rows)])
 }
@@ -597,12 +629,12 @@ func (v *View) markGoalDone(name string) { v.confirmGoalDone(name, false) }
 func (v *View) confirmGoalDone(name string, ask bool) {
 	var live, reflecting []string
 	for _, a := range v.hub.goalSessions(name) {
-		switch s := a.Snapshot(); s.State {
+		switch s := a.Status(); s.State {
 		case Working, Starting, NeedsYou, Waiting, Background:
 			live = append(live, s.Meta.Title)
 		}
 		if a.reflectsOnEnd() {
-			reflecting = append(reflecting, a.Snapshot().Meta.Title)
+			reflecting = append(reflecting, a.meta().Title)
 		}
 	}
 	finish := func() {
@@ -638,9 +670,9 @@ func (v *View) confirmGoalDone(name string, ask bool) {
 func (v *View) confirmRemoveGoal(name string) {
 	var titles, reflecting []string
 	for _, a := range v.hub.goalSessions(name) {
-		titles = append(titles, a.Snapshot().Meta.Title)
+		titles = append(titles, a.meta().Title)
 		if a.reflectsInBulk() {
-			reflecting = append(reflecting, a.Snapshot().Meta.Title)
+			reflecting = append(reflecting, a.meta().Title)
 		}
 	}
 	remove := func(keepWork bool) func() {
@@ -656,13 +688,13 @@ func (v *View) confirmRemoveGoal(name string) {
 	if note := reflectNote(reflecting); note != "" {
 		text += " " + note
 	}
-	buttons := []*caution.Node{
+	buttons := []caution.Node{
 		caution.Button("Cancel").OnClick(v.closeDialog),
 		caution.Button("Remove goal").Primary().OnClick(remove(true)),
 	}
 	if left := v.hub.goalLeftovers(name); len(left) > 0 {
 		text += " " + strings.Join(left, ". ") + ". Keep worktrees leaves those worktrees and branches in place. Delete worktrees throws that work away."
-		buttons = []*caution.Node{
+		buttons = []caution.Node{
 			caution.Button("Cancel").OnClick(v.closeDialog),
 			caution.Button("Delete worktrees").OnClick(remove(false)),
 			caution.Button("Keep worktrees").Primary().OnClick(remove(true)),
@@ -684,7 +716,7 @@ func (v *View) goalsChanged() {
 	})
 }
 
-func (v *View) select_(a *Agent) {
+func (v *View) selectSession(a *Agent) {
 	if v.sel != nil && v.tiles[v.sel] != nil {
 		v.tiles[v.sel].setSelected(false)
 	}
@@ -724,7 +756,7 @@ func (v *View) move(d int) {
 	default:
 		i = (i + d + len(v.shown)) % len(v.shown)
 	}
-	v.select_(v.shown[i])
+	v.selectSession(v.shown[i])
 }
 
 func (v *View) target() *Agent {
@@ -753,7 +785,7 @@ func (v *View) answer(allow, always bool) {
 	if a == nil {
 		return
 	}
-	s := a.Snapshot()
+	s := a.Status()
 	if len(s.Pending) == 0 || len(s.Pending[0].Questions) > 0 || s.Pending[0].Tool == "ExitPlanMode" {
 		return
 	}
@@ -788,74 +820,48 @@ func (v *View) nextWaiting() {
 		}
 	}
 	v.closeFocus()
-	v.select_(next)
+	v.selectSession(next)
+}
+
+type keyBinding struct {
+	combo string
+	run   func()
 }
 
 func (v *View) bindKeys() {
-	s := v.s
+	for _, k := range v.keyBindings() {
+		reserveKey(k.combo)
+		v.s.OnShortcut(k.combo, k.run)
+	}
+}
+
+func (v *View) keyBindings() []keyBinding {
+	var keys []keyBinding
 	on := func(combo string, fn func()) {
-		reserveKey(combo)
-		s.OnKey(combo, func() {
+		keys = append(keys, keyBinding{combo, func() {
 			if v.tour == nil && !v.termOpen() && !v.browserOpen() {
 				fn()
 			}
-		})
+		}})
 	}
+	mod := platform.ModKey
 	for i := 1; i <= 9; i++ {
-		n := i
-		on(fmt.Sprintf("%s+%d", platform.ModKey, n), func() {
-			if v.settings != nil {
-				v.settings.pick(n - 1)
-			}
-		})
+		on(fmt.Sprintf("%s+%d", mod, i), func() { v.pickSettingsTab(i - 1) })
 	}
-	on(platform.ModKey+"+0", v.closeFocus)
-	on(platform.ModKey+"+n", v.openNew)
-	on(platform.ModKey+"+t", v.openTerm)
-	on(platform.ModKey+"+k", v.openPalette)
-	on(platform.ModKey+"+f", func() {
-		if v.focus != nil && v.focus.subv == nil {
-			v.focus.find.open()
-		}
-	})
-	on(platform.ModKey+"+g", func() {
-		if v.focus != nil && v.focus.find.on {
-			v.focus.find.step(1)
-		}
-	})
-	on(platform.ModKey+"+shift+g", func() {
-		if v.focus != nil && v.focus.find.on {
-			v.focus.find.step(-1)
-		}
-	})
-	on(platform.ModKey+"+l", v.focusInput)
-	on(platform.ModKey+"+d", func() {
-		if v.focus != nil {
-			v.switchTo(v.hub.Dispatcher)
-		}
-		v.focusCommand()
-	})
-	on(platform.ModKey+"+j", v.nextWaiting)
-	on(platform.ModKey+"+.", v.interruptTarget)
-	on(platform.ModKey+"+e", func() {
-		if a := v.target(); a != nil && len(a.Snapshot().Queued) > 0 {
-			v.openFocus(a)
-			v.focus.editNewest()
-		}
-	})
-	on(platform.ModKey+"+shift+e", func() {
-		switch {
-		case v.focus != nil:
-			v.focus.sendNow()
-		case v.target() != nil:
-			go v.target().SendNow("")
-		}
-	})
-	on(platform.ModKey+"+backspace", func() {
-		if a := v.target(); a != nil {
-			v.confirmRemove(a)
-		}
-	})
+	on(mod+"+0", v.closeFocus)
+	on(mod+"+n", v.openNew)
+	on(mod+"+t", v.openTerm)
+	on(mod+"+k", v.openPalette)
+	on(mod+"+f", v.openFind)
+	on(mod+"+g", func() { v.stepFind(1) })
+	on(mod+"+shift+g", func() { v.stepFind(-1) })
+	on(mod+"+l", v.focusInput)
+	on(mod+"+d", v.goToDispatcher)
+	on(mod+"+j", v.nextWaiting)
+	on(mod+"+.", v.interruptTarget)
+	on(mod+"+e", v.editNewestQueued)
+	on(mod+"+shift+e", v.sendQueuedNow)
+	on(mod+"+backspace", v.removeTarget)
 	for _, k := range []string{"j", "down"} {
 		on(k, func() { v.step(1) })
 	}
@@ -863,74 +869,124 @@ func (v *View) bindKeys() {
 		on(k, func() { v.step(-1) })
 	}
 	for _, k := range []string{"enter", "o"} {
-		on(k, func() {
-			switch {
-			case v.askSend != nil:
-				v.askSend()
-			case v.focus != nil && v.focus.subv != nil:
-			case v.focus != nil:
-				v.focus.composer.Focus()
-			case v.sel != nil:
-				v.openFocus(v.sel)
-			}
-		})
+		on(k, v.openSelected)
 	}
 	on("a", func() { v.answer(true, false) })
 	on("shift+a", func() { v.answer(true, true) })
 	on("d", func() { v.answer(false, false) })
-	on(platform.ModKey+"+y", func() { v.answer(true, false) })
-	on(platform.ModKey+"+shift+y", func() { v.answer(true, true) })
-	on(platform.ModKey+"+shift+d", func() { v.answer(false, false) })
+	on(mod+"+y", func() { v.answer(true, false) })
+	on(mod+"+shift+y", func() { v.answer(true, true) })
+	on(mod+"+shift+d", func() { v.answer(false, false) })
 	on(".", v.interruptTarget)
-	on("r", func() {
-		if a := v.target(); a != nil {
-			v.openRename(a)
-		}
-	})
+	on("r", v.renameTarget)
 	on("c", v.toggleChanges)
 	on("n", func() { v.nextNote(1) })
 	on("shift+n", func() { v.nextNote(-1) })
-	on(platform.ModKey+"+shift+c", v.toggleChanges)
+	on(mod+"+shift+c", v.toggleChanges)
 	on("/", v.openPalette)
-	on("shift+/", v.openShortcuts)
-	on("?", v.openShortcuts)
-	on("shift+?", v.openShortcuts)
-	reserveKey("escape")
-	s.OnKey("escape", func() {
-		switch {
-		case v.tour != nil:
-			v.tour.end()
-		case v.termOpen():
-			v.focus.term.close()
-		case v.browserOpen():
-			v.focus.web.close()
-		case v.focus != nil && v.focus.subv != nil:
-			v.focus.subv.back()
-		case v.focus != nil && v.focus.editing != 0:
-			v.focus.cancelEdit()
-		case v.focus != nil && v.focus.find.on:
-			v.focus.find.close()
-		case v.focus != nil && v.focus.chg.isOpen():
-			v.focus.chg.close()
-		case v.focus != nil:
-			v.closeFocus()
-		case v.doneOpen():
-			v.closeDoneGoals()
-		case v.archivedOpen():
-			v.closeArchived()
-		case v.recapPop != nil:
-			v.closeRecap()
-		case v.goal != "":
-			v.filterGoal(v.goal)
-		case v.project != "":
-			v.filterProject(v.project)
-		case v.opOnly != "":
-			v.filterOperator(v.opOnly)
-		case v.sel != nil:
-			v.tiles[v.sel].setSelected(false)
-			v.sel = nil
-		}
-	})
+	for _, k := range []string{"shift+/", "?", "shift+?"} {
+		on(k, v.openShortcuts)
+	}
+	return append(keys, keyBinding{"escape", v.escape})
+}
+
+func (v *View) pickSettingsTab(i int) {
+	if v.settings != nil {
+		v.settings.pick(i)
+	}
+}
+
+func (v *View) openFind() {
+	if v.focus != nil && v.focus.subv == nil {
+		v.focus.find.open()
+	}
+}
+
+func (v *View) stepFind(d int) {
+	if v.focus != nil && v.focus.find.on {
+		v.focus.find.step(d)
+	}
+}
+
+func (v *View) goToDispatcher() {
+	if v.focus != nil {
+		v.switchTo(v.hub.Dispatcher)
+	}
+	v.focusCommand()
+}
+
+func (v *View) editNewestQueued() {
+	if a := v.target(); a != nil && len(a.Status().Queued) > 0 {
+		v.openFocus(a)
+		v.focus.editNewest()
+	}
+}
+
+func (v *View) sendQueuedNow() {
+	switch {
+	case v.focus != nil:
+		v.focus.sendNow()
+	case v.target() != nil:
+		go v.target().SendNow("")
+	}
+}
+
+func (v *View) removeTarget() {
+	if a := v.target(); a != nil {
+		v.confirmRemove(a)
+	}
+}
+
+func (v *View) renameTarget() {
+	if a := v.target(); a != nil {
+		v.openRename(a)
+	}
+}
+
+func (v *View) openSelected() {
+	switch {
+	case v.askSend != nil:
+		v.askSend()
+	case v.focus != nil && v.focus.subv != nil:
+	case v.focus != nil:
+		v.focus.composer.Focus()
+	case v.sel != nil:
+		v.openFocus(v.sel)
+	}
+}
+
+func (v *View) escape() {
+	switch {
+	case v.termOpen():
+		v.focus.term.close()
+	case v.browserOpen():
+		v.focus.web.close()
+	case v.focus != nil && v.focus.subv != nil:
+		v.focus.subv.back()
+	case v.focus != nil && v.focus.editing != 0:
+		v.focus.cancelEdit()
+	case v.focus != nil && v.focus.find.on:
+		v.focus.find.close()
+	case v.focus != nil && v.focus.chg.isOpen():
+		v.focus.chg.close()
+	case v.focus != nil:
+		v.closeFocus()
+	case v.doneOpen():
+		v.closeDoneGoals()
+	case v.archivedOpen():
+		v.closeArchived()
+	case v.recap.pop != nil:
+		v.closeRecap()
+	case v.goal != "":
+		v.filterGoal(v.goal)
+	case v.project != "":
+		v.filterProject(v.project)
+	case v.opOnly != "":
+		v.filterOperator(v.opOnly)
+	case v.sel != nil:
+		v.tiles[v.sel].setSelected(false)
+		v.sel = nil
+	}
 }
 
 type paletteItem struct {
@@ -953,7 +1009,7 @@ func (v *View) confirmEnd(a *Agent) {
 	if a == v.hub.Dispatcher {
 		return
 	}
-	title := a.Snapshot().Meta.Title
+	title := a.meta().Title
 	text := "This stops its process. Its conversation stays, and the next message picks it up again."
 	if a.reflecting() {
 		text = "It is writing what it learned to memory. Ending it now skips that and stops its process."
@@ -989,7 +1045,7 @@ func (v *View) confirmReconnect(on string, list []*Agent) {
 func (v *View) resumeDialog(list []*Agent, head, what string, resume func()) {
 	var names []string
 	for _, a := range list {
-		names = append(names, "• "+a.Snapshot().Meta.Title)
+		names = append(names, "• "+a.meta().Title)
 	}
 	if len(names) > 8 {
 		names = append(names[:7], fmt.Sprintf("• and %d more", len(list)-7))
@@ -1026,13 +1082,13 @@ func (v *View) paletteItems() []paletteItem {
 		items = append(items, paletteItem{"Restart to update to " + strings.TrimPrefix(tag, "v"), "", icSettings, v.restartToUpdate, "Actions"})
 	}
 	if a := v.target(); a != nil && v.hub.isArchived(a) {
-		g := "On " + a.Snapshot().Meta.Title
+		g := "On " + a.meta().Title
 		items = append(items,
 			paletteItem{"Restore to the wall", "", icArchive, func() { go v.hub.Restore(a) }, g},
 			paletteItem{"Remove", "", icCircle, func() { v.confirmRemove(a) }, g},
 		)
 	} else if a != nil {
-		title := a.Snapshot().Meta.Title
+		title := a.meta().Title
 		g := "On " + title
 		items = append(items,
 			paletteItem{"Allow what it asks", "A  " + platform.ModLabel + "Y", icCheck, func() { v.answer(true, false) }, g},
@@ -1053,7 +1109,7 @@ func (v *View) paletteItems() []paletteItem {
 	items = append(items, v.operatorPaletteItems()...)
 	items = append(items, v.scriptPaletteItems()...)
 	for _, a := range v.shown {
-		items = append(items, v.sessionItem(a, a.Snapshot()))
+		items = append(items, v.sessionItem(a, a.Status()))
 	}
 	open, done := v.goalRows()
 	for _, g := range open {
@@ -1105,127 +1161,202 @@ func (v *View) paletteItems() []paletteItem {
 	return items
 }
 
-func (v *View) sessionItem(a *Agent, s Snapshot) paletteItem {
+func (v *View) sessionItem(a *Agent, s Status) paletteItem {
 	return paletteItem{s.Meta.Title + "  ·  " + providerName(s.Meta.Provider) + "  ·  " + s.State.String(),
-		"", stateIcon(s.State), func() { v.select_(a); v.openFocus(a) }, "Sessions"}
+		"", stateIcon(s.State), func() { v.selectSession(a); v.openFocus(a) }, "Sessions"}
+}
+
+type paletteRow struct {
+	paletteItem
+	low  string
+	node *caution.PanelNode
+}
+
+type paletteHead struct {
+	group string
+	nth   int
+}
+
+type palette struct {
+	v        *View
+	list     *caution.StackNode
+	none     *caution.LabelNode
+	items    []*paletteRow
+	live     []*paletteRow
+	liveNow  []Status
+	archived []Status
+	byID     map[string]*Agent
+	arch     map[string]*paletteRow
+	heads    map[paletteHead]*caution.PanelNode
+	matches  []*paletteRow
+	hi       int
+	lit      *paletteRow
+}
+
+func (v *View) newPalette() *palette {
+	p := &palette{v: v, byID: map[string]*Agent{}, arch: map[string]*paletteRow{}, heads: map[paletteHead]*caution.PanelNode{},
+		list: caution.VStack().Gap(2).Align("stretch").NoFade().Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}),
+		none: caution.Label("Enter sends this to the dispatcher").FontSize(13).Color("$inkFaint")}
+	for _, it := range v.paletteItems() {
+		p.items = append(p.items, &paletteRow{paletteItem: it, low: strings.ToLower(it.label)})
+	}
+	for _, a := range v.shown {
+		s := a.Status()
+		p.liveNow = append(p.liveNow, s)
+		p.live = append(p.live, &paletteRow{paletteItem: v.sessionItem(a, s)})
+	}
+	archList := v.hub.Archived()
+	p.archived = newestArchived(archList)
+	for _, a := range archList {
+		p.byID[a.meta().ID] = a
+	}
+	return p
+}
+
+func (p *palette) pick(r *paletteRow) {
+	p.v.closeDialog()
+	r.run()
+}
+
+func (p *palette) row(r *paletteRow) *caution.PanelNode {
+	if r.node != nil {
+		return r.node
+	}
+	r.node = caution.Panel().Height(36).Radius(6).Bg("$panel").NoFade().Kids(
+		caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { p.pick(r) }),
+		caution.HStack().Gap(10).Align("center").Anchor(caution.A{Left: px(12), Right: px(12), Top: px(0), Bottom: px(0)}).Kids(
+			icon(r.glyph, 14, "$inkDim"),
+			caution.Label(clip(r.label, 70)).FontSize(13).Grow(1),
+		),
+	)
+	if r.hint != "" {
+		r.node.Add(kbd(r.hint).Anchor(caution.A{Right: px(12), CenterY: px(0)}))
+	}
+	return r.node
+}
+
+func (p *palette) head(group string, nth int) *caution.PanelNode {
+	key := paletteHead{group, nth}
+	if p.heads[key] == nil {
+		p.heads[key] = caution.Panel().Height(28).Kids(caution.Label(strings.ToUpper(group)).FontSize(11).Weight(650).Color("$inkFaint").
+			Anchor(caution.A{Left: px(12), Bottom: px(4)}))
+	}
+	return p.heads[key]
+}
+
+func (p *palette) archivedRow(s Status) *paletteRow {
+	r := p.arch[s.Meta.ID]
+	if r == nil {
+		a := p.byID[s.Meta.ID]
+		r = &paletteRow{paletteItem: paletteItem{s.Meta.Title + "  ·  Archived " + agoLabel(s.Meta.Archived, time.Now()),
+			"", icArchive, func() { p.v.openArchivedSession(a) }, "Archived"}}
+		p.arch[s.Meta.ID] = r
+	}
+	return r
+}
+
+func (p *palette) filter(q string) {
+	words := searchWords(q)
+	q = strings.ToLower(strings.TrimSpace(q))
+	p.matches = p.matches[:0]
+	shown := map[string]bool{}
+	end := -1
+	for _, r := range p.items {
+		if q == "" || fuzzy(r.low, q) {
+			p.matches = append(p.matches, r)
+			if r.group == "Sessions" {
+				shown[r.label] = true
+				end = len(p.matches)
+			}
+		}
+	}
+	var found []*paletteRow
+	for i, s := range p.liveNow {
+		if ok, _ := searchSession(s, words); ok && len(words) > 0 && !shown[p.live[i].label] {
+			found = append(found, p.live[i])
+		}
+	}
+	if end < 0 {
+		end = len(p.matches)
+	}
+	p.matches = slices.Insert(p.matches, end, found...)
+	for _, s := range p.archived {
+		if ok, _ := searchSession(s, words); ok && len(words) > 0 {
+			p.matches = append(p.matches, p.archivedRow(s))
+		}
+	}
+	p.hi = 0
+	p.show()
+}
+
+func (p *palette) show() {
+	kids := make([]caution.Node, 0, len(p.matches)+8)
+	group, nth := "", map[string]int{}
+	for _, r := range p.matches {
+		if r.group != group {
+			group = r.group
+			kids = append(kids, p.head(group, nth[group]))
+			nth[group]++
+		}
+		kids = append(kids, p.row(r))
+	}
+	if len(p.matches) == 0 {
+		kids = append(kids, p.none)
+	}
+	setKids(p.list, kids)
+	p.light()
+}
+
+func (p *palette) light() {
+	var want *paletteRow
+	if p.hi < len(p.matches) {
+		want = p.matches[p.hi]
+	}
+	if want == p.lit {
+		return
+	}
+	if p.lit != nil {
+		p.lit.node.Bg("$panel")
+	}
+	if want != nil {
+		p.row(want).Bg("$control")
+	}
+	p.lit = want
+}
+
+func (p *palette) move(d int) {
+	if len(p.matches) == 0 {
+		return
+	}
+	p.hi = (p.hi + d + len(p.matches)) % len(p.matches)
+	p.light()
+	p.lit.node.Reveal()
+}
+
+func (p *palette) submit(q string) {
+	if len(p.matches) > 0 {
+		p.pick(p.matches[p.hi])
+		return
+	}
+	if strings.TrimSpace(q) != "" {
+		msg := p.v.routeOperator(q)
+		p.v.closeDialog()
+		go p.v.hub.Dispatcher.Send(msg)
+	}
 }
 
 func (v *View) openPalette() {
-	all := v.paletteItems()
-	live := make([]paletteItem, len(v.shown))
-	liveSnaps := make([]Snapshot, len(v.shown))
-	for i, a := range v.shown {
-		liveSnaps[i] = a.Snapshot()
-		live[i] = v.sessionItem(a, liveSnaps[i])
-	}
+	p := v.newPalette()
 	field := caution.TextField("").Placeholder("Type a command or a session, or a message for the dispatcher")
-	list := caution.VStack().Gap(2).Align("stretch").NoFade().Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
-	var matches []paletteItem
-	var rows []*caution.Node
-	hi := 0
-	run := func(it paletteItem) {
-		v.closeDialog()
-		it.run()
-	}
-	var render func()
-	render = func() {
-		list.Clear()
-		rows = rows[:0]
-		group := ""
-		for i, it := range matches {
-			it := it
-			if it.group != group {
-				group = it.group
-				list.Add(caution.Panel().H(28).Kids(caution.Label(strings.ToUpper(group)).FontSize(11).Weight(650).Color("$inkFaint").
-					Anchor(caution.A{Left: px(12), Bottom: px(4)})))
-			}
-			bg := "$panel"
-			if i == hi {
-				bg = "$control"
-			}
-			row := caution.Panel().H(36).Radius(6).Bg(bg).NoFade().Kids(
-				caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { run(it) }),
-				caution.HStack().Gap(10).Align("center").Anchor(caution.A{Left: px(12), Right: px(12), Top: px(0), Bottom: px(0)}).Kids(
-					icon(it.glyph, 14, "$inkDim"),
-					caution.Label(clip(it.label, 70)).FontSize(13).Fill(1),
-				),
-			)
-			if it.hint != "" {
-				row.Add(kbd(it.hint).Anchor(caution.A{Right: px(12), CenterY: px(0)}))
-			}
-			list.Add(row)
-			rows = append(rows, row)
-		}
-		if len(matches) == 0 {
-			list.Add(caution.Label("Enter sends this to the dispatcher").FontSize(13).Color("$inkFaint").Pad(10))
-		}
-	}
-	archList := v.hub.Archived()
-	archived := newestArchived(archList)
-	byID := map[string]*Agent{}
-	for _, a := range archList {
-		byID[a.Snapshot().Meta.ID] = a
-	}
-	filter := func(q string) {
-		words := searchWords(q)
-		q = strings.ToLower(strings.TrimSpace(q))
-		matches = matches[:0]
-		shown := map[string]bool{}
-		end := -1
-		for _, it := range all {
-			if q == "" || fuzzy(strings.ToLower(it.label), q) {
-				matches = append(matches, it)
-				if it.group == "Sessions" {
-					shown[it.label] = true
-					end = len(matches)
-				}
-			}
-		}
-		var found []paletteItem
-		for i, s := range liveSnaps {
-			if ok, _ := searchSession(s, words); ok && len(words) > 0 && !shown[live[i].label] {
-				found = append(found, live[i])
-			}
-		}
-		if end < 0 {
-			end = len(matches)
-		}
-		matches = slices.Insert(matches, end, found...)
-		for _, s := range archived {
-			if ok, _ := searchSession(s, words); ok && len(words) > 0 {
-				a := byID[s.Meta.ID]
-				matches = append(matches, paletteItem{s.Meta.Title + "  ·  Archived " + agoLabel(s.Meta.Archived, time.Now()),
-					"", icArchive, func() { v.openArchivedSession(a) }, "Archived"})
-			}
-		}
-		hi = 0
-		render()
-	}
-	field.OnInput(filter)
-	field.OnNav(func(d int) {
-		if len(matches) > 0 {
-			rows[hi].Bg("$panel")
-			hi = (hi + d + len(matches)) % len(matches)
-			rows[hi].Bg("$control").Reveal()
-		}
-	})
-	field.OnSubmit(func(q string) {
-		if len(matches) > 0 {
-			run(matches[hi])
-			return
-		}
-		if strings.TrimSpace(q) != "" {
-			msg := v.routeOperator(q)
-			v.closeDialog()
-			go v.hub.Dispatcher.Send(msg)
-		}
-	})
-	filter("")
+	field.OnInput(p.filter)
+	field.OnNav(p.move)
+	field.OnSubmit(p.submit)
+	p.filter("")
 	d := caution.Dialog("").CardSize(620, 460).Kids(
 		caution.HStack().Gap(10).Align("center").Anchor(caution.A{Left: px(16), Right: px(16), Top: px(14)}).Kids(
-			icon(icSearch, 16, "$inkFaint"), field.Fill(1)),
-		caution.Panel().H(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(60)}),
-		caution.Scroll().Anchor(caution.A{Left: px(8), Right: px(8), Top: px(68), Bottom: px(8)}).Kids(list),
+			icon(icSearch, 16, "$inkFaint"), field.Grow(1)),
+		caution.Panel().Height(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(60)}),
+		caution.Scroll().Anchor(caution.A{Left: px(8), Right: px(8), Top: px(68), Bottom: px(8)}).Kids(p.list),
 	)
 	v.showDialog(d)
 	field.Focus()
@@ -1252,7 +1383,7 @@ type removeFacts struct {
 func (v *View) gatherRemoveFacts(a *Agent, m Meta) removeFacts {
 	var f removeFacts
 	if h := v.hub.worktreeHeir(a, m); h != nil {
-		f.heir = h.Snapshot().Meta.Title
+		f.heir = h.meta().Title
 	} else if m.Worktree != "" {
 		f.left, f.leftErr = worktreeLeftovers(m)
 		f.top = worktreeTop(m)
@@ -1265,7 +1396,7 @@ func (v *View) confirmRemove(a *Agent) {
 	if a == v.hub.Dispatcher {
 		return
 	}
-	m := a.Snapshot().Meta
+	m := a.meta()
 	if m.Host == "" {
 		v.showRemove(a, m, v.gatherRemoveFacts(a, m))
 		return
@@ -1289,7 +1420,7 @@ func (v *View) showRemove(a *Agent, m Meta, f removeFacts) {
 	if a.reflectsOnEnd() {
 		text = "It first takes up to 2 minutes to write what it learned to memory, then ends and leaves the wall. Its conversation stays on disk."
 	}
-	buttons := []*caution.Node{
+	buttons := []caution.Node{
 		caution.Button("Cancel").OnClick(v.closeDialog),
 		caution.Button("Remove").Primary().OnClick(func() { v.closeDialog(); go v.hub.Remove(a, m.Worktree != "") }),
 	}
@@ -1306,7 +1437,7 @@ func (v *View) showRemove(a *Agent, m Meta, f removeFacts) {
 			}
 			text = "Its worktree has " + left + ". Keep worktree leaves it at " + shortPathOn(m.Host, f.top) +
 				" on branch " + m.WorkBranch + ". Delete worktree throws that work away."
-			buttons = []*caution.Node{
+			buttons = []caution.Node{
 				caution.Button("Cancel").OnClick(v.closeDialog),
 				caution.Button("Delete worktree").OnClick(func() { v.closeDialog(); go v.hub.Remove(a, true) }),
 				caution.Button("Keep worktree").Primary().OnClick(func() { v.closeDialog(); go v.hub.Remove(a, false) }),
@@ -1334,9 +1465,9 @@ const (
 )
 
 func (v *View) fillEmptyAgents() {
-	agents := v.emptyAgents
+	agents := v.start.agents
 	agents.Clear()
-	v.emptyCards = nil
+	v.start.cards = nil
 	on, installed, goos, known, fail := v.hub.dispatcherAgents()
 	for _, p := range providers {
 		title := providerName(p)
@@ -1345,10 +1476,10 @@ func (v *View) fillEmptyAgents() {
 		}
 		head := caution.HStack().Gap(10).Align("center").Kids(
 			icon(agentIcon(p), 14, "$inkDim"),
-			caution.Label(title).FontSize(13).Weight(560).Fill(1),
+			caution.Label(title).FontSize(13).Weight(560).Grow(1),
 		)
 		body := caution.VStack().Gap(8).Pad(10).Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0)}).Kids(head)
-		card := caution.Panel().H(36).Bg("$panel").Radius(8).Border("$edgeSoft", 1).Kids(body)
+		card := caution.Panel().Height(36).Bg("$panel").Radius(8).Border("$edgeSoft", 1).Kids(body)
 		if !known {
 			head.Add(caution.Label("Unknown until " + on + " connects").FontSize(12).Color("$inkFaint"))
 		} else if slices.Contains(installed, p) {
@@ -1361,46 +1492,46 @@ func (v *View) fillEmptyAgents() {
 			head.Add(icon(icCircle, 13, "$inkFaint"))
 			head.Add(caution.Label("Not installed").FontSize(12).Color("$inkFaint"))
 			body.Add(caution.HStack().Gap(10).Align("center").Kids(
-				caution.Label(cmd).FontSize(12).Mono().Color("$ink").Wrap().Selectable().Fill(1),
+				caution.Label(cmd).FontSize(12).Mono().Color("$ink").Wrap().Selectable().Grow(1),
 				iconButton(icCopy, "Copy the install command", func() {
 					v.s.WriteClipboard(cmd)
 					v.toast("Copied the " + name + " install command.")
 				}),
 			))
-			card.H(84)
+			card.Height(84)
 		}
-		v.emptyCards = append(v.emptyCards, [2]*caution.Node{card, body})
+		v.start.cards = append(v.start.cards, [2]caution.Node{card, body})
 		agents.Add(card)
 	}
 	v.fitEmpty()
 }
 
-func (v *View) buildEmpty() *caution.Node {
-	v.emptyAgents = caution.VStack().Gap(6).Align("stretch").W(emptyW)
-	agents := v.emptyAgents
+func (v *View) buildEmpty() *caution.ScrollNode {
+	v.start.agents = caution.VStack().Gap(6).Align("stretch").Width(emptyW)
+	agents := v.start.agents
 	v.fillEmptyAgents()
-	examples := caution.VStack().Gap(6).Align("stretch").W(emptyW)
+	examples := caution.VStack().Gap(6).Align("stretch").Width(emptyW)
 	for _, ex := range []string{
 		"Start a Claude session in ~/code/app to fix the failing tests",
 		"Split the settings page redesign across three Codex sessions",
 		"Ask Gemini to write docs for the new billing API",
 	} {
 		ex := ex
-		examples.Add(caution.Panel().H(40).Bg("$panel").Radius(8).Border("$edgeSoft", 1).Kids(
-			caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { v.cmd.SetValueNow(ex); v.keepBarDraft(); v.cmd.Focus() }),
+		examples.Add(caution.Panel().Height(40).Bg("$panel").Radius(8).Border("$edgeSoft", 1).Kids(
+			caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { v.cmd.SetValueNow(ex); v.keepBarDraft(); v.cmd.Base().Focus() }),
 			caution.HStack().Gap(10).Align("center").Anchor(caution.A{Left: px(14), Right: px(14), CenterY: px(0)}).Kids(
 				icon(icSparkles, 14, "$accent"),
-				caution.Label(ex).FontSize(13).Color("$inkDim").Wrap().Fill(1),
+				caution.Label(ex).FontSize(13).Color("$inkDim").Wrap().Grow(1),
 			)))
 	}
-	v.emptyArch, v.emptyArchLabel = caution.HStack().Gap(8).Align("center"), "\x00"
+	v.start.archived, v.start.archivedLabel = caution.HStack().Gap(8).Align("center"), "\x00"
 	v.syncEmptyArchived()
 	lead := caution.Label(emptyLead).FontSize(13).Color("$inkDim").Wrap()
-	v.emptyWide = []*caution.Node{agents, examples, lead}
-	v.emptyIcon, v.emptyIconOn = icon(icLayers, 40, "$inkFaint"), true
-	v.emptyTop = caution.Panel().H(0)
-	v.emptyBody = caution.VStack().Gap(16).Align("center").Kids(
-		v.emptyIcon,
+	v.start.wide = []caution.Node{agents, examples, lead}
+	v.start.icon, v.start.iconOn = icon(icLayers, 40, "$inkFaint"), true
+	v.start.top = caution.Panel().Height(0)
+	v.start.body = caution.VStack().Gap(16).Align("center").Kids(
+		v.start.icon,
 		caution.VStack().Gap(6).Align("center").Kids(
 			caution.Label("No sessions yet").FontSize(20).Weight(650),
 			lead,
@@ -1408,23 +1539,23 @@ func (v *View) buildEmpty() *caution.Node {
 		caution.HStack().Gap(8).Align("center").Kids(
 			caution.Button("New session").Primary().OnClick(v.openNew), kbd(platform.ModLabel+"N"), shortcutsHint(v.openShortcuts),
 		),
-		v.emptyArch,
+		v.start.archived,
 		caution.Label("AGENTS").FontSize(11).Weight(650).Color("$inkFaint"),
 		agents,
 		caution.Label("TRY THE DISPATCHER").FontSize(11).Weight(650).Color("$inkFaint"),
 		examples,
 	)
 	return caution.Scroll().Anchor(fill()).Kids(
-		caution.VStack().Pad(emptyPad).Align("center").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).Kids(v.emptyTop, v.emptyBody))
+		caution.VStack().Pad(emptyPad).Align("center").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).Kids(v.start.top, v.start.body))
 }
 
 func (v *View) fitEmpty() { v.fitEmptyTry(20) }
 
 func (v *View) fitEmptyTry(tries int) {
-	if v.emptyBody == nil || v.emptyGo.Parent() == nil {
+	if v.start.body == nil || v.start.built.Parent() == nil {
 		return
 	}
-	v.emptyGo.Bounds(func(_, _, w, h float64) {
+	v.start.built.Bounds(func(_, _, w, h float64) {
 		if w <= 0 || h <= 0 {
 			if later := v.later(); later != nil && tries > 0 {
 				later(50*time.Millisecond, func() { v.fitEmptyTry(tries - 1) })
@@ -1432,14 +1563,14 @@ func (v *View) fitEmptyTry(tries int) {
 			return
 		}
 		col := max(0, min(emptyW, w-2*emptyPad))
-		v.emptyWide[0].W(col)
-		v.emptyWide[1].W(col)
-		v.emptyWide[2].W(max(0, min(math.Ceil(drawnW(emptyLead, 13, gfx.FontOpts{}))+2, w-2*emptyPad)))
-		left := len(v.emptyCards)
-		for _, c := range v.emptyCards {
+		v.start.wide[0].Base().Width(col)
+		v.start.wide[1].Base().Width(col)
+		v.start.wide[2].Base().Width(max(0, min(math.Ceil(drawnW(emptyLead, 13, caution.TextOpts{}))+2, w-2*emptyPad)))
+		left := len(v.start.cards)
+		for _, c := range v.start.cards {
 			card := c[0]
 			c[1].Bounds(func(_, _, _, ch float64) {
-				card.H(ch)
+				card.Base().Height(ch)
 				if left--; left == 0 {
 					v.centerEmpty(h)
 				}
@@ -1452,28 +1583,28 @@ func (v *View) fitEmptyTry(tries int) {
 }
 
 func (v *View) centerEmpty(h float64) {
-	v.emptyBody.Bounds(func(_, _, _, bh float64) {
-		if !v.emptyIconOn {
+	v.start.body.Bounds(func(_, _, _, bh float64) {
+		if !v.start.iconOn {
 			bh += emptyIconH
 		}
 		on := bh+2*emptyPad <= h
-		if on != v.emptyIconOn {
-			v.emptyIconOn = on
+		if on != v.start.iconOn {
+			v.start.iconOn = on
 			if on {
-				v.emptyBody.Insert(0, v.emptyIcon)
+				v.start.body.Insert(0, v.start.icon)
 			} else {
-				v.emptyIcon.Remove()
+				v.start.icon.Remove()
 			}
 		}
 		if !on {
 			bh -= emptyIconH
 		}
-		v.emptyTop.H(max(0, (h-bh)/2-emptyPad-20))
+		v.start.top.Height(max(0, (h-bh)/2-emptyPad-20))
 	})
 }
 
 func (v *View) openShortcuts() {
-	rows := caution.Grid([]caution.GridCol{{Px: 120}, {Weight: 1, Align: "stretch"}}).ColGap(14).RowGap(10).
+	rows := caution.Grid([]caution.GridCol{{Fixed: 120}, {Grow: 1, Align: "stretch"}}).ColGap(14).RowGap(10).
 		Anchor(caution.A{Left: px(24), Right: px(24), Top: px(18)})
 	for _, h := range [][2]string{
 		{platform.ModLabel + "K", "Commands: every action and session"}, {platform.ModLabel + "F", "Find text in the open session"}, {platform.ModLabel + "G  " + platform.ShiftLabel + platform.ModLabel + "G", "Next or previous match"}, {platform.ModLabel + "N", "New session"}, {platform.ModLabel + "L", "Write in the open session, or ask the dispatcher"}, {platform.ModLabel + "D", "Switch to the dispatcher"},

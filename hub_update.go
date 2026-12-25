@@ -128,21 +128,19 @@ func (h *Hub) UpdateReady() string {
 	return h.updateTag
 }
 
-// midTurn names the sessions whose turn a restart would stop.
 func (h *Hub) midTurn() []string {
 	var names []string
 	for _, a := range append([]*Agent{h.Dispatcher}, h.Agents()...) {
-		if s := a.Snapshot(); s.State == Working || s.State == Starting {
+		if s := a.Status(); s.State == Working || s.State == Starting {
 			names = append(names, s.Meta.Title)
 		}
 	}
 	return names
 }
 
-// a restart drops a pending question and stops helpers, so those count as busy too
 func (h *Hub) restartBusy() bool {
 	for _, a := range append([]*Agent{h.Dispatcher}, h.Agents()...) {
-		s := a.Snapshot()
+		s := a.Status()
 		if h.keepsRunning(s.Meta) {
 			continue
 		}
@@ -178,8 +176,6 @@ func (h *Hub) cancelIdleRestart() {
 	}
 }
 
-// RestartToUpdate installs the staged release, stops every session, and
-// starts the new version. It returns only on failure.
 func (h *Hub) RestartToUpdate() error {
 	if h.restart == nil {
 		return errors.New("this window cannot restart Switchboard")

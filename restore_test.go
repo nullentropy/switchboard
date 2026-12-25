@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"switchboard/driver"
 	"testing"
 )
 
@@ -26,7 +27,7 @@ func byTitle(t *testing.T, h *Hub, title string) *Agent {
 	return nil
 }
 
-func TestARestartShowsEachSessionsLastStateAndOnlyAnExplicitStopAsStopped(t *testing.T) {
+func TestRestartKeepsLastStates(t *testing.T) {
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
 	self, _ := os.Executable()
 	bins := map[string]string{"claude": self}
@@ -78,7 +79,7 @@ func TestARestartShowsEachSessionsLastStateAndOnlyAnExplicitStopAsStopped(t *tes
 	}
 }
 
-func TestASessionSavedByAnOlderBuildComesBackReady(t *testing.T) {
+func TestOlderBuildSessionReady(t *testing.T) {
 	path := filepath.Join(settledDir(t), "state.json")
 	old := `{"settings": {"theme": "Gruvbox"}, "sessions": [{"id": "42424242-0000-4000-8000-000000000042", "title": "Slartibartfast", "cwd": "` + t.TempDir() + `", "mode": "default", "launched": false}]}`
 	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
@@ -93,7 +94,7 @@ func TestASessionSavedByAnOlderBuildComesBackReady(t *testing.T) {
 	}
 }
 
-func TestResumingAfterARestartContinuesEachInterruptedSessionAndAsksOnce(t *testing.T) {
+func TestResumeContinuesInterrupted(t *testing.T) {
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
 	self, _ := os.Executable()
 	bins := map[string]string{"claude": self}
@@ -140,7 +141,7 @@ func TestResumingAfterARestartContinuesEachInterruptedSessionAndAsksOnce(t *test
 	}
 }
 
-func TestTheDispatcherCanMessageAnInterruptedSession(t *testing.T) {
+func TestDispMessagesInterrupted(t *testing.T) {
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
 	self, _ := os.Executable()
 	h := newHub(map[string]string{"claude": self}, "")
@@ -161,7 +162,7 @@ func tea(t *testing.T, a *Agent) Snapshot {
 	return waitFor(t, a, "turn end", func(s Snapshot) bool { return s.State == Done })
 }
 
-func TestASessionsCostSurvivesARestartAndAResumedProcessAddsOnTop(t *testing.T) {
+func TestCostSurvivesRestartResume(t *testing.T) {
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
 	self, _ := os.Executable()
 	bins := map[string]string{"claude": self}
@@ -172,9 +173,7 @@ func TestASessionsCostSurvivesARestartAndAResumedProcessAddsOnTop(t *testing.T) 
 	if s := tea(t, zaphod); s.Cost != 0.25 {
 		t.Fatalf("cost after the first turn %v, want 0.25", s.Cost)
 	}
-	h.Dispatcher.event(func() bool {
-		return claudeApply(h.Dispatcher, nil, map[string]any{"type": "result", "subtype": "success", "total_cost_usd": 0.42})
-	})
+	claudeSays(h.Dispatcher, map[string]any{"type": "result", "subtype": "success", "total_cost_usd": 0.42})
 	h.StopAll()
 	waitFor(t, zaphod, "process gone", func(Snapshot) bool { return !zaphod.running() })
 	h.save()
@@ -193,7 +192,7 @@ func TestASessionsCostSurvivesARestartAndAResumedProcessAddsOnTop(t *testing.T) 
 	}
 }
 
-func TestASessionSavedWithoutACostShowsNoAmountRatherThanZero(t *testing.T) {
+func TestNoCostShowsNoAmount(t *testing.T) {
 	path := filepath.Join(settledDir(t), "state.json")
 	session := func(id, title, provider string, launched bool) string {
 		return fmt.Sprintf(`{"id": "%s", "title": "%s", "provider": "%s", "cwd": "%s", "mode": "default", "goal": "Find the Question", "launched": %v}`, id, title, provider, t.TempDir(), launched)
@@ -217,15 +216,15 @@ func TestASessionSavedWithoutACostShowsNoAmountRatherThanZero(t *testing.T) {
 
 	var all, none spend
 	for _, a := range h.Agents() {
-		all.add(a.Snapshot())
+		all.add(a.Status())
 	}
-	none.add(byTitle(t, h, "Deep Thought").Snapshot())
+	none.add(byTitle(t, h, "Deep Thought").Status())
 	if all.String() != "$0.00+" || none.String() != "" || (spend{}).String() != "$0.00" {
 		t.Fatalf("totals %q, %q, %q; want $0.00+, no amount, $0.00", all, none, spend{})
 	}
 }
 
-func TestClaudeHistoryComesBackWhenTheFolderIsASymlink(t *testing.T) {
+func TestHistoryFollowsSymlinkFolder(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
@@ -251,8 +250,49 @@ func TestClaudeHistoryComesBackWhenTheFolderIsASymlink(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, a.Meta.ID+".jsonl"), []byte(line), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	claudeDriver{}.history(a)
+	driver.Claude{}.History(a)
 	if u := userTexts(a.Snapshot()); len(u) == 0 || u[len(u)-1] != "What is the answer?" {
 		t.Fatalf("You rows after restart: %q", u)
+	}
+}
+
+func TestJoinedSendRestoreIndex(t *testing.T) {
+	dir := testRepo(t)
+	h := newHub(nil, "")
+	a, err := h.New(Meta{Cwd: dir, Repo: dir, Mode: "default"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &stubDriver{}
+	a.drv = d
+	a.Send("Find the Ultimate Question")
+	a.Send("Bring a towel")
+	a.Send("Mind the Vogons")
+	os.WriteFile(filepath.Join(dir, "towel.txt"), []byte("towel"), 0o644)
+	endTurn(a)
+	wantDelivered(t, d, "Find the Ultimate Question", "Bring a towel\n\nMind the Vogons")
+	waitFor(t, a, "second turn", func(s Snapshot) bool { return len(s.Queued) == 0 && s.State == Working })
+	os.WriteFile(filepath.Join(dir, "vogons.txt"), []byte("vogons"), 0o644)
+	endTurn(a)
+	waitFor(t, a, "second turn ends", func(s Snapshot) bool { return s.State == Done })
+	a.Send("Build the Earth")
+	wantDelivered(t, d, "Find the Ultimate Question", "Bring a towel\n\nMind the Vogons", "Build the Earth")
+
+	s := a.Snapshot()
+	cps := s.Meta.Checkpoints
+	last := -1
+	for i, e := range s.Entries {
+		if e.Kind == EntryUser && e.Text == "Build the Earth" {
+			last = i
+		}
+	}
+	replayed := []Entry{
+		{Kind: EntryUser, Text: "Find the Ultimate Question"},
+		{Kind: EntryUser, Text: "Bring a towel\n\nMind the Vogons"},
+		{Kind: EntryUser, Text: "Build the Earth"},
+	}
+	live, again := sendIndex(s.Entries, last), sendIndex(replayed, 2)
+	if live >= len(cps) || again >= len(cps) || cps[live] != cps[len(cps)-1] || cps[again] != cps[len(cps)-1] {
+		t.Fatalf("restore points for the last message: live %d, after a restart %d, of %d checkpoints; both should be the last", live, again, len(cps))
 	}
 }

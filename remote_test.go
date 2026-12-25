@@ -12,8 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"switchboard/driver"
 	"switchboard/host"
 	"switchboard/hostd"
+	"switchboard/repo"
 )
 
 func remoteHub(t *testing.T, helper bool) (*Hub, string) {
@@ -49,7 +51,7 @@ func remoteHubAt(t *testing.T, helper bool, state string) (*Hub, string, HostCon
 		t.Fatalf("build the fake agent: %v\n%s", err, out)
 	}
 	data, _ := os.ReadFile(bin)
-	fake := info.Home + "/sbfake-" + newID()[:8]
+	fake := info.Home + "/sbfake-" + driver.NewID()[:8]
 	if err := probe.MkdirAll(ctx, fake, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +60,7 @@ func remoteHubAt(t *testing.T, helper bool, state string) (*Hub, string, HostCon
 			t.Fatal(err)
 		}
 	}
-	repoDir := info.Temp + "/sbrepo-" + newID()[:8]
+	repoDir := info.Temp + "/sbrepo-" + driver.NewID()[:8]
 	if _, err := host.Output(ctx, probe, host.Cmd{Argv: []string{"sh", "-c", `mkdir -p "$1" && cd "$1" && git init -q -b main && git config user.email t@t && git config user.name t && echo one > a.txt && git add . && git commit -qm init`, "sh", repoDir}}); err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +183,7 @@ func bothWays(t *testing.T, fn func(t *testing.T, helper bool)) {
 	t.Run("helper", func(t *testing.T) { fn(t, true) })
 }
 
-func TestAClaudeSessionOnAnSSHHostRunsAsksAndReportsItsChanges(t *testing.T) {
+func TestSSHClaudeSessionEndToEnd(t *testing.T) {
 	bothWays(t, claudeOnHost)
 	t.Run("helper without connection sharing", func(t *testing.T) {
 		host.DirectDefault = true
@@ -203,8 +205,8 @@ func claudeOnHost(t *testing.T, helper bool) {
 	if s.Meta.Repo != repoDir || len(s.Meta.Checkpoints) == 0 || s.Meta.Checkpoints[0] == "" {
 		t.Fatalf("repo %q checkpoints %v", s.Meta.Repo, s.Meta.Checkpoints)
 	}
-	c := computeChanges("vm", repoDir, s.Meta.Checkpoints, changeLimits)
-	if c.err != "" || len(c.files) != 1 || c.files[0].path != "remote-edit.txt" {
+	c := computeChanges("vm", repoDir, s.Meta.Checkpoints, repo.ChangeLimits, repo.Known{})
+	if c.err != "" || len(c.files) != 1 || c.files[0].Path != "remote-edit.txt" {
 		t.Fatalf("changes %+v", c)
 	}
 	w := workOf(a.Snapshot(), nil)
@@ -218,7 +220,7 @@ func claudeOnHost(t *testing.T, helper bool) {
 	waitForLong(t, a, "the session to end", func(s Snapshot) bool { return s.State == Ended })
 }
 
-func TestASecondSessionInARemoteRepoGetsAWorktreeOnTheHost(t *testing.T) {
+func TestSecondRemoteSessionWorktree(t *testing.T) {
 	bothWays(t, worktreeOnHost)
 }
 
@@ -252,7 +254,7 @@ func worktreeOnHost(t *testing.T, helper bool) {
 	}
 }
 
-func TestACodexSessionOnAnSSHHostReachesTheToolServer(t *testing.T) {
+func TestSSHCodexReachesToolServer(t *testing.T) {
 	bothWays(t, codexOnHost)
 }
 
@@ -269,7 +271,7 @@ func codexOnHost(t *testing.T, helper bool) {
 	a.Stop()
 }
 
-func TestAPromptOnAHelperHostSurvivesADroppedConnection(t *testing.T) {
+func TestHelperPromptSurvivesDrop(t *testing.T) {
 	h, repoDir := remoteHub(t, true)
 	a, err := h.New(Meta{Title: "sturdy", Cwd: repoDir, Host: "vm", Account: "fake", Mode: "default"}, false)
 	if err != nil {
@@ -293,7 +295,7 @@ func TestAPromptOnAHelperHostSurvivesADroppedConnection(t *testing.T) {
 	}
 }
 
-func TestAHelperSessionKeepsRunningThroughAQuitAndTheNextLaunchAdoptsIt(t *testing.T) {
+func TestHelperSessionOutlivesQuit(t *testing.T) {
 	for _, provider := range []string{"", "codex"} {
 		t.Run(cmpOr(provider, "claude"), func(t *testing.T) { quitAndAdopt(t, provider) })
 	}
@@ -359,7 +361,7 @@ func containerHubAt(t *testing.T, state string) (*Hub, string) {
 	}
 	t.Setenv("SWITCHBOARD_HOSTD_DIR", dir)
 	fake, _ := os.ReadFile(filepath.Join(dir, "fakeagent"))
-	fakeDir := info.Home + "/sbfake-" + newID()[:8]
+	fakeDir := info.Home + "/sbfake-" + driver.NewID()[:8]
 	if err := d.MkdirAll(ctx, fakeDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +370,7 @@ func containerHubAt(t *testing.T, state string) (*Hub, string) {
 			t.Fatal(err)
 		}
 	}
-	repoDir := "/tmp/sbrepo-" + newID()[:8]
+	repoDir := "/tmp/sbrepo-" + driver.NewID()[:8]
 	if _, err := host.Output(ctx, d, host.Cmd{Argv: []string{"sh", "-c", `mkdir -p "$1" && cd "$1" && git init -q -b main && git config user.email t@t && git config user.name t && echo one > a.txt && git add . && git commit -qm init`, "sh", repoDir}}); err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +394,7 @@ func containerHubAt(t *testing.T, state string) (*Hub, string) {
 	return h, repoDir
 }
 
-func TestAClaudeSessionInAContainerRunsThroughTheHelper(t *testing.T) {
+func TestContainerClaudeUsesHelper(t *testing.T) {
 	h, repoDir := containerHub(t)
 	a, err := h.New(Meta{Title: "boxed", Cwd: repoDir, Host: "vm", Account: "fake", Mode: "default"}, false)
 	if err != nil {
@@ -402,7 +404,7 @@ func TestAClaudeSessionInAContainerRunsThroughTheHelper(t *testing.T) {
 	if got := lastAssistant(s); !strings.Contains(got, "decision allow") || !strings.Contains(got, "tool server ok") {
 		t.Fatalf("reply %q", got)
 	}
-	c := computeChanges("vm", repoDir, s.Meta.Checkpoints, changeLimits)
+	c := computeChanges("vm", repoDir, s.Meta.Checkpoints, repo.ChangeLimits, repo.Known{})
 	if c.err != "" || len(c.files) != 1 {
 		t.Fatalf("changes %+v", c)
 	}
@@ -411,7 +413,7 @@ func TestAClaudeSessionInAContainerRunsThroughTheHelper(t *testing.T) {
 	}
 }
 
-func TestARepoSentToAHostCarriesUncommittedWorkAndItsBranchComesBack(t *testing.T) {
+func TestSentRepoCarriesUncommitted(t *testing.T) {
 	h, _ := remoteHub(t, true)
 	src := t.TempDir()
 	if _, err := host.Output(context.Background(), &host.Local{}, host.Cmd{Dir: src, Argv: []string{"sh", "-c",
@@ -420,7 +422,7 @@ func TestARepoSentToAHostCarriesUncommittedWorkAndItsBranchComesBack(t *testing.
 	}
 	ctx := context.Background()
 	info, _ := hosts.get("vm").Info(ctx)
-	dest := info.Temp + "/sbsent-" + newID()[:8]
+	dest := info.Temp + "/sbsent-" + driver.NewID()[:8]
 	t.Cleanup(func() { _ = hosts.get("vm").RemoveAll(context.Background(), dest) })
 	if err := h.SendRepo("vm", src, dest); err != nil {
 		t.Fatal(err)
@@ -470,7 +472,7 @@ func TestARepoSentToAHostCarriesUncommittedWorkAndItsBranchComesBack(t *testing.
 	}
 }
 
-func TestASessionUnderAnOlderHelperBuildIsAdoptedAfterAnUpdate(t *testing.T) {
+func TestOlderHelperSessionAdopted(t *testing.T) {
 	state := filepath.Join(settledDir(t), "state.json")
 	h, repoDir, _ := remoteHubAt(t, true, state)
 	a, err := h.New(Meta{Title: "old build", Cwd: repoDir, Host: "vm", Account: "fake", Mode: "default"}, false)
@@ -510,7 +512,7 @@ func TestASessionUnderAnOlderHelperBuildIsAdoptedAfterAnUpdate(t *testing.T) {
 	})
 }
 
-func TestAnInstallRunsOnTheHostAndReportsItsOutput(t *testing.T) {
+func TestHostInstallReportsOutput(t *testing.T) {
 	h, _ := remoteHub(t, true)
 	out, err := h.runInstall("vm", "echo installed-ok")
 	if err != nil || !strings.Contains(out, "installed-ok") {
@@ -521,7 +523,7 @@ func TestAnInstallRunsOnTheHostAndReportsItsOutput(t *testing.T) {
 	}
 }
 
-func TestCodexInAContainerRunsWithoutItsOwnSandbox(t *testing.T) {
+func TestContainerCodexNoSandbox(t *testing.T) {
 	h, repoDir := containerHub(t)
 	a, err := h.New(Meta{Title: "boxed codex", Provider: "codex", Cwd: repoDir, Host: "vm", Account: "fake", Mode: "default"}, false)
 	if err != nil {
@@ -533,7 +535,7 @@ func TestCodexInAContainerRunsWithoutItsOwnSandbox(t *testing.T) {
 	}
 }
 
-func TestFetchingABranchNeverOverwritesLocalCommits(t *testing.T) {
+func TestFetchKeepsLocalCommits(t *testing.T) {
 	h, _ := remoteHub(t, true)
 	src := t.TempDir()
 	if _, err := host.Output(context.Background(), &host.Local{}, host.Cmd{Dir: src, Argv: []string{"sh", "-c",
@@ -542,7 +544,7 @@ func TestFetchingABranchNeverOverwritesLocalCommits(t *testing.T) {
 	}
 	ctx := context.Background()
 	info, _ := hosts.get("vm").Info(ctx)
-	dest := info.Temp + "/sbsent-" + newID()[:8]
+	dest := info.Temp + "/sbsent-" + driver.NewID()[:8]
 	t.Cleanup(func() { _ = hosts.get("vm").RemoveAll(context.Background(), dest) })
 	if err := h.SendRepo("vm", src, dest); err != nil {
 		t.Fatal(err)
@@ -585,7 +587,7 @@ func helperSessionAfterATurn(t *testing.T) (*Hub, *Agent) {
 	return h, a
 }
 
-func TestEditingAHostsConnectionKeepsItsRunningSessions(t *testing.T) {
+func TestEditConnectionKeepsSessions(t *testing.T) {
 	h, a := helperSessionAfterATurn(t)
 	h.UpdateSettings(func(s *Settings) { s.Hosts[0].Target = "sbvm2" })
 	h.applyHosts()
@@ -593,7 +595,7 @@ func TestEditingAHostsConnectionKeepsItsRunningSessions(t *testing.T) {
 	runRemoteTurn(t, h, a)
 }
 
-func TestEditingAHostsWakeCommandKeepsItsConnection(t *testing.T) {
+func TestEditWakeCommandKeepsConn(t *testing.T) {
 	h, a := helperSessionAfterATurn(t)
 	before := hosts.get("vm")
 	h.UpdateSettings(func(s *Settings) { s.Hosts[0].Wake = "true"; s.Hosts[0].QuietHours = 48 })
@@ -604,7 +606,7 @@ func TestEditingAHostsWakeCommandKeepsItsConnection(t *testing.T) {
 	runRemoteTurn(t, h, a)
 }
 
-func TestAMessageWakesAHostClosedForBeingIdle(t *testing.T) {
+func TestMessageWakesIdleHost(t *testing.T) {
 	h, a := helperSessionAfterATurn(t)
 	h.idleClose("vm")
 	deadline := time.Now().Add(30 * time.Second)
@@ -617,7 +619,7 @@ func TestAMessageWakesAHostClosedForBeingIdle(t *testing.T) {
 	runRemoteTurn(t, h, a)
 }
 
-func TestAnIdleCloseOverPlainSSHEndsAgentsQuietlyAndAMessageResumes(t *testing.T) {
+func TestIdleCloseSSHResumesOnMessage(t *testing.T) {
 	h, repoDir := remoteHub(t, false)
 	a, err := h.New(Meta{Title: "plain", Cwd: repoDir, Host: "vm", Account: "fake", Mode: "default"}, false)
 	if err != nil {
@@ -632,7 +634,7 @@ func TestAnIdleCloseOverPlainSSHEndsAgentsQuietlyAndAMessageResumes(t *testing.T
 	runRemoteTurn(t, h, a)
 }
 
-func TestASessionStoppedOrRemovedBeforeItsHostReturnsIsNotAdopted(t *testing.T) {
+func TestStoppedAwayNotAdopted(t *testing.T) {
 	for _, how := range []string{"stop", "remove"} {
 		t.Run(how, func(t *testing.T) {
 			state := filepath.Join(settledDir(t), "state.json")
@@ -680,7 +682,7 @@ func TestASessionStoppedOrRemovedBeforeItsHostReturnsIsNotAdopted(t *testing.T) 
 	}
 }
 
-func TestFetchingABranchThisMacAlreadyHasSucceeds(t *testing.T) {
+func TestFetchKnownBranchSucceeds(t *testing.T) {
 	h, _ := remoteHub(t, true)
 	src := t.TempDir()
 	if _, err := host.Output(context.Background(), &host.Local{}, host.Cmd{Dir: src, Argv: []string{"sh", "-c",
@@ -689,7 +691,7 @@ func TestFetchingABranchThisMacAlreadyHasSucceeds(t *testing.T) {
 	}
 	ctx := context.Background()
 	info, _ := hosts.get("vm").Info(ctx)
-	dest := info.Temp + "/sbsent-" + newID()[:8]
+	dest := info.Temp + "/sbsent-" + driver.NewID()[:8]
 	t.Cleanup(func() { _ = hosts.get("vm").RemoveAll(context.Background(), dest) })
 	if err := h.SendRepo("vm", src, dest); err != nil {
 		t.Fatal(err)
@@ -707,7 +709,7 @@ func TestFetchingABranchThisMacAlreadyHasSucceeds(t *testing.T) {
 	}
 }
 
-func TestSendingARepoWhoseBranchIsTheHostsDefaultWorksAndRetries(t *testing.T) {
+func TestSendDefaultBranchRetries(t *testing.T) {
 	h, _ := remoteHub(t, true)
 	src := t.TempDir()
 	if _, err := host.Output(context.Background(), &host.Local{}, host.Cmd{Dir: src, Argv: []string{"sh", "-c",
@@ -716,7 +718,7 @@ func TestSendingARepoWhoseBranchIsTheHostsDefaultWorksAndRetries(t *testing.T) {
 	}
 	ctx := context.Background()
 	info, _ := hosts.get("vm").Info(ctx)
-	dest := info.Temp + "/sbsent-" + newID()[:8]
+	dest := info.Temp + "/sbsent-" + driver.NewID()[:8]
 	t.Cleanup(func() { _ = hosts.get("vm").RemoveAll(context.Background(), dest) })
 	if err := h.SendRepo("vm", src, dest); err != nil {
 		t.Fatal(err)
@@ -726,11 +728,11 @@ func TestSendingARepoWhoseBranchIsTheHostsDefaultWorksAndRetries(t *testing.T) {
 	}
 }
 
-func TestAFailedSendLeavesNothingBehind(t *testing.T) {
+func TestFailedSendLeavesNothing(t *testing.T) {
 	h, _ := remoteHub(t, true)
 	ctx := context.Background()
 	info, _ := hosts.get("vm").Info(ctx)
-	dest := info.Temp + "/sbsent-" + newID()[:8]
+	dest := info.Temp + "/sbsent-" + driver.NewID()[:8]
 	if err := h.SendRepo("vm", t.TempDir(), dest); err == nil {
 		t.Fatal("sent a folder that is not a repo")
 	}
@@ -739,7 +741,7 @@ func TestAFailedSendLeavesNothingBehind(t *testing.T) {
 	}
 }
 
-func TestAContainerSessionUnderAnOlderHelperBuildIsAdoptedAfterAnUpdate(t *testing.T) {
+func TestContainerOlderHelperAdopted(t *testing.T) {
 	state := filepath.Join(settledDir(t), "state.json")
 	h, repoDir := containerHubAt(t, state)
 	a, err := h.New(Meta{Title: "boxed", Cwd: repoDir, Host: "vm", Account: "fake", Mode: "default"}, false)
@@ -774,7 +776,7 @@ func TestAContainerSessionUnderAnOlderHelperBuildIsAdoptedAfterAnUpdate(t *testi
 	})
 }
 
-func TestAProcessWhoseLogWasCutIsAdoptedWithTheGapMarked(t *testing.T) {
+func TestCutLogAdoptedWithGapMarked(t *testing.T) {
 	h, repoDir := remoteHub(t, true)
 	hh := hosts.get("vm").(*hostd.Host)
 	p, err := hh.Start(host.Spec{Argv: []string{"sh", "-c", `yes 0123456789012345678901234567890123456789 | head -c 70000000; cat`}}, func([]byte) {})
@@ -811,7 +813,7 @@ func TestAProcessWhoseLogWasCutIsAdoptedWithTheGapMarked(t *testing.T) {
 	}
 }
 
-func TestQuittingWhileAStopOnQuitHostIsAwayEndsItsAgentsWhenItReturns(t *testing.T) {
+func TestStopOnQuitEndsAgentsOnReturn(t *testing.T) {
 	state := filepath.Join(settledDir(t), "state.json")
 	h, repoDir, _ := remoteHubAt(t, true, state)
 	h.UpdateSettings(func(s *Settings) { s.Hosts[0].StopOnQuit = true })
@@ -851,7 +853,7 @@ func TestQuittingWhileAStopOnQuitHostIsAwayEndsItsAgentsWhenItReturns(t *testing
 	}
 }
 
-func TestALargeRepoTravelsInPiecesThroughTheHelper(t *testing.T) {
+func TestLargeRepoSendsInPieces(t *testing.T) {
 	old := host.ChunkSize
 	host.ChunkSize = 1 << 20
 	t.Cleanup(func() { host.ChunkSize = old })
@@ -868,7 +870,7 @@ func TestALargeRepoTravelsInPiecesThroughTheHelper(t *testing.T) {
 	}
 	ctx := context.Background()
 	info, _ := hosts.get("vm").Info(ctx)
-	dest := info.Temp + "/sbsent-" + newID()[:8]
+	dest := info.Temp + "/sbsent-" + driver.NewID()[:8]
 	t.Cleanup(func() { _ = hosts.get("vm").RemoveAll(context.Background(), dest) })
 	if err := h.SendRepo("vm", src, dest); err != nil {
 		t.Fatal(err)
@@ -879,7 +881,7 @@ func TestALargeRepoTravelsInPiecesThroughTheHelper(t *testing.T) {
 	}
 }
 
-func TestFilesCopyInPiecesBothWaysWithAndWithoutTheHelper(t *testing.T) {
+func TestFileCopyChunksBothWays(t *testing.T) {
 	old := host.ChunkSize
 	host.ChunkSize = 64 << 10
 	t.Cleanup(func() { host.ChunkSize = old })
@@ -914,7 +916,7 @@ func TestFilesCopyInPiecesBothWaysWithAndWithoutTheHelper(t *testing.T) {
 	}
 }
 
-func TestRemovingAHostAndAddingItBackKeepsItsRunningSessions(t *testing.T) {
+func TestReAddedHostKeepsSessions(t *testing.T) {
 	h, a := helperSessionAfterATurn(t)
 	var c HostConfig
 	h.UpdateSettings(func(s *Settings) { c, s.Hosts = s.Hosts[0], nil })
@@ -925,7 +927,7 @@ func TestRemovingAHostAndAddingItBackKeepsItsRunningSessions(t *testing.T) {
 	runRemoteTurn(t, h, a)
 }
 
-func TestAConnectionChangeThatFailsAndIsFixedKeepsItsRunningSessions(t *testing.T) {
+func TestFixedConnectionKeepsSessions(t *testing.T) {
 	h, a := helperSessionAfterATurn(t)
 	var good HostConfig
 	h.UpdateSettings(func(s *Settings) { good = s.Hosts[0]; s.Hosts[0].Preset, s.Hosts[0].Workspace = "nosuchpreset", "w" })
@@ -946,7 +948,7 @@ func relaunchDrop(name string) {
 	hosts.mu.Unlock()
 }
 
-func TestASessionStoppedOrRemovedWhileItsHostIsAwayStaysEndedThroughAQuit(t *testing.T) {
+func TestStoppedAwayStaysEndedOnQuit(t *testing.T) {
 	for _, how := range []string{"stop", "remove"} {
 		t.Run(how, func(t *testing.T) {
 			state := filepath.Join(settledDir(t), "state.json")
@@ -1001,7 +1003,7 @@ func TestASessionStoppedOrRemovedWhileItsHostIsAwayStaysEndedThroughAQuit(t *tes
 	}
 }
 
-func TestStartingASessionOnAHostLeavesThisMacsLastFolder(t *testing.T) {
+func TestHostSessionKeepsLastFolder(t *testing.T) {
 	h, repoDir := remoteHub(t, false)
 	h.UpdateSettings(func(s *Settings) { s.LastCwd = "/Users/u/app" })
 	if _, err := h.New(Meta{Title: "far", Cwd: repoDir, Host: "vm", Account: "fake"}, false); err != nil {
@@ -1012,11 +1014,11 @@ func TestStartingASessionOnAHostLeavesThisMacsLastFolder(t *testing.T) {
 	}
 }
 
-func TestARepoPairWrittenWithATildeOnTheHostSideIsFound(t *testing.T) {
+func TestTildeRepoPairFound(t *testing.T) {
 	h, _ := remoteHub(t, true)
 	ctx := context.Background()
 	info, _ := hosts.get("vm").Info(ctx)
-	name := "sbpair-" + newID()[:8]
+	name := "sbpair-" + driver.NewID()[:8]
 	if err := hosts.get("vm").MkdirAll(ctx, info.Home+"/"+name, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1038,7 +1040,7 @@ func TestARepoPairWrittenWithATildeOnTheHostSideIsFound(t *testing.T) {
 	}
 }
 
-func TestFetchingABranchCheckedOutInAnotherWorktreeLeavesIt(t *testing.T) {
+func TestFetchLeavesCheckedOutBranch(t *testing.T) {
 	h, _ := remoteHub(t, true)
 	src := t.TempDir()
 	if _, err := host.Output(context.Background(), &host.Local{}, host.Cmd{Dir: src, Argv: []string{"sh", "-c",
@@ -1047,7 +1049,7 @@ func TestFetchingABranchCheckedOutInAnotherWorktreeLeavesIt(t *testing.T) {
 	}
 	ctx := context.Background()
 	info, _ := hosts.get("vm").Info(ctx)
-	dest := info.Temp + "/sbsent-" + newID()[:8]
+	dest := info.Temp + "/sbsent-" + driver.NewID()[:8]
 	t.Cleanup(func() { _ = hosts.get("vm").RemoveAll(context.Background(), dest) })
 	if err := h.SendRepo("vm", src, dest); err != nil {
 		t.Fatal(err)
@@ -1076,7 +1078,7 @@ func TestFetchingABranchCheckedOutInAnotherWorktreeLeavesIt(t *testing.T) {
 	}
 }
 
-func TestAdoptingASessionDoesNotReportWhatWasReportedBeforeTheQuit(t *testing.T) {
+func TestAdoptSkipsReportedBeforeQuit(t *testing.T) {
 	state := filepath.Join(settledDir(t), "state.json")
 	h, repoDir, _ := remoteHubAt(t, true, state)
 	h.Dispatcher.mu.Lock()
@@ -1122,7 +1124,7 @@ func TestAdoptingASessionDoesNotReportWhatWasReportedBeforeTheQuit(t *testing.T)
 	}
 }
 
-func TestCommandsOnAHostGetItsLoginEnvironment(t *testing.T) {
+func TestHostCommandsGetLoginEnv(t *testing.T) {
 	for _, helper := range []bool{false, true} {
 		remoteHub(t, helper)
 		ctx := context.Background()
@@ -1137,7 +1139,7 @@ func TestCommandsOnAHostGetItsLoginEnvironment(t *testing.T) {
 	}
 }
 
-func TestTheHelperRunsOutsideTheSSHLoginSession(t *testing.T) {
+func TestHelperRunsOutsideSSHLogin(t *testing.T) {
 	spec := os.Getenv("SWITCHBOARD_TEST_SSH")
 	if spec == "" {
 		t.Skip("SWITCHBOARD_TEST_SSH is not set")
@@ -1161,7 +1163,7 @@ func TestTheHelperRunsOutsideTheSSHLoginSession(t *testing.T) {
 	}
 }
 
-func TestQuittingClosesEachHostsConnection(t *testing.T) {
+func TestQuitClosesHostConnections(t *testing.T) {
 	for _, helper := range []bool{false, true} {
 		h, _ := remoteHub(t, helper)
 		var s *host.SSH
@@ -1183,7 +1185,7 @@ func TestQuittingClosesEachHostsConnection(t *testing.T) {
 	}
 }
 
-func TestAHelperSessionPickedUpWithoutTheHelperIsEndedNotLeftBesideANewOne(t *testing.T) {
+func TestPickedUpWithoutHelperEnds(t *testing.T) {
 	state := filepath.Join(settledDir(t), "state.json")
 	h, repoDir, _ := remoteHubAt(t, true, state)
 	a, err := h.New(Meta{Title: "kept", Cwd: repoDir, Host: "vm", Account: "fake", Mode: "default"}, false)
@@ -1227,7 +1229,7 @@ func TestAHelperSessionPickedUpWithoutTheHelperIsEndedNotLeftBesideANewOne(t *te
 	}
 }
 
-func TestFetchingFromAHostNamedLikeARemoteLeavesThatRemotesBranches(t *testing.T) {
+func TestFetchHostNamedLikeRemote(t *testing.T) {
 	h, _ := remoteHub(t, true)
 	src := t.TempDir()
 	if _, err := host.Output(context.Background(), &host.Local{}, host.Cmd{Dir: src, Argv: []string{"sh", "-c",
@@ -1236,7 +1238,7 @@ func TestFetchingFromAHostNamedLikeARemoteLeavesThatRemotesBranches(t *testing.T
 	}
 	ctx := context.Background()
 	info, _ := hosts.get("vm").Info(ctx)
-	dest := info.Temp + "/sbsent-" + newID()[:8]
+	dest := info.Temp + "/sbsent-" + driver.NewID()[:8]
 	t.Cleanup(func() { _ = hosts.get("vm").RemoveAll(context.Background(), dest) })
 	if err := h.SendRepo("vm", src, dest); err != nil {
 		t.Fatal(err)

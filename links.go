@@ -3,6 +3,7 @@ package main
 import (
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -34,6 +35,12 @@ func (v *View) openLink(raw string) {
 	openFileLink(raw)
 }
 
+func (v *View) openWeb(url string) {
+	if strings.HasPrefix(url, "https://") {
+		v.s.OpenURL(url)
+	}
+}
+
 func trimURLTail(u string) string {
 	for u != "" {
 		last := u[len(u)-1]
@@ -59,8 +66,13 @@ func withText(sp caution.Span, text string) caution.Span {
 	return sp
 }
 
-func linkSpans(sp caution.Span) []caution.Span {
-	var out []caution.Span
+func linkSpans(sp caution.Span) []caution.Span { return appendLinks(nil, sp) }
+
+func appendLinks(out []caution.Span, sp caution.Span) []caution.Span {
+	if !strings.Contains(sp.Text, "://") {
+		return append(out, sp)
+	}
+	had := len(out)
 	last := 0
 	for _, loc := range bareURLRE.FindAllStringIndex(sp.Text, -1) {
 		target := trimURLTail(sp.Text[loc[0]:loc[1]])
@@ -73,7 +85,7 @@ func linkSpans(sp caution.Span) []caution.Span {
 		out = append(out, asLink(sp, target, target))
 		last = loc[0] + len(target)
 	}
-	if last < len(sp.Text) || len(out) == 0 {
+	if last < len(sp.Text) || len(out) == had {
 		out = append(out, withText(sp, sp.Text[last:]))
 	}
 	return out
@@ -120,6 +132,19 @@ func keepRunes(spans []caution.Span, n int) []caution.Span {
 		n -= len(r)
 	}
 	return out
+}
+
+type sentSpans struct {
+	spans []caution.Span
+	sent  bool
+}
+
+func (s *sentSpans) set(n *caution.RichTextNode, spans []caution.Span) *caution.RichTextNode {
+	if s.sent && slices.Equal(s.spans, spans) {
+		return n
+	}
+	s.spans, s.sent = slices.Clone(spans), true
+	return n.SetSpans(spans...)
 }
 
 func collapseSpans(spans []caution.Span) []caution.Span {
@@ -177,10 +202,10 @@ func reflowSpans(spans []caution.Span, shown string) []caution.Span {
 	return out
 }
 
-func linkText(spans []caution.Span, open func(string)) *caution.Node {
+func linkText(spans []caution.Span, open func(string)) *caution.RichTextNode {
 	return caution.RichText(spans...).OnSpanClick(open)
 }
 
-func previewText(spans []caution.Span, open func(string)) *caution.Node {
+func previewText(spans []caution.Span, open func(string)) *caution.RichTextNode {
 	return linkText(spans, open).ClickThrough().SingleLine().Clips()
 }

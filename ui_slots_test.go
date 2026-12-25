@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"switchboard/driver"
 	"testing"
 	"time"
 
@@ -49,7 +50,7 @@ func uiSlotFixture(t *testing.T, sessions bool, ifaces map[string]string, on str
 	if sessions {
 		w.arthur = wallSession(t, h, Meta{Title: "Arthur", Provider: "claude", Cwd: "/earth", Goal: "Find the Question"})
 		w.arthur.State, w.arthur.TurnFrom = NeedsYou, now.Add(-time.Minute)
-		w.arthur.Pending = []*Pending{{ReqID: "tea", Tool: "Bash", Summary: "make tea"}}
+		w.arthur.Pending = []*Pending{{Ask: driver.Ask{ReqID: "tea", Tool: "Bash", Summary: "make tea"}}}
 		w.ford = wallSession(t, h, Meta{Title: "Ford", Provider: "codex", Cwd: "/betelgeuse"})
 		w.ford.State = Working
 	}
@@ -58,19 +59,19 @@ func uiSlotFixture(t *testing.T, sessions bool, ifaces map[string]string, on str
 		h.settings.Interfaces[k] = json.RawMessage(raw)
 	}
 	h.settings.Interface = on
-	v := &View{hub: h, set: h.Settings(), tiles: map[*Agent]*tile{}, cols: 3, stats: map[string]*caution.Node{}}
-	v.wall = caution.Scroll().Kids(v.buildWall(), park(v.wallPark))
-	v.emptyGo = caution.VStack().Kids(caution.Label("No sessions yet"))
-	v.empty = v.emptyGo
+	v := &View{hub: h, set: h.Settings(), tiles: map[*Agent]*tile{}, cols: 3, stats: map[string]*caution.LabelNode{}}
+	v.wall = caution.Scroll().Kids(v.buildWall(), keepHidden(v.wallHidden))
+	v.start.built = caution.VStack().Kids(caution.Label("No sessions yet"))
+	v.start.shown = v.start.built
 	v.field = caution.Panel().Kids(v.wall)
 	v.headBrand = caution.HStack().Kids(caution.Label("Switchboard"))
 	v.headRight = caution.HStack()
 	v.statsRow, v.compact = caution.HStack().Kids(caution.Label("Need you")), caution.RichText()
-	v.uiBar, v.uiPark, v.rule = caution.Panel().H(0), caution.Panel(), caution.Panel()
-	v.header = caution.Panel().Kids(park(v.uiPark), v.headBrand, v.statsRow, v.headRight)
+	v.uiBar, v.uiHidden, v.rule = caution.Panel().Height(0), caution.Panel(), caution.Panel()
+	v.header = caution.Panel().Kids(keepHidden(v.uiHidden), v.headBrand, v.statsRow, v.headRight)
 	v.body = caution.Panel().Kids(v.field)
-	v.root = caution.DockPanel().Kids(v.header, v.uiBar, v.rule, v.body)
-	v.cmd = caution.TextField("")
+	v.root = caution.Dock().Kids(v.header, v.uiBar, v.rule, v.body)
+	v.cmd = caution.TextArea("")
 	for _, a := range h.Agents() {
 		v.addTile(a)
 	}
@@ -83,13 +84,13 @@ func uiSlotFixture(t *testing.T, sessions bool, ifaces map[string]string, on str
 }
 
 func (w *uiSlotWorld) openRail(a *Agent) {
-	w.v.focus = &focusView{v: w.v, a: a, node: caution.Panel(), composer: caution.Textarea("")}
+	w.v.focus = &focusView{v: w.v, a: a, node: caution.Panel(), composer: caution.TextArea("")}
 	w.v.buildShell()
 	w.v.layoutRail()
 }
 
-func wallKids(v *View) []*caution.Node {
-	return slices.DeleteFunc(v.wall.Children(), func(n *caution.Node) bool { return n == v.wallPark.Parent() })
+func wallKids(v *View) []caution.Node {
+	return slices.DeleteFunc(kidsOf(v.wall), func(n caution.Node) bool { return n == v.wallHidden.Parent() })
 }
 
 func wallTexts(v *View) []string {
@@ -114,7 +115,7 @@ func uiCount(texts []string, sub string) int {
 	return n
 }
 
-func TestUISlotsAnInterfaceReplacesEverySlot(t *testing.T) {
+func TestSlotsInterfaceReplacesAll(t *testing.T) {
 	w := uiSlotFixture(t, true, map[string]string{"Everything": uiSlotsAll}, "Everything")
 	v := w.v
 	head := uiTexts(v.header)
@@ -138,7 +139,7 @@ func TestUISlotsAnInterfaceReplacesEverySlot(t *testing.T) {
 	}
 }
 
-func TestUISlotsAFailingSlotFallsBackWithANotice(t *testing.T) {
+func TestSlotFailureFallsBack(t *testing.T) {
 	w := uiSlotFixture(t, true, map[string]string{"Broken": uiSlotsBroken}, "Broken")
 	v := w.v
 	if !uiHasText(uiTexts(v.uiBar), "Broken interface's header failed") || v.headBrand.Parent() != v.header {
@@ -164,7 +165,7 @@ func TestUISlotsAFailingSlotFallsBackWithANotice(t *testing.T) {
 	}
 }
 
-func TestUISlotsAnInterfaceThatDoesNotParseShowsDefaultWithANotice(t *testing.T) {
+func TestSlotsParseFailureDefault(t *testing.T) {
 	w := uiSlotFixture(t, true, map[string]string{"Bad": `{"name": "Bad", "slots": {"board": {"type": "marquee"}}}`}, "Bad")
 	if bar := uiTexts(w.v.uiBar); !uiHasText(bar, "The Bad interface could not load") || !uiHasText(bar, "marquee") {
 		t.Fatalf("bar: %v", bar)
@@ -174,7 +175,7 @@ func TestUISlotsAnInterfaceThatDoesNotParseShowsDefaultWithANotice(t *testing.T)
 	}
 }
 
-func TestUISlotsDangerousActionsAskFirst(t *testing.T) {
+func TestSlotsDangerousAskFirst(t *testing.T) {
 	w := uiSlotFixture(t, true, nil, "")
 	v := w.v
 	for name, act := range map[string]func(){

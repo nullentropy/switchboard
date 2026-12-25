@@ -6,6 +6,7 @@ import (
 	"log"
 	"time"
 
+	"switchboard/driver"
 	"switchboard/host"
 )
 
@@ -16,7 +17,7 @@ func (h *Hub) readCodexLimits(on string) {
 			continue
 		}
 		env := set.accountEnv(on, name)
-		bin := h.binFor(on, "codex")
+		bin := h.binFor(on, env, "codex")
 		if on != "" {
 			if p, err := whichOn(on, env, "codex"); err != nil || p == "" {
 				continue
@@ -29,12 +30,13 @@ func (h *Hub) readCodexLimits(on string) {
 			`{"method":"initialized"}`,
 			`{"id":2,"method":"account/rateLimits/read"}`,
 		}
-		var reply struct {
+		type limitsReply struct {
 			ID     int             `json:"id"`
 			Result json.RawMessage `json:"result"`
 		}
 		line, err := h.oneShot(on, env, []string{bin, "app-server"}, "", lines, 30*time.Second, func(b []byte) bool {
-			return json.Unmarshal(b, &reply) == nil && reply.ID == 2
+			var r limitsReply
+			return json.Unmarshal(b, &r) == nil && r.ID == 2
 		})
 		key := accountKey(Meta{Provider: "codex", Host: on, Account: name})
 		if err != nil {
@@ -42,9 +44,11 @@ func (h *Hub) readCodexLimits(on string) {
 			h.setUsageWhy(key, "could not run codex to read usage: "+host.Redact(err.Error()))
 			continue
 		}
-		_ = json.Unmarshal(line, &reply)
-		if reply.Result != nil {
-			codexLimits(h, key, reply.Result)
+		var reply limitsReply
+		if json.Unmarshal(line, &reply) == nil && reply.Result != nil {
+			if l, ok := driver.CodexLimits(reply.Result); ok {
+				h.applyLimits(key, l)
+			}
 		}
 	}
 }

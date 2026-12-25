@@ -8,19 +8,63 @@ import (
 	"switchboard/repo"
 )
 
+type changedCount struct {
+	known     bool
+	rev       int
+	host, top string
+	n         int
+}
+
+func (a *Agent) changedFileCount() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c := &a.files.changed
+	top := cmp.Or(a.Meta.Worktree, a.Meta.Repo)
+	if !c.known || c.rev != a.files.rev || c.host != a.Meta.Host || c.top != top {
+		*c = changedCount{true, a.files.rev, a.Meta.Host, top, len(a.filesFrom(fromTouched|fromLines, top))}
+	}
+	return c.n
+}
+
 func (a *Agent) changedFiles() map[string]bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	return a.filesFrom(fromTouched|fromLines, cmp.Or(a.Meta.Worktree, a.Meta.Repo))
+}
+
+type fileSource int
+
+const (
+	fromTouched fileSource = 1 << iota
+	fromEdits
+	fromLines
+)
+
+func (a *Agent) filesFrom(src fileSource, top string) map[string]bool {
 	files := map[string]bool{}
-	for p := range a.Meta.Touched {
-		files[p] = true
-	}
-	top := cmp.Or(a.Meta.Worktree, a.Meta.Repo)
-	for p := range a.lineFiles() {
+	add := func(p string) {
 		if top == "" {
 			files[p] = true
 		} else if rel, ok := relOn(a.Meta.Host, top, p); ok {
 			files[rel] = true
+		}
+	}
+	if src&fromTouched != 0 {
+		for p := range a.Meta.Touched {
+			files[p] = true
+		}
+	}
+	if src&fromEdits != 0 {
+		for p := range a.files.edited {
+			add(joinOn(a.Meta.Host, a.Meta.Cwd, p))
+		}
+	}
+	if src&fromLines != 0 {
+		for p := range a.files.claims.Files {
+			add(p)
+		}
+		for p := range a.files.shell {
+			add(p)
 		}
 	}
 	return files
@@ -30,10 +74,10 @@ func (a *Agent) lineClaims() repo.Claims {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	c := repo.Claims{Name: a.Meta.Title, Files: map[string]*repo.Lines{}}
-	for p, l := range a.claims.Files {
+	for p, l := range a.files.claims.Files {
 		c.Files[p] = &repo.Lines{Added: maps.Clone(l.Added), Removed: maps.Clone(l.Removed)}
 	}
-	for p, l := range a.Meta.Shell {
+	for p, l := range a.files.shell {
 		if have := c.Files[p]; have != nil {
 			maps.Copy(have.Added, l.Added)
 			maps.Copy(have.Removed, l.Removed)
@@ -49,7 +93,7 @@ func canStage(m Meta) bool {
 }
 
 func (h *Hub) StageSession(a *Agent) (repo.StageOut, error) {
-	m := a.Snapshot().Meta
+	m := a.meta()
 	if !canStage(m) {
 		return repo.StageOut{}, fmt.Errorf("%s does not work in a shared checkout", m.Title)
 	}
@@ -58,7 +102,7 @@ func (h *Hub) StageSession(a *Agent) (repo.StageOut, error) {
 		if b == a || b == h.Dispatcher {
 			continue
 		}
-		if o := b.Snapshot().Meta; o.Host == m.Host && o.Repo == m.Repo {
+		if o := b.meta(); o.Host == m.Host && o.Repo == m.Repo {
 			others = append(others, b.lineClaims())
 		}
 	}
@@ -67,17 +111,6 @@ func (h *Hub) StageSession(a *Agent) (repo.StageOut, error) {
 		h.refreshChanges(a)
 	}
 	return out, err
-}
-
-func (a *Agent) lineFiles() map[string]bool {
-	files := map[string]bool{}
-	for p := range a.claims.Files {
-		files[p] = true
-	}
-	for p := range a.Meta.Shell {
-		files[p] = true
-	}
-	return files
 }
 
 func stagedText(title string, out repo.StageOut) string {
@@ -105,7 +138,7 @@ func plural(n int, word string) string {
 }
 
 func (v *View) stageSession(a *Agent) {
-	title := a.Snapshot().Meta.Title
+	title := a.meta().Title
 	go func() {
 		out, err := v.hub.StageSession(a)
 		v.s.Update(func() {

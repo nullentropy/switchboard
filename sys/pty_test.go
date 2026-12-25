@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestACommandStartedInATerminalSeesOne(t *testing.T) {
+func TestCommandSeesTerminal(t *testing.T) {
 	argv := []string{"sh", "-c", `test -t 0 && test -t 1 && echo terminal; read line; echo "got $line"`}
 	if runtime.GOOS == "windows" {
 		argv = []string{"powershell", "-NoProfile", "-Command", `if (-not [Console]::IsInputRedirected) { 'terminal' }; $l = Read-Host; "got $l"`}

@@ -21,7 +21,7 @@ func windowView(t *testing.T, open *Agent, sessions ...*Agent) *View {
 	}
 	v := railView(d, sessions...)
 	v.focus = nil
-	v.header, v.statsRow, v.compact, v.headBrand = caution.Panel(), caution.Panel(), caution.Panel(), caution.HStack()
+	v.header, v.statsRow, v.compact, v.headBrand = caution.Panel(), caution.HStack(), caution.RichText(), caution.HStack()
 	v.layoutWall()
 	v.openFocus(open)
 	return v
@@ -37,26 +37,26 @@ func builtCount(f *focusView) int {
 	return n
 }
 
-func askTexts(n *caution.Node) []string {
+func askTexts(n caution.Node) []string {
 	var out []string
 	if n.Type() == wire.RichText {
 		if spans, ok := n.Prop("spans").([]caution.Span); ok && len(spans) == 1 && strings.HasPrefix(spans[0].Text, "How are") {
 			out = append(out, spans[0].Text)
 		}
 	}
-	for _, k := range n.Children() {
+	for _, k := range kidsOf(n) {
 		out = append(out, askTexts(k)...)
 	}
 	return out
 }
 
 func earlierLabel(f *focusView) string {
-	var find func(n *caution.Node) string
-	find = func(n *caution.Node) string {
+	var find func(n caution.Node) string
+	find = func(n caution.Node) string {
 		if s, ok := n.Prop("label").(string); ok && strings.HasPrefix(s, "Show ") {
 			return s
 		}
-		for _, k := range n.Children() {
+		for _, k := range kidsOf(n) {
 			if s := find(k); s != "" {
 				return s
 			}
@@ -66,7 +66,7 @@ func earlierLabel(f *focusView) string {
 	return find(f.more)
 }
 
-func TestALongConversationOpensWithOnlyItsNewestEntries(t *testing.T) {
+func TestLongConversationOpensNewest(t *testing.T) {
 	d := &Agent{Entries: longConversation(2000)}
 	f := windowView(t, d).focus
 	if got := builtCount(f); got > openWindow+10 {
@@ -78,12 +78,13 @@ func TestALongConversationOpensWithOnlyItsNewestEntries(t *testing.T) {
 	if !f.shown[1999].built() || f.shown[f.from-1].built() || !f.shown[f.from].built() {
 		t.Fatalf("the built entries are not the newest ones (from %d)", f.from)
 	}
-	if want := fmt.Sprintf("Show %d earlier", f.from-f.earlier[0].lo); earlierLabel(f) != want {
+	c := f.chunks[len(f.chunks)-1]
+	if want := fmt.Sprintf("Show %d earlier", c.hi-c.lo); earlierLabel(f) != want {
 		t.Errorf("the top row reads %q, want %q", earlierLabel(f), want)
 	}
 }
 
-func TestTheOpeningWindowNeverSplitsARunOfToolSteps(t *testing.T) {
+func TestOpeningWindowKeepsToolRuns(t *testing.T) {
 	es := longConversation(2000)
 	for _, want := range []int{1999, 1500, 37} {
 		got := runStart(es, want)
@@ -93,7 +94,7 @@ func TestTheOpeningWindowNeverSplitsARunOfToolSteps(t *testing.T) {
 	}
 }
 
-func TestShowEarlierAddsOlderEntriesAboveInOrderUntilAllAreShown(t *testing.T) {
+func TestShowEarlierAddsOlder(t *testing.T) {
 	d := &Agent{Entries: longConversation(2000)}
 	f := windowView(t, d).focus
 	var want []string
@@ -122,7 +123,7 @@ func TestShowEarlierAddsOlderEntriesAboveInOrderUntilAllAreShown(t *testing.T) {
 	}
 }
 
-func TestEntriesArrivingWhileOpenAreAddedAtTheBottom(t *testing.T) {
+func TestEntriesWhileOpenAppend(t *testing.T) {
 	d := &Agent{Entries: longConversation(2000)}
 	f := windowView(t, d).focus
 	built := builtCount(f)
@@ -131,13 +132,13 @@ func TestEntriesArrivingWhileOpenAreAddedAtTheBottom(t *testing.T) {
 	if builtCount(f) != built+1 || !f.shown[2000].built() {
 		t.Fatal("a new entry was not added")
 	}
-	kids := f.list.Children()
+	kids := kidsOf(f.list)
 	if got := askTexts(kids[len(kids)-1]); !slices.Equal(got, []string{"How are we now?"}) {
 		t.Fatalf("the newest row shows %q, want the new message", got)
 	}
 }
 
-func TestRestoreUsesTheMessagesPlaceInTheWholeConversation(t *testing.T) {
+func TestRestoreUsesMessagePlace(t *testing.T) {
 	s := &Agent{Entries: longConversation(2000)}
 	users := 0
 	for _, e := range s.Entries {

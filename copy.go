@@ -6,26 +6,25 @@ import (
 	caution "github.com/nullentropy/caution"
 )
 
-func (f *focusView) copyMenus(row *caution.Node, md string, spans []caution.Span) *caution.Node {
+func (f *focusView) copyMenus(row caution.Node, md string, spans []caution.Span) {
 	write := func(s string) { f.v.s.WriteClipboard(s) }
 	text := spanText(spans)
 	clamp := func(start, end int) (int, int) {
 		start, end = max(0, min(start, len(text))), max(0, min(end, len(text)))
 		return min(start, end), max(start, end)
 	}
-	return row.
-		Context(caution.ContextItem{Title: "Copy message", OnPick: func() { write(md) }}).
-		SelectionContext(
-			caution.SelectionItem{Title: "Copy", OnPick: func(start, end int) {
-				start, end = clamp(start, end)
-				write(text[start:end])
-			}},
-			caution.SelectionItem{Title: "Copy as Markdown", OnPick: func(start, end int) {
-				start, end = clamp(start, end)
-				write(selectionMarkdown(spans, start, end))
-			}},
-			caution.SelectionItem{Title: "Copy whole message", OnPick: func(_, _ int) { write(md) }},
-		)
+	row.Base().Context(caution.ContextItem{Title: "Copy message", OnPick: func() { write(md) }})
+	row.Base().SelectionContext(
+		caution.SelectionItem{Title: "Copy", OnPick: func(start, end int) {
+			start, end = clamp(start, end)
+			write(text[start:end])
+		}},
+		caution.SelectionItem{Title: "Copy as Markdown", OnPick: func(start, end int) {
+			start, end = clamp(start, end)
+			write(selectionMarkdown(spans, start, end))
+		}},
+		caution.SelectionItem{Title: "Copy whole message", OnPick: func(_, _ int) { write(md) }},
+	)
 }
 
 func spanText(spans []caution.Span) string {

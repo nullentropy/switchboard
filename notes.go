@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"switchboard/driver"
 	"switchboard/repo"
 	"unicode/utf8"
 )
@@ -76,7 +77,7 @@ func (a *Agent) Annotate(args map[string]any) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		n.ID, n.Text = newID()[:8], text
+		n.ID, n.Text = driver.NewID()[:8], text
 		a.editNotes(func(ns []Note) []Note { return append(ns, n) })
 		return fmt.Sprintf("noted %s on %s:%s", n.ID, n.Path, noteRange(n)), nil
 	case "replace":
@@ -119,7 +120,7 @@ func (a *Agent) Annotate(args map[string]any) (string, error) {
 		a.dropNotes(id)
 		return "deleted " + id, nil
 	case "list":
-		notes := a.Snapshot().Meta.Notes
+		notes := a.meta().Notes
 		if len(notes) == 0 {
 			return "This session has no notes.", nil
 		}
@@ -221,7 +222,7 @@ func (a *Agent) anchorNote(path, side string, start, end int) (Note, error) {
 	a.mu.Lock()
 	on, dir, cps, dismissed := a.Meta.Host, a.Meta.Cwd, slices.Clone(a.Meta.Checkpoints), a.Meta.Dismissed
 	a.mu.Unlock()
-	c := computeChanges(on, dir, cps, changeLimits)
+	c := computeChanges(on, dir, cps, repo.ChangeLimits, repo.Known{})
 	switch {
 	case c.noGit:
 		return Note{}, errors.New("this folder is not in a git repository, so Switchboard has no diff to annotate")
@@ -234,15 +235,15 @@ func (a *Agent) anchorNote(path, side string, start, end int) (Note, error) {
 	if !ok {
 		return Note{}, fmt.Errorf("%s is not in this session's diff; annotate only lines this session changed", path)
 	}
-	if fd.binary || fd.tooLarge {
-		return Note{}, fmt.Errorf("%s is too large or binary for Switchboard to show, so a note on it is not shown", fd.path)
+	if fd.Binary || fd.TooLarge {
+		return Note{}, fmt.Errorf("%s is too large or binary for Switchboard to show, so a note on it is not shown", fd.Path)
 	}
 	src, err := c.source(fd, side)
 	if err != nil {
 		return Note{}, err
 	}
 	if end > len(src) {
-		return Note{}, fmt.Errorf("lines %d-%d run past the end of %s, which has %d lines on side %s", start, end, fd.path, len(src), side)
+		return Note{}, fmt.Errorf("lines %d-%d run past the end of %s, which has %d lines on side %s", start, end, fd.Path, len(src), side)
 	}
 	changed := changedLines(fd, side, start, end)
 	if len(changed) == 0 {
@@ -250,77 +251,77 @@ func (a *Agent) anchorNote(path, side string, start, end int) (Note, error) {
 		if side == "old" {
 			verb = "removed"
 		}
-		return Note{}, fmt.Errorf("lines %d-%d of %s hold no line this session %s; annotate only lines this session changed", start, end, fd.path, verb)
+		return Note{}, fmt.Errorf("lines %d-%d of %s hold no line this session %s; annotate only lines this session changed", start, end, fd.Path, verb)
 	}
 	lo, hi := max(start, changed[0]-noteMargin), min(end, changed[len(changed)-1]+noteMargin)
 	if hi-lo+1 > noteMaxLines {
 		return Note{}, fmt.Errorf("lines %d-%d hold changes over %d lines and a note covers at most %d lines; annotate only the lines the reason is about", start, end, hi-lo+1, noteMaxLines)
 	}
 	for _, d := range dismissed {
-		if d.Path != fd.path || d.Side != side {
+		if d.Path != fd.Path || d.Side != side {
 			continue
 		}
 		if at := locate(src, d); at > 0 && at <= hi && at+len(d.Lines)-1 >= lo {
-			return Note{}, fmt.Errorf("the user dismissed a note on lines %d-%d of %s; do not annotate these lines again", at, at+len(d.Lines)-1, fd.path)
+			return Note{}, fmt.Errorf("the user dismissed a note on lines %d-%d of %s; do not annotate these lines again", at, at+len(d.Lines)-1, fd.Path)
 		}
 	}
-	n := Note{Path: fd.path, Side: side, Start: lo, Lines: slices.Clone(src[lo-1 : hi])}
+	n := Note{Path: fd.Path, Side: side, Start: lo, Lines: slices.Clone(src[lo-1 : hi])}
 	for _, no := range changed {
 		n.Changed = append(n.Changed, no-lo)
 	}
 	return n, nil
 }
 
-func (c changes) find(paths []string, side string) (fileDiff, bool) {
+func (c changes) find(paths []string, side string) (repo.FileDiff, bool) {
 	for _, p := range paths {
 		for _, fd := range c.files {
-			if fd.path == p || side == "old" && fd.oldPath == p {
+			if fd.Path == p || side == "old" && fd.OldPath == p {
 				return fd, true
 			}
 		}
 	}
-	return fileDiff{}, false
+	return repo.FileDiff{}, false
 }
 
-func (c changes) source(fd fileDiff, side string) ([]string, error) {
+func (c changes) source(fd repo.FileDiff, side string) ([]string, error) {
 	if side == "old" {
-		if fd.status == 'A' {
-			return nil, fmt.Errorf("%s is new in this session, so it has no old side", fd.path)
+		if fd.Status == 'A' {
+			return nil, fmt.Errorf("%s is new in this session, so it has no old side", fd.Path)
 		}
-		p := fd.path
-		if fd.oldPath != "" {
-			p = fd.oldPath
+		p := fd.Path
+		if fd.OldPath != "" {
+			p = fd.OldPath
 		}
 		out, err := opsOn(c.on).Show(c.top, c.from+":"+p)
 		if err != nil {
 			return nil, fmt.Errorf("read the old %s: %w", p, err)
 		}
-		return splitLines(out), nil
+		return repo.SplitLines(out), nil
 	}
-	if fd.status == 'D' {
-		return nil, fmt.Errorf("%s was deleted; annotate its removed lines with side old", fd.path)
+	if fd.Status == 'D' {
+		return nil, fmt.Errorf("%s was deleted; annotate its removed lines with side old", fd.Path)
 	}
-	out, err := opsOn(c.on).Show(c.top, c.tree+":"+fd.path)
+	out, err := opsOn(c.on).Show(c.top, c.tree+":"+fd.Path)
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", fd.path, err)
+		return nil, fmt.Errorf("read %s: %w", fd.Path, err)
 	}
-	return splitLines(out), nil
+	return repo.SplitLines(out), nil
 }
 
-func changedLines(fd fileDiff, side string, start, end int) []int {
+func changedLines(fd repo.FileDiff, side string, start, end int) []int {
 	var out []int
-	for _, l := range fd.lines {
+	for _, l := range fd.Lines {
 		switch {
-		case side == "new" && l.kind == '+' && l.new >= start && l.new <= end:
-			out = append(out, l.new)
-		case side == "old" && l.kind == '-' && l.old >= start && l.old <= end:
-			out = append(out, l.old)
+		case side == "new" && l.Kind == '+' && l.New >= start && l.New <= end:
+			out = append(out, l.New)
+		case side == "old" && l.Kind == '-' && l.Old >= start && l.Old <= end:
+			out = append(out, l.Old)
 		}
 	}
 	return out
 }
 
-func changedIn(fd fileDiff, side string, start, end int) bool {
+func changedIn(fd repo.FileDiff, side string, start, end int) bool {
 	return len(changedLines(fd, side, start, end)) > 0
 }
 
@@ -342,17 +343,17 @@ func placeNotes(notes []Note, c changes) (shown []placedNote, gone map[string]bo
 			gone[n.ID] = true
 			continue
 		}
-		if fd.binary || fd.tooLarge {
+		if fd.Binary || fd.TooLarge {
 			continue
 		}
-		key := [2]string{fd.path, n.Side}
+		key := [2]string{fd.Path, n.Side}
 		src, seen := srcs[key]
 		if !seen {
 			src, _ = c.source(fd, n.Side)
 			srcs[key] = src
 		}
 		at := locate(src, n)
-		if at > 0 && !changedIn(fd, n.Side, at, at+len(n.Lines)-1) && fd.more > 0 {
+		if at > 0 && !changedIn(fd, n.Side, at, at+len(n.Lines)-1) && fd.More > 0 {
 			continue
 		}
 		if at == 0 || !changedIn(fd, n.Side, at, at+len(n.Lines)-1) {

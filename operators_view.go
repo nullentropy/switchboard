@@ -44,9 +44,9 @@ func (p *settingsPane) operators() {
 		title := caution.HStack().Gap(10).Align("center").Kids(
 			operatorMark(o, 14),
 			caution.Label(o.Name).FontSize(13).Color("$ink"))
-		p.body.Add(caution.Panel().H(1).Bg("$edgeSoft"))
+		p.body.Add(caution.Panel().Height(1).Bg("$edgeSoft"))
 		p.body.Add(caution.VStack().Pad(12).Gap(4).Align("stretch").Kids(
-			caution.Grid([]caution.GridCol{{Weight: 1, Align: "stretch"}, {Align: "end"}}).ColGap(16).Kids(
+			caution.Grid([]caution.GridCol{{Grow: 1, Align: "stretch"}, {Align: "end"}}).ColGap(16).Kids(
 				title,
 				caution.HStack().Gap(6).Kids(
 					caution.Button("Open").OnClick(func() { v.operatorPage(o.ID, v.openSettings) }),
@@ -84,22 +84,22 @@ func (v *View) editOperator(o Operator, back func()) {
 	))
 }
 
-func (v *View) operatorForm(o Operator) (*caution.Node, func() Operator) {
+func (v *View) operatorForm(o Operator) (*caution.GridNode, func() Operator) {
 	set := v.hub.Settings()
 	const labelW = 110.0
 	fieldW := hostFormW - labelW - 12
-	lbl := func(s string) *caution.Node { return caution.Label(s).FontSize(13).Color("$inkDim") }
-	hint := func(s string) *caution.Node { return caution.Label(s).FontSize(12).Color("$inkFaint").Wrap() }
-	topRow := func(label string, n *caution.Node) *caution.Node {
+	lbl := func(s string) *caution.LabelNode { return caution.Label(s).FontSize(13).Color("$inkDim") }
+	hint := func(s string) caution.Node { return caution.Label(s).FontSize(12).Color("$inkFaint").Wrap() }
+	topRow := func(label string, n caution.Node) caution.Node {
 		return caution.HStack().Gap(12).Align("start").Span(2).Kids(
-			caution.Panel().W(labelW).H(32).Kids(lbl(label).Anchor(caution.A{Left: px(0), CenterY: px(0)})),
-			n.Fill(1))
+			caution.Panel().Width(labelW).Height(32).Kids(lbl(label).Anchor(caution.A{Left: px(0), CenterY: px(0)})),
+			n.Base().Grow(1))
 	}
 
 	name := input(o.Name).Placeholder("A short name, such as Bob")
 	specialty := input(o.Specialty).Placeholder("What it is good at, such as Go backends and flaky tests")
-	personality := caution.Textarea(o.Personality).Rows(2).OnInput(func(string) {}).Placeholder("How it works and talks, such as terse and careful")
-	biases := caution.Textarea(o.Biases).Rows(2).OnInput(func(string) {}).Placeholder("What it leans toward, such as small diffs over rewrites")
+	personality := caution.TextArea(o.Personality).Rows(2).OnInput(func(string) {}).Placeholder("How it works and talks, such as terse and careful")
+	biases := caution.TextArea(o.Biases).Rows(2).OnInput(func(string) {}).Placeholder("What it leans toward, such as small diffs over rewrites")
 
 	o.Color = cmp.Or(o.Color, operatorColors[0])
 	palette := operatorColors
@@ -115,9 +115,9 @@ func (v *View) operatorForm(o Operator) (*caution.Node, func() Operator) {
 			if tok == o.Color {
 				ring = "$ink"
 			}
-			colors.Add(caution.Panel().W(26).H(26).Radius(13).Border(ring, 2).Kids(
-				caution.Panel().W(18).H(18).Radius(9).Bg(tok).Anchor(caution.A{CenterX: px(0), CenterY: px(0)}),
-				caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) {
+			colors.Add(caution.Panel().Width(26).Height(26).Radius(13).Border(ring, 2).Kids(
+				caution.Panel().Width(18).Height(18).Radius(9).Bg(tok).Anchor(caution.A{CenterX: px(0), CenterY: px(0)}),
+				caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) {
 					o.Color = tok
 					paintColors()
 					paintIcons()
@@ -133,9 +133,9 @@ func (v *View) operatorForm(o Operator) (*caution.Node, func() Operator) {
 		icons.Clear()
 		for _, c := range operatorIcons {
 			on := c.name == o.Icon || o.Icon == "" && c.name == operatorIcons[0].name
-			icons.Add(caution.Panel().W(24).H(24).Radius(6).Bg("$panelInset").Border(map[bool]string{true: "$accent", false: "$edgeSoft"}[on], map[bool]float64{true: 2, false: 1}[on]).Kids(
+			icons.Add(caution.Panel().Width(24).Height(24).Radius(6).Bg("$panelInset").Border(map[bool]string{true: "$accent", false: "$edgeSoft"}[on], map[bool]float64{true: 2, false: 1}[on]).Kids(
 				icon(c.glyph, 14, o.Color).Anchor(caution.A{CenterX: px(0), CenterY: px(0)}),
-				caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(c.name).OnPick(func(_, _ float64, _ *caution.Node) {
+				caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(c.name).OnPick(func(_, _ float64, _ caution.Node) {
 					o.Icon = c.name
 					paintIcons()
 				})))
@@ -147,7 +147,7 @@ func (v *View) operatorForm(o Operator) (*caution.Node, func() Operator) {
 	o.Agency = o.agency()
 	agencyCols := make([]caution.GridCol, len(agencyLevels))
 	for i := range agencyCols {
-		agencyCols[i] = caution.GridCol{Weight: 1, Align: "stretch"}
+		agencyCols[i] = caution.GridCol{Grow: 1, Align: "stretch"}
 	}
 	agency := caution.Grid(agencyCols).ColGap(8)
 	var paintAgency func()
@@ -155,11 +155,11 @@ func (v *View) operatorForm(o Operator) (*caution.Node, func() Operator) {
 		agency.Clear()
 		for _, lvl := range agencyLevels {
 			on := lvl == o.Agency
-			agency.Add(caution.Panel().H(124).Radius(6).Bg("$panelInset").Border(map[bool]string{true: "$accent", false: "$edgeSoft"}[on], map[bool]float64{true: 2, false: 1}[on]).Kids(
+			agency.Add(caution.Panel().Height(124).Radius(6).Bg("$panelInset").Border(map[bool]string{true: "$accent", false: "$edgeSoft"}[on], map[bool]float64{true: 2, false: 1}[on]).Kids(
 				caution.VStack().Gap(4).Align("stretch").Anchor(caution.A{Left: px(10), Right: px(10), Top: px(9)}).Kids(
 					caution.Label(agencyNames[lvl]).FontSize(13).Weight(600).Color(map[bool]string{true: "$ink", false: "$inkDim"}[on]),
 					caution.Label(agencyHelp[lvl]).FontSize(11).Color("$inkFaint").Wrap()),
-				caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) {
+				caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) {
 					o.Agency = lvl
 					paintAgency()
 				})))
@@ -188,8 +188,8 @@ func (v *View) operatorForm(o Operator) (*caution.Node, func() Operator) {
 	}
 
 	half := (fieldW - 8) / 2
-	modelBox, effortBox, accountBox := caution.Panel().W(half).H(32), caution.Panel().W(half).H(32), caution.Panel().W(half).H(32)
-	pick := func(box *caution.Node, opts []string, cur string, set func(string)) {
+	modelBox, effortBox, accountBox := caution.Panel().Width(half).Height(32), caution.Panel().Width(half).Height(32), caution.Panel().Width(half).Height(32)
+	pick := func(box *caution.PanelNode, opts []string, cur string, set func(string)) {
 		box.Clear()
 		names := append([]string{"Default"}, opts...)
 		if cur != "" && !slices.Contains(names, cur) {
@@ -239,10 +239,12 @@ func (v *View) operatorForm(o Operator) (*caution.Node, func() Operator) {
 			fillAccount()
 		}
 	})
-	box := func(n *caution.Node) *caution.Node { return caution.Panel().W(half).H(32).Kids(n.Anchor(fill())) }
-	pair := func(a, b *caution.Node) *caution.Node { return caution.HStack().Gap(8).Kids(a, b) }
+	box := func(n caution.Node) caution.Node {
+		return caution.Panel().Width(half).Height(32).Kids(n.Base().Anchor(fill()))
+	}
+	pair := func(a, b caution.Node) caution.Node { return caution.HStack().Gap(8).Kids(a, b) }
 
-	form := caution.Grid([]caution.GridCol{{Px: labelW}, {Weight: 1, Align: "stretch"}}).W(hostFormW).ColGap(12).RowGap(8).Kids(
+	form := caution.Grid([]caution.GridCol{{Fixed: labelW}, {Grow: 1, Align: "stretch"}}).Width(hostFormW).ColGap(12).RowGap(8).Kids(
 		lbl("Name"), name,
 		lbl("Color"), colors,
 		lbl("Icon"), icons,
@@ -253,7 +255,7 @@ func (v *View) operatorForm(o Operator) (*caution.Node, func() Operator) {
 			hint("Bypass permissions still needs your approval in each session."))),
 		lbl(""), caution.VStack().Gap(4).Align("stretch").Kids(autoPick,
 			hint("When you name no operator, the dispatcher can choose this one by its specialty and tells you who it chose.")),
-		caution.Panel().H(6).Span(2),
+		caution.Panel().Height(6).Span(2),
 		lbl(""), hint("Defaults for its runs. A run can override them. Default uses what a new session would."),
 		lbl("Agent"), pair(box(prov), modelBox),
 		lbl("Effort"), pair(effortBox, caution.Panel()),
@@ -282,7 +284,7 @@ func (v *View) deleteOperator(o Operator) {
 			caution.Button("Delete").Primary().OnClick(func() {
 				if err := v.hub.DeleteOperator(o.ID); err != nil {
 					label.SetText(err.Error())
-					label.SetColor("$stFail")
+					label.Color("$stFail")
 					return
 				}
 				v.openSettings()
@@ -312,7 +314,7 @@ type operatorPage struct {
 	back   func()
 	filter string
 	edit   string
-	mem    *caution.Node
+	mem    *caution.StackNode
 }
 
 func (v *View) operatorPage(id string, back func()) {
@@ -328,29 +330,29 @@ func (v *View) operatorPage(id string, back func()) {
 		saved, err := v.hub.SaveOperator(read())
 		if err != nil {
 			note.SetText(err.Error())
-			note.SetColor("$stFail")
+			note.Color("$stFail")
 			return
 		}
 		note.SetText("Saved " + saved.Name + ". New runs use it.")
-		note.SetColor("$inkDim")
+		note.Color("$inkDim")
 	}
 	body := caution.VStack().Gap(0).Align("stretch").Anchor(caution.A{Left: px(setPad), Right: px(setPad), Top: px(18)})
 	body.Kids(
 		caution.HStack().Gap(10).Align("center").Kids(
 			operatorMark(o, 20),
 			caution.Label(o.Name).FontSize(18).Weight(650)),
-		caution.Panel().H(8),
+		caution.Panel().Height(8),
 		caution.Label("Profile").FontSize(13).Weight(600).Color("$ink"),
-		caution.Panel().H(10),
+		caution.Panel().Height(10),
 		form,
 		pg.mem,
 	)
 	pg.drawMemory()
-	body.Add(caution.Panel().H(24))
+	body.Add(caution.Panel().Height(24))
 	w, h := settingsSize(v.bodySize())
 	v.showDialog(caution.Dialog("Operator").CardSize(w, h).Kids(
 		caution.Scroll().Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0), Bottom: px(setFootH)}).Kids(body),
-		caution.Panel().H(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Bottom: px(setFootH)}),
+		caution.Panel().Height(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Bottom: px(setFootH)}),
 		note.Anchor(caution.A{Left: px(20), Right: px(200), Bottom: px(22)}),
 		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(14)}).Kids(
 			caution.Button("Done").OnClick(back),
@@ -359,13 +361,13 @@ func (v *View) operatorPage(id string, back func()) {
 }
 
 func (pg *operatorPage) section(title, note string) {
-	pg.mem.Add(caution.Panel().H(26))
+	pg.mem.Add(caution.Panel().Height(26))
 	pg.mem.Add(caution.Label(title).FontSize(13).Weight(600).Color("$ink"))
 	if note != "" {
-		pg.mem.Add(caution.Panel().H(4))
+		pg.mem.Add(caution.Panel().Height(4))
 		pg.mem.Add(caution.Label(note).FontSize(12).Color("$inkFaint").Wrap())
 	}
-	pg.mem.Add(caution.Panel().H(8))
+	pg.mem.Add(caution.Panel().Height(8))
 }
 
 func (pg *operatorPage) drawMemory() {
@@ -405,13 +407,13 @@ func (pg *operatorPage) drawMemory() {
 	filter := caution.Select(filters, max(0, slices.Index(keys, pg.filter))).OnSelect(func(i int) {
 		pg.filter, pg.edit = keys[i], ""
 		pg.drawMemory()
-	}).W(setCtrlW)
-	pg.mem.Add(caution.Grid([]caution.GridCol{{Weight: 1, Align: "stretch"}, {Align: "end"}}).ColGap(16).Kids(
+	}).Width(setCtrlW)
+	pg.mem.Add(caution.Grid([]caution.GridCol{{Grow: 1, Align: "stretch"}, {Align: "end"}}).ColGap(16).Kids(
 		caution.HStack().Gap(10).Align("center").Kids(
-			caution.Progress(min(1, float64(used)/opmem.Cap)).W(140),
-			caution.Label(sizeNote).FontSize(12).Color(sizeInk).Wrap().Fill(1)),
+			caution.Progress(min(1, float64(used)/opmem.Cap)).Width(140),
+			caution.Label(sizeNote).FontSize(12).Color(sizeInk).Wrap().Grow(1)),
 		filter))
-	pg.mem.Add(caution.Panel().H(10))
+	pg.mem.Add(caution.Panel().Height(10))
 
 	shown := 0
 	for _, e := range slices.Backward(all) {
@@ -427,7 +429,7 @@ func (pg *operatorPage) drawMemory() {
 			}
 		}
 		shown++
-		pg.mem.Add(caution.Panel().H(1).Bg("$edgeSoft"))
+		pg.mem.Add(caution.Panel().Height(1).Bg("$edgeSoft"))
 		if e.ID == pg.edit {
 			pg.mem.Add(pg.entryEditor(store, e))
 		} else {
@@ -445,13 +447,13 @@ func (pg *operatorPage) drawMemory() {
 	pg.runs(store)
 }
 
-func (pg *operatorPage) entryRow(store opmem.Store, e opmem.Entry) *caution.Node {
+func (pg *operatorPage) entryRow(store opmem.Store, e opmem.Entry) *caution.StackNode {
 	meta := entryWhere(e) + " · updated " + e.Updated.Local().Format("Jan 2 2006") + " · " + kb(e.Size())
 	if e.Recalls > 0 {
 		meta += " · " + plural(e.Recalls, "recall")
 	}
 	return caution.VStack().Pad(12).Gap(6).Align("stretch").Kids(
-		caution.Grid([]caution.GridCol{{Weight: 1, Align: "stretch"}, {Align: "end"}}).ColGap(16).Kids(
+		caution.Grid([]caution.GridCol{{Grow: 1, Align: "stretch"}, {Align: "end"}}).ColGap(16).Kids(
 			caution.Label(meta).FontSize(11).Color("$inkFaint"),
 			caution.HStack().Gap(6).Kids(
 				caution.Button("Edit").OnClick(func() {
@@ -468,15 +470,15 @@ func (pg *operatorPage) entryRow(store opmem.Store, e opmem.Entry) *caution.Node
 		caution.Label(e.Body).FontSize(13).Color("$ink").Wrap().Selectable())
 }
 
-func (pg *operatorPage) entryEditor(store opmem.Store, e opmem.Entry) *caution.Node {
-	text := caution.Textarea(e.Body).Rows(4).OnInput(func(string) {})
+func (pg *operatorPage) entryEditor(store opmem.Store, e opmem.Entry) *caution.StackNode {
+	text := caution.TextArea(e.Body).Rows(4).OnInput(func(string) {})
 	repo := input(e.Repo).Placeholder("Repo, such as github.com/you/app")
 	scopes := []string{"General", "One repo"}
 	scope := 0
 	if e.Scope == opmem.Repo {
 		scope = 1
 	}
-	scopeSel := caution.Select(scopes, scope).OnSelect(func(i int) { scope = i }).W(140)
+	scopeSel := caution.Select(scopes, scope).OnSelect(func(i int) { scope = i }).Width(140)
 	errL := caution.Label("").FontSize(12).Color("$stFail")
 	save := func() {
 		e.Body = valueOf(text)
@@ -493,7 +495,7 @@ func (pg *operatorPage) entryEditor(store opmem.Store, e opmem.Entry) *caution.N
 	}
 	return caution.VStack().Pad(12).Gap(8).Align("stretch").Kids(
 		text,
-		caution.HStack().Gap(8).Align("center").Kids(scopeSel, repo.Fill(1),
+		caution.HStack().Gap(8).Align("center").Kids(scopeSel, repo.Grow(1),
 			caution.Button("Cancel").OnClick(func() {
 				pg.edit = ""
 				pg.drawMemory()
@@ -521,22 +523,22 @@ func (pg *operatorPage) runs(store opmem.Store) {
 	}
 	live := map[string]*Agent{}
 	for _, a := range v.hub.Agents() {
-		live[a.Snapshot().Meta.ID] = a
+		live[a.meta().ID] = a
 	}
 	for i, r := range slices.Backward(runs) {
 		if i < len(runs)-runsShown {
 			break
 		}
-		open := caution.Panel().W(1).H(26)
+		var open caution.Node = caution.Panel().Width(1).Height(26)
 		if a := live[r.Session]; a != nil {
 			open = caution.Button("Open").OnClick(func() {
 				v.closeDialog()
 				v.openFocus(a)
 			})
 		}
-		pg.mem.Add(caution.Panel().H(1).Bg("$edgeSoft"))
+		pg.mem.Add(caution.Panel().Height(1).Bg("$edgeSoft"))
 		pg.mem.Add(caution.VStack().Pad(10).Gap(0).Align("stretch").Kids(
-			caution.Grid([]caution.GridCol{{Weight: 1, Align: "stretch"}, {Align: "end"}}).ColGap(16).Kids(
+			caution.Grid([]caution.GridCol{{Grow: 1, Align: "stretch"}, {Align: "end"}}).ColGap(16).Kids(
 				caution.Label(r.Line()).FontSize(12).Color("$inkDim").Wrap(), open)))
 	}
 }

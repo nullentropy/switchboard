@@ -7,7 +7,7 @@ import (
 
 const copyMD = "# Towels\n\nAlways know **where** yours is, see `towel.go` and [the guide](https://hhgttg.example).\n\n- dry\n- dent\n\n```\nfor {\n\n}\n```\n\nDone."
 
-func TestCopyAsMarkdownRebuildsTheWholeMessage(t *testing.T) {
+func TestCopyMarkdownWholeMessage(t *testing.T) {
 	spans := markdownSpans(copyMD)
 	got := selectionMarkdown(spans, 0, len(spanText(spans)))
 	want := "**Towels**\n\nAlways know **where** yours is, see `towel.go` and [the guide](https://hhgttg.example).\n\n- dry\n- dent\n\n```\nfor {\n\n}\n```\n\nDone."
@@ -16,7 +16,7 @@ func TestCopyAsMarkdownRebuildsTheWholeMessage(t *testing.T) {
 	}
 }
 
-func TestCopyAsMarkdownKeepsStylesInAPartialSelection(t *testing.T) {
+func TestCopyMarkdownPartialStyles(t *testing.T) {
 	spans := markdownSpans(copyMD)
 	text := spanText(spans)
 	from := strings.Index(text, "here")

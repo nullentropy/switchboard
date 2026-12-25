@@ -19,7 +19,7 @@ func (*slowStat) Stat(context.Context, string) (host.FileInfo, error) {
 	return host.FileInfo{}, errors.New("the host did not answer in 2m0s")
 }
 
-func TestSendingARepoToAFolderThatCannotBeCheckedTouchesNothing(t *testing.T) {
+func TestSendToUncheckableFolder(t *testing.T) {
 	h := newHub(nil, "")
 	h.UpdateSettings(func(s *Settings) { s.Hosts = []HostConfig{{Name: "slow", Kind: "ssh", Target: "x"}} })
 	hosts.put(&slowStat{})
@@ -54,7 +54,7 @@ func (*noInit) Run(context.Context, host.Cmd) (host.Result, error) {
 	return host.Result{}, errors.New("the host did not answer")
 }
 
-func TestSendingFromADetachedHeadLeavesNoBranchBehind(t *testing.T) {
+func TestDetachedHeadSendNoBranch(t *testing.T) {
 	h := newHub(nil, "")
 	h.UpdateSettings(func(s *Settings) { s.Hosts = []HostConfig{{Name: "noinit", Kind: "ssh", Target: "x"}} })
 	hosts.put(&noInit{})

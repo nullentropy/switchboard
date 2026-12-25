@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -16,10 +17,10 @@ func (a *Agent) pid() int {
 	a.mu.Lock()
 	p := a.p
 	a.mu.Unlock()
-	if p == nil || p.hp == nil {
+	if p == nil || p.HostProc() == nil {
 		return 0
 	}
-	return p.hp.Pid()
+	return p.HostProc().Pid()
 }
 
 type sessionLoad struct {
@@ -31,7 +32,7 @@ func (h *Hub) sessionLoads(on string) []sessionLoad {
 	var agents []*Agent
 	var pids []int
 	for _, a := range h.Agents() {
-		if a.Snapshot().Meta.Host != on {
+		if a.meta().Host != on {
 			continue
 		}
 		if pid := a.pid(); pid != 0 {
@@ -54,12 +55,16 @@ func (h *Hub) sessionLoads(on string) []sessionLoad {
 			out = append(out, sessionLoad{a, u})
 		}
 	}
-	slices.SortFunc(out, func(x, y sessionLoad) int { return int(y.u.CPU - x.u.CPU) })
+	busiestFirst(out)
 	return out
 }
 
+func busiestFirst(list []sessionLoad) {
+	slices.SortFunc(list, func(x, y sessionLoad) int { return cmp.Compare(y.u.CPU, x.u.CPU) })
+}
+
 func (l sessionLoad) String() string {
-	s := l.a.Snapshot()
+	s := l.a.Status()
 	t := fmt.Sprintf("%s (%s, %s): %.0f%% CPU, %.1f GB", s.Meta.Title, s.Meta.ID[:8], s.State, l.u.CPU, float64(l.u.RSS)/(1<<20))
 	if l.u.Top != "" {
 		t += ", busiest process " + l.u.Top
@@ -91,7 +96,7 @@ func (h *Hub) busyHosts() []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, a := range h.Agents() {
-		s := a.Snapshot()
+		s := a.Status()
 		if s.Meta.Host == "" || seen[s.Meta.Host] || !(s.State == Working || s.State == Starting || s.State == NeedsYou) {
 			continue
 		}
@@ -197,7 +202,7 @@ func (h *Hub) watchLoad() {
 
 func (h *Hub) anyWorking() bool {
 	for _, a := range h.Agents() {
-		if st := a.Snapshot(); a != h.Dispatcher && st.Meta.Host == "" && (st.State == Working || st.State == Starting) {
+		if st := a.Status(); a != h.Dispatcher && st.Meta.Host == "" && (st.State == Working || st.State == Starting) {
 			return true
 		}
 	}

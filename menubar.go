@@ -35,7 +35,7 @@ type barPick struct {
 	open    bool
 }
 
-func barSessions(agents []*Agent, snaps []Snapshot) []barSession {
+func barSessions(agents []*Agent, snaps []Status) []barSession {
 	var out []barSession
 	for i, s := range snaps {
 		if s.State != NeedsYou || len(s.Pending) == 0 {
@@ -87,7 +87,7 @@ func (v *View) syncMenuBar() {
 		return
 	}
 	agents := []*Agent{v.hub.Dispatcher}
-	snaps := []Snapshot{v.hub.Dispatcher.Snapshot()}
+	snaps := []Status{v.hub.Dispatcher.Status()}
 	for _, a := range v.order {
 		if t := v.tiles[a]; t != nil {
 			agents = append(agents, a)

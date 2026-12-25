@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"switchboard/driver"
 	"switchboard/host"
 	"switchboard/opmem"
 	"switchboard/sys"
@@ -211,7 +212,7 @@ func (h *Hub) StartCloud(m Meta, prompt string) (*Agent, error) {
 	}
 	switch ref.Kind {
 	case "claude":
-		ref.Want = "claude/switchboard-" + newID()[:8]
+		ref.Want = "claude/switchboard-" + driver.NewID()[:8]
 		start, err := cloudStartRef(ctx, top)
 		if err != nil {
 			return nil, err
@@ -283,7 +284,7 @@ func cloudName(kind string) string {
 func (h *Hub) cloudWorking() int {
 	n := 0
 	for _, a := range h.Agents() {
-		if c := a.Snapshot().Meta.Cloud; c != nil && !c.Done {
+		if c := a.meta().Cloud; c != nil && !c.Done {
 			n++
 		}
 	}
@@ -291,7 +292,7 @@ func (h *Hub) cloudWorking() int {
 }
 
 func (h *Hub) cloudSend(a *Agent, text string) error {
-	m := a.Snapshot().Meta
+	m := a.meta()
 	if m.Cloud.Kind != "claude" {
 		return errors.New("Switchboard cannot send follow ups to Codex cloud; continue in the Codex app")
 	}
@@ -303,11 +304,13 @@ func (h *Hub) cloudSend(a *Agent, text string) error {
 		OK    bool   `json:"ok"`
 		Error string `json:"error"`
 	}
-	_ = json.Unmarshal(out, &r)
+	unreadable := json.Unmarshal(out, &r)
 	if err != nil || !r.OK {
 		why := r.Error
-		if why == "" && err != nil {
-			why = err.Error()
+		for _, e := range []error{err, unreadable} {
+			if why == "" && e != nil {
+				why = e.Error()
+			}
 		}
 		return fmt.Errorf("the follow up did not reach the cloud session: %s", why)
 	}
@@ -316,7 +319,7 @@ func (h *Hub) cloudSend(a *Agent, text string) error {
 }
 
 func (h *Hub) cloudFollowedUp(a *Agent, text string) {
-	m := a.Snapshot().Meta
+	m := a.meta()
 	tip := ""
 	if m.Cloud.Kind == "claude" && m.Cloud.Want != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -328,10 +331,10 @@ func (h *Hub) cloudFollowedUp(a *Agent, text string) {
 	}
 	a.mu.Lock()
 	a.addEntry(Entry{Kind: EntryUser, Text: text})
-	a.cloudEcho = append(a.cloudEcho, text)
+	a.cloud.echo = append(a.cloud.echo, text)
 	a.Meta.Cloud.Done, a.Meta.Cloud.Since, a.Meta.Cloud.Status = false, tip, "pending"
 	a.State, a.Activity, a.Pending, a.TurnFrom = Working, "Sent to the cloud", nil, time.Now()
-	a.cloudNext = time.Time{}
+	a.cloud.next = time.Time{}
 	a.mu.Unlock()
 	a.changed()
 	go h.save()
@@ -351,19 +354,19 @@ func (h *Hub) pollCloud(now time.Time) {
 	defer h.cloudPolling.Store(false)
 	byAccount := map[string][]*Agent{}
 	for _, a := range h.Agents() {
-		m := a.Snapshot().Meta
+		m := a.meta()
 		c := m.Cloud
 		if c == nil || c.Status == "archived" {
 			continue
 		}
 		a.mu.Lock()
-		read := c.Kind == "claude" && !now.Before(a.cloudNext)
+		read := c.Kind == "claude" && !now.Before(a.cloud.next)
 		if read {
-			a.cloudNext = now.Add(map[bool]time.Duration{true: cloudIdleEvery, false: cloudActiveEvery}[c.Done])
+			a.cloud.next = now.Add(map[bool]time.Duration{true: cloudIdleEvery, false: cloudActiveEvery}[c.Done])
 		}
-		tip := !c.Done && !now.Before(a.cloudTipNext)
+		tip := !c.Done && !now.Before(a.cloud.tipNext)
 		if tip {
-			a.cloudTipNext = now.Add(cloudIdleEvery)
+			a.cloud.tipNext = now.Add(cloudIdleEvery)
 		}
 		a.mu.Unlock()
 		if read {
@@ -381,7 +384,7 @@ func (h *Hub) pollCloud(now time.Time) {
 }
 
 func (h *Hub) checkCloud(a *Agent) {
-	m := a.Snapshot().Meta
+	m := a.meta()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	found := ""
@@ -457,7 +460,7 @@ const tipUnknown = "?"
 const notListed = "not listed"
 
 func (h *Hub) BringBack(a *Agent) (string, error) {
-	m := a.Snapshot().Meta
+	m := a.meta()
 	if m.Cloud == nil {
 		return "", errors.New("this is not a cloud session")
 	}
@@ -470,7 +473,7 @@ func (h *Hub) BringBack(a *Agent) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("codex apply: %w", err)
 		}
-		return "Applied the task's diff to " + shortPath(m.Cwd) + ":\n" + strings.TrimSpace(string(out)), nil
+		return "Applied the task's diff to " + driver.ShortPath(m.Cwd) + ":\n" + strings.TrimSpace(string(out)), nil
 	}
 	if m.Cloud.Branch == "" {
 		return "", errors.New("the cloud session has not pushed a branch yet")
@@ -479,7 +482,7 @@ func (h *Hub) BringBack(a *Agent) (string, error) {
 		return "", err
 	}
 	home := worktreeHome("")
-	name := slug(m.Title) + "-" + newID()[:4]
+	name := slug(m.Title) + "-" + driver.NewID()[:4]
 	path := home + "/" + name
 	if _, err := git(m.Cwd, nil, "worktree", "add", "-b", "switchboard/"+name, path, "origin/"+m.Cloud.Branch); err != nil {
 		return "", err
@@ -492,7 +495,7 @@ func (h *Hub) BringBack(a *Agent) (string, error) {
 	b.Meta.Worktree, b.Meta.WorkBranch = path, "switchboard/"+name
 	b.mu.Unlock()
 	go b.Send("This worktree holds the branch " + m.Cloud.Branch + " that a Claude Code on the web session pushed (" + m.Cloud.URL + "). Its task was:\n\n" + firstUser(a) + "\n\nReview where the work stands and carry it on here.")
-	return fmt.Sprintf("Fetched %s and started %s on it in its own worktree.", m.Cloud.Branch, b.Snapshot().Meta.Title), nil
+	return fmt.Sprintf("Fetched %s and started %s on it in its own worktree.", m.Cloud.Branch, b.meta().Title), nil
 }
 
 func firstUser(a *Agent) string {
@@ -536,9 +539,9 @@ func (m *mcpServer) startCloud(ctx context.Context, args map[string]any, str fun
 	}
 	key := cloudApprovalKey(prov, dir)
 	if why := scriptWhy(ctx); !slices.Contains(m.hub.Settings().Cloud.Approved, key) || len(why) > 0 {
-		summary := fmt.Sprintf("hand off to %s from %s, the first from this repo: %s", cloudName(prov), dir, oneLine(prompt))
+		summary := fmt.Sprintf("hand off to %s from %s, the first from this repo: %s", cloudName(prov), dir, driver.OneLine(prompt))
 		if len(why) > 0 {
-			summary = fmt.Sprintf("hand off to %s from %s: %s: %s", cloudName(prov), dir, why[0], oneLine(prompt))
+			summary = fmt.Sprintf("hand off to %s from %s: %s: %s", cloudName(prov), dir, why[0], driver.OneLine(prompt))
 		}
 		ok, err := m.hub.Dispatcher.askUser(ctx, "start_session", summary, map[string]any{"agent": providerName(prov), "folder": dir, "host": cloudHost})
 		if err != nil {
@@ -559,7 +562,7 @@ func (m *mcpServer) startCloud(ctx context.Context, args map[string]any, str fun
 		return "", err
 	}
 	onAgent(ctx, a)
-	s := a.Snapshot()
+	s := a.Status()
 	return fmt.Sprintf("Handed off %s (%s) to %s: %s. You get a [switchboard] message when it needs the user, finishes a turn or pushes its branch.", s.Meta.Title, s.Meta.ID, cloudName(prov), s.Meta.Cloud.URL), nil
 }
 

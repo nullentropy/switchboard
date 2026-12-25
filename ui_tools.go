@@ -70,8 +70,7 @@ func (m *mcpServer) uiCall(name string, args map[string]any) (string, error) {
 			}
 			return string(raw), nil
 		}
-		b, _ := json.MarshalIndent(m.uiGuide(set), "", "  ")
-		return string(b), nil
+		return jsonIndented(m.uiGuide(set))
 	case "save_ui":
 		raw, err := uiArgJSON(args["interface"])
 		if err != nil {
@@ -210,8 +209,12 @@ func (m *mcpServer) uiGuide(set Settings) map[string]any {
 	var saved []map[string]any
 	for _, n := range slices.Sorted(maps.Keys(set.Interfaces)) {
 		var ui uiscript.Interface
-		_ = json.Unmarshal(set.Interfaces[n], &ui)
-		saved = append(saved, map[string]any{"name": n, "on": n == set.Interface, "bytes": len(set.Interfaces[n]), "slots": slices.Sorted(maps.Keys(ui.Slots))})
+		row := map[string]any{"name": n, "on": n == set.Interface, "bytes": len(set.Interfaces[n])}
+		if err := json.Unmarshal(set.Interfaces[n], &ui); err != nil {
+			row["unreadable"] = err.Error()
+		}
+		row["slots"] = slices.Sorted(maps.Keys(ui.Slots))
+		saved = append(saved, row)
 	}
 	var slots []map[string]string
 	for _, s := range []string{"header", "board", "tile", "railRow", "empty"} {

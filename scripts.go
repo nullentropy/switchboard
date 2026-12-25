@@ -18,6 +18,7 @@ import (
 
 	"github.com/nullentropy/caution/wire"
 
+	"switchboard/driver"
 	"switchboard/lisp"
 	"switchboard/platform"
 	"switchboard/uiscript"
@@ -382,7 +383,7 @@ func (h *Hub) bootScripts(skip bool) {
 	}
 	off := sh.off
 	h.mu.Unlock()
-	h.save()
+	h.saveNow()
 	if off == "" {
 		sh.start()
 	}
@@ -418,7 +419,12 @@ func (sh *scriptHost) turnOn() {
 	sh.post(func() { sh.reload("user") })
 }
 
-func (sh *scriptHost) readFiles() ([]scriptFile, string, error) {
+type scriptStat struct {
+	name, path string
+	size       int64
+}
+
+func (sh *scriptHost) statFiles() ([]scriptStat, string, error) {
 	if sh.dir == "" {
 		return nil, "", nil
 	}
@@ -434,7 +440,7 @@ func (sh *scriptHost) readFiles() ([]scriptFile, string, error) {
 	if len(paths) > scriptMaxFiles {
 		return nil, "", fmt.Errorf("there are %d script files; the limit is %d", len(paths), scriptMaxFiles)
 	}
-	var files []scriptFile
+	var out []scriptStat
 	var stamp strings.Builder
 	for _, name := range paths {
 		path := filepath.Join(sh.dir, name)
@@ -443,16 +449,28 @@ func (sh *scriptHost) readFiles() ([]scriptFile, string, error) {
 			continue
 		}
 		fmt.Fprintf(&stamp, "%s|%d|%d;", name, st.Size(), st.ModTime().UnixNano())
-		if st.Size() > scriptMaxBytes {
-			return nil, stamp.String(), fmt.Errorf("%s is %d bytes; the limit is %d", name, st.Size(), scriptMaxBytes)
-		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return nil, stamp.String(), err
-		}
-		files = append(files, scriptFile{filepath.ToSlash(name), path, string(b)})
+		out = append(out, scriptStat{name, path, st.Size()})
 	}
-	return files, stamp.String(), nil
+	return out, stamp.String(), nil
+}
+
+func (sh *scriptHost) readFiles() ([]scriptFile, string, error) {
+	stats, stamp, err := sh.statFiles()
+	if err != nil {
+		return nil, stamp, err
+	}
+	var files []scriptFile
+	for _, st := range stats {
+		if st.size > scriptMaxBytes {
+			return nil, stamp, fmt.Errorf("%s is %d bytes; the limit is %d", st.name, st.size, scriptMaxBytes)
+		}
+		b, err := os.ReadFile(st.path)
+		if err != nil {
+			return nil, stamp, err
+		}
+		files = append(files, scriptFile{filepath.ToSlash(st.name), st.path, string(b)})
+	}
+	return files, stamp, nil
 }
 
 func (sh *scriptHost) poll() {
@@ -460,7 +478,7 @@ func (sh *scriptHost) poll() {
 		return
 	}
 	sh.post(func() {
-		_, stamp, _ := sh.readFiles()
+		_, stamp, _ := sh.statFiles()
 		sh.mu.Lock()
 		same := stamp == sh.stamp
 		sh.mu.Unlock()
@@ -554,11 +572,11 @@ func (sh *scriptHost) load(files []scriptFile) (*scriptEnv, []string) {
 
 func (sh *scriptHost) dryRun(env *scriptEnv) []string {
 	var errs []string
-	agents := slices.DeleteFunc(sh.h.Agents(), func(a *Agent) bool { return env.repo != nil && !env.repo.owns(a.Snapshot().Meta) })
+	agents := slices.DeleteFunc(sh.h.Agents(), func(a *Agent) bool { return env.repo != nil && !env.repo.owns(a.meta()) })
 	for _, r := range env.all("badge", "") {
 		for _, a := range agents {
 			if _, err := sh.badgeOf(env, r, a, true); err != nil {
-				errs = append(errs, fmt.Sprintf("badge :%s for %s: %v", r.name, a.Snapshot().Meta.Title, err))
+				errs = append(errs, fmt.Sprintf("badge :%s for %s: %v", r.name, a.meta().Title, err))
 				break
 			}
 		}
@@ -737,9 +755,9 @@ func (sh *scriptHost) event(name string, a *Agent, extra map[string]any) {
 		}
 		ev := lisp.MapOf(lisp.Keyword("event"), lisp.Keyword(name))
 		if a != nil {
-			snap := a.Snapshot()
-			parent = snap.Meta.Parent
-			ev = ev.Assoc(lisp.Keyword("session"), scriptSession(sh.h, a, snap))
+			row := a.row()
+			parent = row.Meta.Parent
+			ev = ev.Assoc(lisp.Keyword("session"), scriptSession(sh.h, row))
 		}
 		for k, v := range extra {
 			ev = ev.Assoc(lisp.Keyword(k), toLisp(v))
@@ -752,6 +770,19 @@ func (sh *scriptHost) event(name string, a *Agent, extra map[string]any) {
 			sh.hookFailed(r, err)
 		}
 	})
+}
+
+func (sh *scriptHost) forget(a *Agent) {
+	if sh == nil {
+		return
+	}
+	id := a.meta().ID
+	sh.mu.Lock()
+	delete(sh.states, a)
+	delete(sh.dirty, a)
+	delete(sh.badges, id)
+	delete(sh.caused, id)
+	sh.mu.Unlock()
 }
 
 func (sh *scriptHost) touch(a *Agent) {
@@ -793,7 +824,7 @@ func (sh *scriptHost) runBadges() {
 	sh.mu.Unlock()
 	for a := range dirty {
 		var flags []tileFlag
-		m := a.Snapshot().Meta
+		m := a.meta()
 		for _, env := range sh.envsFor(&m) {
 			for _, r := range env.all("badge", "") {
 				if r.off {
@@ -832,7 +863,7 @@ func (sh *scriptHost) badgesFor(a *Agent) []tileFlag {
 var badgeTones = map[string]string{"info": "$inkFaint", "good": "$stReady", "warn": "$stNeed", "bad": "$stFail"}
 
 func (sh *scriptHost) badgeOf(env *scriptEnv, r *scriptReg, a *Agent, dry bool) (*tileFlag, error) {
-	v, err := sh.invoke(env, r, budgetBadge, &scriptCall{dry: dry}, scriptSession(sh.h, a, a.Snapshot()))
+	v, err := sh.invoke(env, r, budgetBadge, &scriptCall{dry: dry}, scriptSession(sh.h, a.row()))
 	if err != nil {
 		return nil, err
 	}
@@ -861,7 +892,7 @@ func (sh *scriptHost) badgeOf(env *scriptEnv, r *scriptReg, a *Agent, dry bool) 
 	default:
 		return nil, fmt.Errorf("badge :%s returned a %s; return nil, a string or {:text ... :tone ...}", r.name, lisp.TypeName(v))
 	}
-	f.text = clip(strings.TrimSpace(oneLine(f.text)), 24)
+	f.text = clip(strings.TrimSpace(driver.OneLine(f.text)), 24)
 	if f.tip == "" {
 		f.tip = f.text
 	}
@@ -1053,32 +1084,24 @@ func (sh *scriptHost) barStart(req startReq) (startReq, error) {
 	return merged, nil
 }
 
-func scriptSession(h *Hub, a *Agent, s Snapshot) *lisp.Map {
+func scriptSession(h *Hub, s sessionRow) *lisp.Map {
 	m := s.Meta
 	op := ""
 	if o, ok := h.Settings().operator(m.Operator); ok {
 		op = o.Name
 	}
-	waiting := ""
-	if len(s.Pending) > 0 {
-		waiting = strings.TrimSpace(s.Pending[0].Tool + " " + s.Pending[0].Summary)
-	}
 	quiet := int64(0)
 	if !s.LastAt.IsZero() {
 		quiet = int64(clock().Sub(s.LastAt).Seconds())
 	}
-	elapsed := int64(0)
-	if (s.State == Working || s.State == Starting || s.State == NeedsYou) && !s.TurnFrom.IsZero() {
-		elapsed = int64(clock().Sub(s.TurnFrom).Seconds())
-	}
 	kv := []any{
 		"id", m.ID, "title", m.Title, "agent", providerOf(m), "goal", m.Goal, "goal-done", h.GoalDone(m.Goal),
 		"folder", m.Cwd, "repo", m.Repo, "branch", s.Branch, "work-branch", m.WorkBranch, "worktree", m.Worktree,
-		"state", lisp.Keyword(stateKeyword(s.State)), "activity", s.Activity, "cost", s.Cost, "waiting", waiting,
-		"queued", int64(len(s.Queued)), "last-reply", oneLine(lastReply(s.Entries)), "host", m.Host, "account", m.Account,
+		"state", lisp.Keyword(stateKeyword(s.State)), "activity", s.Activity, "cost", s.Cost, "waiting", s.Waiting,
+		"queued", int64(len(s.Queued)), "last-reply", s.LastReply, "host", m.Host, "account", m.Account,
 		"operator", op, "mode", m.Mode, "model", m.Model, "effort", m.Effort, "parent", m.Parent,
-		"ctx-used", int64(s.CtxUsed), "ctx-window", int64(s.CtxWindow), "subs", int64(len(s.Subs)), "elapsed", elapsed,
-		"turn-by", m.TurnBy, "unseen", unseen(s), "quiet-seconds", quiet, "phase", lisp.Keyword(phaseOf(s)),
+		"ctx-used", int64(s.CtxUsed), "ctx-window", int64(s.CtxWindow), "subs", int64(len(s.Subs)), "elapsed", s.turnSeconds(clock()),
+		"turn-by", m.TurnBy, "unseen", s.Unseen, "quiet-seconds", quiet, "phase", lisp.Keyword(phaseOf(s.Status)),
 		"project", projectOf(m), "files-changed", int64(len(m.Touched)),
 	}
 	out := lisp.NewMap()
@@ -1228,7 +1251,7 @@ func (sh *scriptHost) agentArg(name string, v any) (*Agent, error) {
 		return nil, fmt.Errorf("%s needs a session or its id, got %s", name, lisp.Pr(v))
 	}
 	for _, a := range sh.h.Agents() {
-		if a.Snapshot().Meta.ID == id {
+		if a.meta().ID == id {
 			return a, nil
 		}
 	}
@@ -1267,313 +1290,375 @@ func scriptOrigin(file string) string {
 }
 
 func (sh *scriptHost) install(env *scriptEnv) {
-	in := env.in
-	h := sh.h
-	scoped := func(ag *Agent) bool { return env.repo == nil || env.repo.owns(ag.Snapshot().Meta) }
-	in.DefFn("sb/sessions", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/sessions", a, 0, 1); err != nil {
-			return nil, err
-		}
-		var match *lisp.Map
-		if len(a) == 1 && a[0] != nil {
-			m, ok := a[0].(*lisp.Map)
-			if !ok {
-				return nil, fmt.Errorf("sb/sessions takes a map of fields to match")
-			}
-			match = m
-		}
-		out := lisp.Vector{}
-		for _, ag := range h.Agents() {
-			if !scoped(ag) {
-				continue
-			}
-			s := scriptSession(h, ag, ag.Snapshot())
-			if match == nil || !slices.ContainsFunc(match.Keys(), func(k any) bool {
-				want, _ := match.Get(k)
-				got, _ := s.Get(k)
-				return !lisp.Equal(want, got)
-			}) {
-				out = append(out, s)
-			}
-		}
-		return out, in.Charge(len(out) * 20)
-	})
-	in.DefFn("sb/session", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/session", a, 1, 1); err != nil {
-			return nil, err
-		}
-		ag, err := sh.agentArg("sb/session", a[0])
-		if err != nil || !scoped(ag) {
-			return nil, nil
-		}
-		return scriptSession(h, ag, ag.Snapshot()), nil
-	})
-	in.DefFn("sb/goals", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/goals", a, 0, 0); err != nil {
-			return nil, err
-		}
-		by := map[string]lisp.Vector{}
-		var names []string
-		for _, ag := range h.Agents() {
-			s := ag.Snapshot()
-			if g := s.Meta.Goal; g != "" {
-				if _, ok := by[g]; !ok {
-					names = append(names, g)
-				}
-				by[g] = append(by[g], scriptSession(h, ag, s))
-			}
-		}
-		sort.Strings(names)
-		out := lisp.Vector{}
-		for _, n := range names {
-			spent := 0.0
-			for _, s := range by[n] {
-				c, _ := s.(*lisp.Map).Get(lisp.Keyword("cost"))
-				f, _ := c.(float64)
-				spent += f
-			}
-			out = append(out, lisp.MapOf(lisp.Keyword("name"), n, lisp.Keyword("done"), h.GoalDone(n), lisp.Keyword("spent"), spent, lisp.Keyword("sessions"), by[n]))
-		}
-		return out, nil
-	})
-	in.DefFn("sb/target", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/target", a, 0, 0); err != nil {
-			return nil, err
-		}
-		if sh.dry() {
-			return nil, nil
-		}
-		ag := sh.target()
-		if ag == nil || ag == h.Dispatcher || !scoped(ag) {
-			return nil, nil
-		}
-		return scriptSession(h, ag, ag.Snapshot()), nil
-	})
-	in.DefFn("sb/defcommand", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/defcommand", a, 2, 3); err != nil {
-			return nil, err
-		}
-		name, ok := a[0].(string)
-		if !ok || !commandName.MatchString(name) || name == "cleanup" {
-			return nil, fmt.Errorf("sb/defcommand needs a name of lowercase letters, digits and dashes, not %s", lisp.Pr(a[0]))
-		}
-		doc := ""
-		var args []string
-		if len(a) == 3 {
-			opts, ok := a[1].(*lisp.Map)
-			if !ok {
-				return nil, fmt.Errorf("sb/defcommand takes a name, an optional {:doc \"...\" :args [:a :b]} map and a function")
-			}
-			d, _ := opts.Get(lisp.Keyword("doc"))
-			doc = lisp.Str(d)
-			if v, _ := opts.Get(lisp.Keyword("args")); v != nil {
-				list, ok := v.(lisp.Vector)
-				if !ok || len(list) == 0 || len(list) > 5 {
-					return nil, fmt.Errorf("sb/defcommand :args takes a vector of one to five keywords")
-				}
-				for _, x := range list {
-					args = append(args, lisp.Str(scriptName(x)))
-				}
-			}
-		}
-		if err := sh.register(in, "command", name, doc, a[len(a)-1]); err != nil {
-			return nil, err
-		}
-		sh.loading.regs[len(sh.loading.regs)-1].args = args
-		return nil, nil
-	})
-	in.DefFn("sb/bind", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/bind", a, 3, 3); err != nil {
-			return nil, err
-		}
-		spec, ok1 := a[0].(string)
-		label, ok2 := a[1].(string)
-		if !ok1 || !ok2 || strings.TrimSpace(label) == "" {
-			return nil, fmt.Errorf("sb/bind takes a key such as \"mod+shift+a\", a label and a function")
-		}
-		combo, err := scriptCombo(spec)
-		if err != nil {
-			return nil, err
-		}
-		return nil, sh.register(in, "key", combo, label, a[2])
-	})
-	in.DefFn("sb/badge", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/badge", a, 2, 2); err != nil {
-			return nil, err
-		}
-		name, err := keywordArg("sb/badge", a[0])
-		if err != nil {
-			return nil, err
-		}
-		return nil, sh.register(in, "badge", name, "", a[1])
-	})
-	in.DefFn("sb/on", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/on", a, 2, 2); err != nil {
-			return nil, err
-		}
-		name, err := keywordArg("sb/on", a[0])
-		if err != nil {
-			return nil, err
-		}
-		if _, ok := scriptEvents[name]; !ok {
-			return nil, fmt.Errorf("sb/on has no event :%s; the events are %s", name, keywordList(scriptEvents))
-		}
-		return nil, sh.register(in, "on", name, "", a[1])
-	})
-	in.DefFn("sb/before", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/before", a, 2, 2); err != nil {
-			return nil, err
-		}
-		name, err := keywordArg("sb/before", a[0])
-		if err != nil {
-			return nil, err
-		}
-		if _, ok := scriptFilters[name]; !ok {
-			return nil, fmt.Errorf("sb/before has no filter :%s; the filters are %s", name, keywordList(scriptFilters))
-		}
-		return nil, sh.register(in, "before", name, "", a[1])
-	})
-	in.DefFn("sb/deny", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/deny", a, 0, 1); err != nil {
-			return nil, err
-		}
-		why := "no reason given"
-		if len(a) == 1 && lisp.Str(a[0]) != "" {
-			why = lisp.Str(a[0])
-		}
-		return &denial{clip(oneLine(why), 300)}, nil
-	})
-	in.DefFn("sb/act", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/act", a, 1, 2); err != nil {
-			return nil, err
-		}
-		name, err := keywordArg("sb/act", a[0])
-		if err != nil {
-			return nil, err
-		}
-		name = strings.ReplaceAll(name, "-", "_")
-		kind, ok := uiscript.Actions[name]
-		if !ok {
-			return nil, fmt.Errorf("sb/act has no action :%s", name)
-		}
-		if (name == "allow" || name == "always") && (sh.call == nil || !sh.call.gesture) {
-			return nil, fmt.Errorf("sb/act :%s works only from a key or a command you run; a script cannot allow a prompt on its own", name)
-		}
-		act := uiscript.Action{Action: name}
-		switch kind {
-		case uiscript.ArgSession:
-			if len(a) < 2 {
-				return nil, fmt.Errorf("sb/act :%s needs a session", name)
-			}
-			ag, err := sh.agentArg("sb/act", a[1])
-			if err != nil {
-				return nil, err
-			}
-			act.Session = ag.Snapshot().Meta.ID
-		case uiscript.ArgGoal:
-			if len(a) < 2 {
-				return nil, fmt.Errorf("sb/act :%s needs a goal name", name)
-			}
-			act.Goal = lisp.Str(a[1])
-		}
-		if sh.dry() {
-			return nil, nil
-		}
-		if v := sh.actView(); v != nil {
-			v.s.Update(func() { uiDo(v, h, act) })
-		}
-		return nil, nil
-	})
-	in.DefFn("sb/toast!", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/toast!", a, 1, 1); err != nil {
-			return nil, err
-		}
-		text := clip(strings.TrimSpace(lisp.Str(a[0])), 400)
-		if text == "" || sh.dry() {
-			return nil, nil
-		}
-		if v := sh.actView(); v != nil {
-			v.s.Update(func() { v.toast(text) })
-		}
-		return nil, nil
-	})
-	in.DefFn("sb/notify!", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/notify!", a, 1, 2); err != nil {
-			return nil, err
-		}
-		title, body := "Switchboard", lisp.Str(a[0])
-		if len(a) == 2 {
-			title, body = lisp.Str(a[0]), lisp.Str(a[1])
-		} else if m, ok := a[0].(*lisp.Map); ok {
-			for _, k := range m.Keys() {
-				if n := lisp.Str(scriptName(k)); n != "title" && n != "body" {
-					return nil, fmt.Errorf("sb/notify! takes {:title ... :body ...}; a notification cannot open a session, so :%s is not supported", n)
-				}
-			}
-			title, body = mapStr(m, "title"), mapStr(m, "body")
-		}
-		if sh.dry() {
-			return nil, nil
-		}
-		sh.mu.Lock()
-		ok := allowRate(&sh.notes, 6, time.Minute)
-		sh.mu.Unlock()
-		if !ok {
-			return nil, fmt.Errorf("sb/notify! is limited to 6 a minute")
-		}
-		go h.postOS(clip(oneLine(title), 80), clip(oneLine(body), 240))
-		return nil, nil
-	})
-	in.DefFn("sb/send!", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/send!", a, 2, 2); err != nil {
-			return nil, err
-		}
-		ag, err := sh.agentArg("sb/send!", a[0])
-		if err != nil {
-			return nil, err
-		}
-		text := strings.TrimSpace(lisp.Str(a[1]))
-		switch {
-		case text == "":
-			return nil, fmt.Errorf("sb/send! needs text")
-		case strings.HasPrefix(text, "[switchboard]"):
-			return nil, fmt.Errorf("sb/send! cannot send a message that starts with [switchboard]")
-		case len(text) > 20000:
-			return nil, fmt.Errorf("sb/send! text is %d bytes; the limit is 20000", len(text))
-		}
-		if sh.dry() {
-			return nil, nil
-		}
-		sh.mu.Lock()
-		ok := allowRate(&sh.sends, 10, time.Minute)
-		if ok {
-			sh.caused[ag.Snapshot().Meta.ID] = sh.call.file
-		}
-		sh.mu.Unlock()
-		if !ok {
-			return nil, fmt.Errorf("sb/send! is limited to 10 messages a minute")
-		}
-		origin := scriptOrigin(sh.call.file)
-		go func() {
-			ag.SendFrom(text, origin)
-			h.report(ag, "got a message from the user's script "+strings.TrimPrefix(origin, "script:"))
-		}()
-		return nil, nil
-	})
-	logLine := func(in *lisp.Interp, a []any) (any, error) {
-		parts := make([]string, len(a))
-		for i, x := range a {
-			parts[i] = lisp.Str(x)
-		}
-		log.Printf("script %s: %s", in.CallPos(), clip(strings.Join(parts, " "), 2000))
-		return nil, nil
-	}
-	in.DefFn("sb/log", logLine)
-	in.DefFn("println", logLine)
+	lib := scriptLib{sh, env}
+	lib.define(
+		builtin{"sb/sessions", lib.sessions},
+		builtin{"sb/session", lib.session},
+		builtin{"sb/goals", lib.goals},
+		builtin{"sb/target", lib.target},
+		builtin{"sb/defcommand", lib.defcommand},
+		builtin{"sb/bind", lib.bind},
+		builtin{"sb/badge", lib.badge},
+		builtin{"sb/on", lib.on},
+		builtin{"sb/before", lib.before},
+		builtin{"sb/deny", lib.deny},
+		builtin{"sb/act", lib.act},
+		builtin{"sb/toast!", lib.toast},
+		builtin{"sb/notify!", lib.notify},
+		builtin{"sb/send!", lib.send},
+		builtin{"sb/log", lib.logLine},
+		builtin{"println", lib.logLine},
+	)
 	sh.installWork(env)
 	sh.installMore(env)
 	sh.installSlots(env)
 	sh.installRead(env)
+}
+
+type scriptLib struct {
+	sh  *scriptHost
+	env *scriptEnv
+}
+
+type builtin struct {
+	name string
+	call func(*lisp.Interp, []any) (any, error)
+}
+
+func (lib scriptLib) define(list ...builtin) {
+	for _, b := range list {
+		lib.env.in.DefFn(b.name, b.call)
+	}
+}
+
+func (lib scriptLib) scoped(ag *Agent) bool {
+	return lib.env.repo == nil || lib.env.repo.owns(ag.meta())
+}
+
+func (lib scriptLib) sessions(in *lisp.Interp, a []any) (any, error) {
+	h := lib.sh.h
+	if err := nargs("sb/sessions", a, 0, 1); err != nil {
+		return nil, err
+	}
+	var match *lisp.Map
+	if len(a) == 1 && a[0] != nil {
+		m, ok := a[0].(*lisp.Map)
+		if !ok {
+			return nil, fmt.Errorf("sb/sessions takes a map of fields to match")
+		}
+		match = m
+	}
+	out := lisp.Vector{}
+	for _, ag := range h.Agents() {
+		if !lib.scoped(ag) {
+			continue
+		}
+		s := scriptSession(h, ag.row())
+		if match == nil || !slices.ContainsFunc(match.Keys(), func(k any) bool {
+			want, _ := match.Get(k)
+			got, _ := s.Get(k)
+			return !lisp.Equal(want, got)
+		}) {
+			out = append(out, s)
+		}
+	}
+	return out, in.Charge(len(out) * 20)
+}
+
+func (lib scriptLib) session(_ *lisp.Interp, a []any) (any, error) {
+	sh, h := lib.sh, lib.sh.h
+	if err := nargs("sb/session", a, 1, 1); err != nil {
+		return nil, err
+	}
+	ag, err := sh.agentArg("sb/session", a[0])
+	if err != nil || !lib.scoped(ag) {
+		return nil, nil
+	}
+	return scriptSession(h, ag.row()), nil
+}
+
+func (lib scriptLib) goals(_ *lisp.Interp, a []any) (any, error) {
+	h := lib.sh.h
+	if err := nargs("sb/goals", a, 0, 0); err != nil {
+		return nil, err
+	}
+	by := map[string]lisp.Vector{}
+	var names []string
+	for _, ag := range h.Agents() {
+		s := ag.row()
+		if g := s.Meta.Goal; g != "" {
+			if _, ok := by[g]; !ok {
+				names = append(names, g)
+			}
+			by[g] = append(by[g], scriptSession(h, s))
+		}
+	}
+	sort.Strings(names)
+	out := lisp.Vector{}
+	for _, n := range names {
+		spent := 0.0
+		for _, s := range by[n] {
+			c, _ := s.(*lisp.Map).Get(lisp.Keyword("cost"))
+			f, _ := c.(float64)
+			spent += f
+		}
+		out = append(out, lisp.MapOf(lisp.Keyword("name"), n, lisp.Keyword("done"), h.GoalDone(n), lisp.Keyword("spent"), spent, lisp.Keyword("sessions"), by[n]))
+	}
+	return out, nil
+}
+
+func (lib scriptLib) target(_ *lisp.Interp, a []any) (any, error) {
+	sh, h := lib.sh, lib.sh.h
+	if err := nargs("sb/target", a, 0, 0); err != nil {
+		return nil, err
+	}
+	if sh.dry() {
+		return nil, nil
+	}
+	ag := sh.target()
+	if ag == nil || ag == h.Dispatcher || !lib.scoped(ag) {
+		return nil, nil
+	}
+	return scriptSession(h, ag.row()), nil
+}
+
+func (lib scriptLib) defcommand(in *lisp.Interp, a []any) (any, error) {
+	sh := lib.sh
+	if err := nargs("sb/defcommand", a, 2, 3); err != nil {
+		return nil, err
+	}
+	name, ok := a[0].(string)
+	if !ok || !commandName.MatchString(name) || name == "cleanup" {
+		return nil, fmt.Errorf("sb/defcommand needs a name of lowercase letters, digits and dashes, not %s", lisp.Pr(a[0]))
+	}
+	doc := ""
+	var args []string
+	if len(a) == 3 {
+		opts, ok := a[1].(*lisp.Map)
+		if !ok {
+			return nil, fmt.Errorf("sb/defcommand takes a name, an optional {:doc \"...\" :args [:a :b]} map and a function")
+		}
+		d, _ := opts.Get(lisp.Keyword("doc"))
+		doc = lisp.Str(d)
+		if v, _ := opts.Get(lisp.Keyword("args")); v != nil {
+			list, ok := v.(lisp.Vector)
+			if !ok || len(list) == 0 || len(list) > 5 {
+				return nil, fmt.Errorf("sb/defcommand :args takes a vector of one to five keywords")
+			}
+			for _, x := range list {
+				args = append(args, lisp.Str(scriptName(x)))
+			}
+		}
+	}
+	if err := sh.register(in, "command", name, doc, a[len(a)-1]); err != nil {
+		return nil, err
+	}
+	sh.loading.regs[len(sh.loading.regs)-1].args = args
+	return nil, nil
+}
+
+func (lib scriptLib) bind(in *lisp.Interp, a []any) (any, error) {
+	sh := lib.sh
+	if err := nargs("sb/bind", a, 3, 3); err != nil {
+		return nil, err
+	}
+	spec, ok1 := a[0].(string)
+	label, ok2 := a[1].(string)
+	if !ok1 || !ok2 || strings.TrimSpace(label) == "" {
+		return nil, fmt.Errorf("sb/bind takes a key such as \"mod+shift+a\", a label and a function")
+	}
+	combo, err := scriptCombo(spec)
+	if err != nil {
+		return nil, err
+	}
+	return nil, sh.register(in, "key", combo, label, a[2])
+}
+
+func (lib scriptLib) badge(in *lisp.Interp, a []any) (any, error) {
+	sh := lib.sh
+	if err := nargs("sb/badge", a, 2, 2); err != nil {
+		return nil, err
+	}
+	name, err := keywordArg("sb/badge", a[0])
+	if err != nil {
+		return nil, err
+	}
+	return nil, sh.register(in, "badge", name, "", a[1])
+}
+
+func (lib scriptLib) on(in *lisp.Interp, a []any) (any, error) {
+	sh := lib.sh
+	if err := nargs("sb/on", a, 2, 2); err != nil {
+		return nil, err
+	}
+	name, err := keywordArg("sb/on", a[0])
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := scriptEvents[name]; !ok {
+		return nil, fmt.Errorf("sb/on has no event :%s; the events are %s", name, keywordList(scriptEvents))
+	}
+	return nil, sh.register(in, "on", name, "", a[1])
+}
+
+func (lib scriptLib) before(in *lisp.Interp, a []any) (any, error) {
+	sh := lib.sh
+	if err := nargs("sb/before", a, 2, 2); err != nil {
+		return nil, err
+	}
+	name, err := keywordArg("sb/before", a[0])
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := scriptFilters[name]; !ok {
+		return nil, fmt.Errorf("sb/before has no filter :%s; the filters are %s", name, keywordList(scriptFilters))
+	}
+	return nil, sh.register(in, "before", name, "", a[1])
+}
+
+func (lib scriptLib) deny(_ *lisp.Interp, a []any) (any, error) {
+	if err := nargs("sb/deny", a, 0, 1); err != nil {
+		return nil, err
+	}
+	why := "no reason given"
+	if len(a) == 1 && lisp.Str(a[0]) != "" {
+		why = lisp.Str(a[0])
+	}
+	return &denial{clip(driver.OneLine(why), 300)}, nil
+}
+
+func (lib scriptLib) act(_ *lisp.Interp, a []any) (any, error) {
+	sh, h := lib.sh, lib.sh.h
+	if err := nargs("sb/act", a, 1, 2); err != nil {
+		return nil, err
+	}
+	name, err := keywordArg("sb/act", a[0])
+	if err != nil {
+		return nil, err
+	}
+	name = strings.ReplaceAll(name, "-", "_")
+	kind, ok := uiscript.Actions[name]
+	if !ok {
+		return nil, fmt.Errorf("sb/act has no action :%s", name)
+	}
+	if (name == "allow" || name == "always") && (sh.call == nil || !sh.call.gesture) {
+		return nil, fmt.Errorf("sb/act :%s works only from a key or a command you run; a script cannot allow a prompt on its own", name)
+	}
+	act := uiscript.Action{Action: name}
+	switch kind {
+	case uiscript.ArgSession:
+		if len(a) < 2 {
+			return nil, fmt.Errorf("sb/act :%s needs a session", name)
+		}
+		ag, err := sh.agentArg("sb/act", a[1])
+		if err != nil {
+			return nil, err
+		}
+		act.Session = ag.meta().ID
+	case uiscript.ArgGoal:
+		if len(a) < 2 {
+			return nil, fmt.Errorf("sb/act :%s needs a goal name", name)
+		}
+		act.Goal = lisp.Str(a[1])
+	}
+	if sh.dry() {
+		return nil, nil
+	}
+	if v := sh.actView(); v != nil {
+		v.s.Update(func() { uiDo(v, h, act) })
+	}
+	return nil, nil
+}
+
+func (lib scriptLib) toast(_ *lisp.Interp, a []any) (any, error) {
+	sh := lib.sh
+	if err := nargs("sb/toast!", a, 1, 1); err != nil {
+		return nil, err
+	}
+	text := clip(strings.TrimSpace(lisp.Str(a[0])), 400)
+	if text == "" || sh.dry() {
+		return nil, nil
+	}
+	if v := sh.actView(); v != nil {
+		v.s.Update(func() { v.toast(text) })
+	}
+	return nil, nil
+}
+
+func (lib scriptLib) notify(_ *lisp.Interp, a []any) (any, error) {
+	sh, h := lib.sh, lib.sh.h
+	if err := nargs("sb/notify!", a, 1, 2); err != nil {
+		return nil, err
+	}
+	title, body := "Switchboard", lisp.Str(a[0])
+	if len(a) == 2 {
+		title, body = lisp.Str(a[0]), lisp.Str(a[1])
+	} else if m, ok := a[0].(*lisp.Map); ok {
+		for _, k := range m.Keys() {
+			if n := lisp.Str(scriptName(k)); n != "title" && n != "body" {
+				return nil, fmt.Errorf("sb/notify! takes {:title ... :body ...}; a notification cannot open a session, so :%s is not supported", n)
+			}
+		}
+		title, body = mapStr(m, "title"), mapStr(m, "body")
+	}
+	if sh.dry() {
+		return nil, nil
+	}
+	sh.mu.Lock()
+	ok := allowRate(&sh.notes, 6, time.Minute)
+	sh.mu.Unlock()
+	if !ok {
+		return nil, fmt.Errorf("sb/notify! is limited to 6 a minute")
+	}
+	go h.postOS(clip(driver.OneLine(title), 80), clip(driver.OneLine(body), 240))
+	return nil, nil
+}
+
+func (lib scriptLib) send(_ *lisp.Interp, a []any) (any, error) {
+	sh, h := lib.sh, lib.sh.h
+	if err := nargs("sb/send!", a, 2, 2); err != nil {
+		return nil, err
+	}
+	ag, err := sh.agentArg("sb/send!", a[0])
+	if err != nil {
+		return nil, err
+	}
+	text := strings.TrimSpace(lisp.Str(a[1]))
+	switch {
+	case text == "":
+		return nil, fmt.Errorf("sb/send! needs text")
+	case strings.HasPrefix(text, "[switchboard]"):
+		return nil, fmt.Errorf("sb/send! cannot send a message that starts with [switchboard]")
+	case len(text) > 20000:
+		return nil, fmt.Errorf("sb/send! text is %d bytes; the limit is 20000", len(text))
+	}
+	if sh.dry() {
+		return nil, nil
+	}
+	sh.mu.Lock()
+	ok := allowRate(&sh.sends, 10, time.Minute)
+	if ok {
+		sh.caused[ag.meta().ID] = sh.call.file
+	}
+	sh.mu.Unlock()
+	if !ok {
+		return nil, fmt.Errorf("sb/send! is limited to 10 messages a minute")
+	}
+	origin := scriptOrigin(sh.call.file)
+	go func() {
+		ag.SendFrom(text, origin)
+		h.report(ag, "got a message from the user's script "+strings.TrimPrefix(origin, "script:"))
+	}()
+	return nil, nil
+}
+
+func (lib scriptLib) logLine(in *lisp.Interp, a []any) (any, error) {
+	parts := make([]string, len(a))
+	for i, x := range a {
+		parts[i] = lisp.Str(x)
+	}
+	log.Printf("script %s: %s", in.CallPos(), clip(strings.Join(parts, " "), 2000))
+	return nil, nil
 }
 
 func keywordList(m map[string]string) string {

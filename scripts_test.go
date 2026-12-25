@@ -104,6 +104,26 @@ func TestLoadErrorKeepsOld(t *testing.T) {
 	}
 }
 
+func TestPollSeesScriptEdits(t *testing.T) {
+	h, sh := scriptHub(t, `(sb/defcommand "hi" (fn [] nil))`)
+	settle := func() {
+		sh.poll()
+		scriptWaitFor(sh, func() bool { return true })
+	}
+	settle()
+	if items := sh.menu(); len(items) != 1 || items[0].name != "hi" {
+		t.Fatalf("an unchanged file gave %+v", items)
+	}
+	path := filepath.Join(filepath.Dir(h.path), scriptInit)
+	if err := os.WriteFile(path, []byte(`(sb/defcommand "goodbye" (fn [] nil))`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	if items := sh.menu(); len(items) != 1 || items[0].name != "goodbye" {
+		t.Fatalf("an edit on disk gave %+v", items)
+	}
+}
+
 func TestScriptRules(t *testing.T) {
 	h, sh := scriptHub(t, `
 (sb/defcommand "ok" (fn [] (sb/act :allow "nope")))
@@ -182,6 +202,28 @@ func TestStoreAndOnce(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(h.path), scriptStoreFile)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestUnreadableStoreIsKept(t *testing.T) {
+	h, sh := scriptHub(t, `(sb/defcommand "s" (fn [] (sb/put! :k 1)))`)
+	dir := filepath.Dir(h.path)
+	damaged := `{"init.clj": {":towel": "42"`
+	if err := os.WriteFile(filepath.Join(dir, scriptStoreFile), []byte(damaged), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	scriptWaitFor(sh, func() error {
+		_, err := sh.invoke(sh.env, sh.env.find("command", "s"), budgetHandler, &scriptCall{})
+		return err
+	})
+	kept := false
+	files, _ := os.ReadDir(dir)
+	for _, f := range files {
+		b, _ := os.ReadFile(filepath.Join(dir, f.Name()))
+		kept = kept || string(b) == damaged
+	}
+	if !kept {
+		t.Fatal("the unreadable store was overwritten")
 	}
 }
 

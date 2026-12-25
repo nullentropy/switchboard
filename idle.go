@@ -45,7 +45,7 @@ func (g *idleGate) wait(now time.Time) (time.Duration, bool) {
 
 type idleFX struct {
 	gate   idleGate
-	veil   *caution.Node
+	veil   *caution.VeilNode
 	scene  idleScene
 	timer  *time.Timer
 	gen    int
@@ -60,7 +60,7 @@ type idleStage struct {
 }
 
 type idleScene interface {
-	node() *caution.Node
+	node() caution.Node
 	retint(set Settings)
 	stop()
 }
@@ -159,7 +159,7 @@ func (v *View) showIdle() {
 		v.body.Add(v.idle.veil)
 	}
 	v.idle.asking = true
-	ask := func(n *caution.Node, dst *idleRect) {
+	ask := func(n caution.Node, dst *idleRect) {
 		n.Bounds(func(x, y, w, h float64) { *dst = idleRect{x, y, w, h}; got() })
 	}
 	ask(v.body, &body)
@@ -171,14 +171,14 @@ func (v *View) showIdle() {
 
 const idleSpots = 6
 
-func (v *View) idleTargets() []*caution.Node {
-	var lists [][]*caution.Node
+func (v *View) idleTargets() []caution.Node {
+	var lists [][]caution.Node
 	for _, s := range v.sections {
 		if s.shown {
-			lists = append(lists, s.body.Children())
+			lists = append(lists, kidsOf(s.body))
 		}
 	}
-	var out []*caution.Node
+	var out []caution.Node
 	for i := 0; len(out) < 2*idleSpots; i++ {
 		added := false
 		for _, l := range lists {

@@ -169,8 +169,7 @@ func (m *mcpServer) themeCall(name string, args map[string]any) (string, error) 
 		for _, k := range keys {
 			tokens = append(tokens, map[string]string{"token": k, "color": cur[k], "paints": tokenRoles[k]})
 		}
-		b, _ := json.MarshalIndent(map[string]any{"current": set.Theme, "themes": themeNames(set), "tokens": tokens}, "", "  ")
-		return string(b), nil
+		return jsonIndented(map[string]any{"current": set.Theme, "themes": themeNames(set), "tokens": tokens})
 	case "save_theme":
 		title, _ := args["name"].(string)
 		base, _ := args["base"].(string)
@@ -194,7 +193,10 @@ func (m *mcpServer) themeCall(name string, args map[string]any) (string, error) 
 		case string:
 			data = []byte(t)
 		case map[string]any:
-			data, _ = json.Marshal(t)
+			var err error
+			if data, err = json.Marshal(t); err != nil {
+				return "", err
+			}
 		default:
 			return "", fmt.Errorf("theme is required: the JSON from export_theme")
 		}

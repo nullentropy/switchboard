@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"switchboard/driver"
 	"switchboard/host"
 	"switchboard/repo"
 )
@@ -42,13 +43,13 @@ func (h *Hub) SendRepo(on, localDir, remoteDir string) error {
 	}
 	branch, _ := local.Branch(top)
 	if branch == "" {
-		branch = "switchboard/sent-" + newID()[:8]
+		branch = "switchboard/sent-" + driver.NewID()[:8]
 		if _, err := local.Git(top, nil, "branch", branch, "HEAD"); err != nil {
 			return err
 		}
 		defer local.Git(top, nil, "branch", "-D", branch)
 	}
-	ref := "refs/switchboard/send/" + newID()[:8]
+	ref := "refs/switchboard/send/" + driver.NewID()[:8]
 	cp, err := local.Checkpoint(top, ref)
 	if err != nil {
 		return fmt.Errorf("snapshot the working tree: %w", err)
@@ -121,7 +122,7 @@ func (h *Hub) localClone(m Meta) (string, bool) {
 }
 
 func (h *Hub) FetchBranch(a *Agent) (string, error) {
-	s := a.Snapshot()
+	s := a.Status()
 	m := s.Meta
 	if m.Host == "" {
 		return "", errors.New("this session runs on " + here)
@@ -149,9 +150,9 @@ func (h *Hub) FetchBranch(a *Agent) (string, error) {
 	tracking := "refs/remotes/" + trackingName(clone, m.Host) + "/" + branch
 	done := func(dest string) string {
 		if dest == tracking {
-			return fmt.Sprintf("Fetched %s from %s into %s as %s. Your own %s is checked out or has commits the host lacks, so it was left alone.", branch, m.Host, shortPath(clone), strings.TrimPrefix(dest, "refs/remotes/"), branch)
+			return fmt.Sprintf("Fetched %s from %s into %s as %s. Your own %s is checked out or has commits the host lacks, so it was left alone.", branch, m.Host, driver.ShortPath(clone), strings.TrimPrefix(dest, "refs/remotes/"), branch)
 		}
-		return fmt.Sprintf("Fetched %s from %s into %s as %s.", branch, m.Host, shortPath(clone), branch)
+		return fmt.Sprintf("Fetched %s from %s into %s as %s.", branch, m.Host, driver.ShortPath(clone), branch)
 	}
 	checkedOut := branchCheckedOut(clone, branch)
 	if _, err := local.Git(clone, nil, "cat-file", "-e", tip+"^{commit}"); err == nil {

@@ -3,14 +3,14 @@ package main
 import (
 	"slices"
 	"strings"
-	"time"
+	"switchboard/attach"
 )
 
 const maxDraftSave = 32 << 10
 
 type Draft struct {
 	Text   string
-	Images []Image
+	Images []attach.Image
 }
 
 func (d Draft) empty() bool { return strings.TrimSpace(d.Text) == "" && len(d.Images) == 0 }
@@ -70,18 +70,8 @@ func (h *Hub) saveDraftsSoon(old string, d Draft) {
 	if d.empty() {
 		d.Text = ""
 	}
-	if old == d.Text || h.path == "" {
-		return
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.draftSave == nil {
-		h.draftSave = time.AfterFunc(time.Second, func() {
-			h.mu.Lock()
-			h.draftSave = nil
-			h.mu.Unlock()
-			h.save()
-		})
+	if old != d.Text {
+		h.save()
 	}
 }
 

@@ -40,8 +40,7 @@ func (m *mcpServer) spriteCall(name string, args map[string]any) (string, error)
 			for i := range frames {
 				frames[i] = spriteText(sp, i)
 			}
-			b, _ := json.MarshalIndent(map[string]any{"name": title, "still": sp.still, "frames": frames}, "", "  ")
-			return string(b), nil
+			return jsonIndented(map[string]any{"name": title, "still": sp.still, "frames": frames})
 		}
 		var palette []map[string]string
 		for _, ch := range []byte(spriteLetters) {
@@ -54,11 +53,10 @@ func (m *mcpServer) spriteCall(name string, args map[string]any) (string, error)
 			_, builtin := builtinSprite(n)
 			list = append(list, map[string]any{"name": n, "builtin": builtin, "on": slices.Contains(on, n)})
 		}
-		b, _ := json.MarshalIndent(map[string]any{
+		return jsonIndented(map[string]any{
 			"width": spriteW, "height": spriteH, "maxFrames": maxSpriteFrames, "frameMs": busyFrame.Milliseconds(),
 			"transparent": " ", "palette": palette, "sprites": list,
-		}, "", "  ")
-		return string(b), nil
+		})
 	case "save_sprite":
 		raw, _ := args["frames"].([]any)
 		title, def, err := buildSprite(title, raw, args["still"])
@@ -76,7 +74,10 @@ func (m *mcpServer) spriteCall(name string, args map[string]any) (string, error)
 		case string:
 			data = []byte(t)
 		case map[string]any:
-			data, _ = json.Marshal(t)
+			var err error
+			if data, err = json.Marshal(t); err != nil {
+				return "", err
+			}
 		default:
 			return "", fmt.Errorf("sprite is required: the JSON from export_sprite")
 		}

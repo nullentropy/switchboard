@@ -9,6 +9,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"switchboard/driver"
+	"switchboard/repo"
 )
 
 const (
@@ -39,12 +42,12 @@ const (
 )
 
 func insertAt(dir string, after, at int, text string) Entry {
-	lines := []diffLine{
-		{kind: ' ', old: at - 1, new: at - 1, text: fmt.Sprintf("entry %d: Mostly harmless.", after)},
-		{kind: '+', new: at, text: text},
-		{kind: ' ', old: at, new: at + 1, text: fmt.Sprintf("entry %d: Mostly harmless.", after+1)},
+	lines := []repo.DiffLine{
+		{Kind: ' ', Old: at - 1, New: at - 1, Text: fmt.Sprintf("entry %d: Mostly harmless.", after)},
+		{Kind: '+', New: at, Text: text},
+		{Kind: ' ', Old: at, New: at + 1, Text: fmt.Sprintf("entry %d: Mostly harmless.", after+1)},
 	}
-	return Entry{Kind: EntryTool, Tool: "Edit", Rev: 1, Diff: []fileDiff{editFile(filepath.Join(dir, guidePath), lines)}}
+	return Entry{Kind: EntryTool, Tool: "Edit", Rev: 1, Diff: []repo.FileDiff{repo.EditFile(filepath.Join(dir, guidePath), lines)}}
 }
 
 func shiftedGuide(t *testing.T) (*Hub, *Agent, string) {
@@ -60,9 +63,9 @@ func shiftedGuide(t *testing.T) (*Hub, *Agent, string) {
 	h := newHub(map[string]string{"claude": "/usr/bin/false"}, filepath.Join(settledDir(t), "state.json"))
 	zaphod := wallSession(t, h, Meta{Title: "Zaphod", Cwd: dir, Repo: dir})
 	zaphod.Meta.Checkpoints = []string{mustCheckpoint(t, dir, zaphod.Meta.ID)}
-	var header []diffLine
+	var header []repo.DiffLine
 	for i := 1; i <= shiftBy; i++ {
-		header = append(header, diffLine{kind: '+', new: i, text: fmt.Sprintf("header %d: Don't Panic.", i)})
+		header = append(header, repo.DiffLine{Kind: '+', New: i, Text: fmt.Sprintf("header %d: Don't Panic.", i)})
 	}
 	zaphod.Entries = []Entry{
 		{Kind: EntryUser, Text: "Add Vogon."},
@@ -70,21 +73,21 @@ func shiftedGuide(t *testing.T) (*Hub, *Agent, string) {
 		{Kind: EntryUser, Text: "Add Babel."},
 		insertAt(dir, 60, 62, xAfter),
 		{Kind: EntryUser, Text: "Add the header."},
-		{Kind: EntryTool, Tool: "Edit", Rev: 1, Diff: []fileDiff{editFile(filepath.Join(dir, guidePath), header)}},
+		{Kind: EntryTool, Tool: "Edit", Rev: 1, Diff: []repo.FileDiff{repo.EditFile(filepath.Join(dir, guidePath), header)}},
 	}
 	write(guideFile(0, true, true))
 	return h, zaphod, dir
 }
 
-func hunkWith(t *testing.T, lines []diffLine, text string) (int, int) {
+func hunkWith(t *testing.T, lines []repo.DiffLine, text string) (int, int) {
 	t.Helper()
 	for i, l := range lines {
-		if l.kind == '@' {
+		if l.Kind == '@' {
 			end := i + 1
-			for end < len(lines) && lines[end].kind != '@' {
+			for end < len(lines) && lines[end].Kind != '@' {
 				end++
 			}
-			if slices.ContainsFunc(lines[i:end], func(l diffLine) bool { return l.kind == '+' && l.text == text }) {
+			if slices.ContainsFunc(lines[i:end], func(l repo.DiffLine) bool { return l.Kind == '+' && l.Text == text }) {
 				return i, end - 1
 			}
 		}
@@ -93,17 +96,17 @@ func hunkWith(t *testing.T, lines []diffLine, text string) (int, int) {
 	return 0, 0
 }
 
-func TestAConversationMarkFollowsItsHunkWhenLinesShift(t *testing.T) {
+func TestMarkFollowsShiftedHunk(t *testing.T) {
 	h, zaphod, dir := shiftedGuide(t)
 	c := h.computeFor(zaphod)
-	lo, hi := hunkWith(t, c.files[0].lines, yAfter)
-	talk, err := h.StartTalk(zaphod, "Critique", "", guidePath, c.files[0].lines[lo:hi+1])
+	lo, hi := hunkWith(t, c.files[0].Lines, yAfter)
+	talk, err := h.StartTalk(zaphod, "Critique", "", guidePath, c.files[0].Lines[lo:hi+1])
 	if err != nil {
 		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(dir, guidePath), []byte(guideFile(shiftBy, true, true)), 0o644)
 	c = h.computeFor(zaphod)
-	lines := c.files[0].lines
+	lines := c.files[0].Lines
 	ylo, yhi := hunkWith(t, lines, yAfter)
 	xlo, xhi := hunkWith(t, lines, xAfter)
 	if got := talksOn(h, zaphod, guidePath, lines, ylo, yhi); !slices.Contains(got, talk) {
@@ -124,12 +127,12 @@ func TestAConversationMarkFollowsItsHunkWhenLinesShift(t *testing.T) {
 	}
 }
 
-func TestTheRequestBehindAShiftedHunkIsTheEditThatMadeIt(t *testing.T) {
+func TestShiftedHunkRequest(t *testing.T) {
 	h, zaphod, dir := shiftedGuide(t)
 	os.WriteFile(filepath.Join(dir, guidePath), []byte(guideFile(shiftBy, true, true)), 0o644)
 	c := h.computeFor(zaphod)
-	lo, hi := hunkWith(t, c.files[0].lines, yAfter)
-	talk, err := h.StartTalk(zaphod, "Explain", "", guidePath, c.files[0].lines[lo:hi+1])
+	lo, hi := hunkWith(t, c.files[0].Lines, yAfter)
+	talk, err := h.StartTalk(zaphod, "Explain", "", guidePath, c.files[0].Lines[lo:hi+1])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,11 +141,11 @@ func TestTheRequestBehindAShiftedHunkIsTheEditThatMadeIt(t *testing.T) {
 	}
 }
 
-func TestDismissedNotesArePlacedWithoutHoldingTheSessionLock(t *testing.T) {
+func TestDismissedNotesNoLock(t *testing.T) {
 	h, zaphod, dir := driveSession(t, "Zaphod")
 	mustAnnotate(t, zaphod, noteArgs("path", drivePath, "start", 10.0, "note", minutesWhy))
 	zaphod.DismissNote(onlyNote(t, zaphod).ID)
-	c := computeChanges("", dir, zaphod.Snapshot().Meta.Checkpoints, changeLimits)
+	c := computeChanges("", dir, zaphod.Snapshot().Meta.Checkpoints, repo.ChangeLimits, repo.Known{})
 
 	real, err := exec.LookPath("git")
 	if err != nil {
@@ -186,7 +189,7 @@ func TestDismissedNotesArePlacedWithoutHoldingTheSessionLock(t *testing.T) {
 	}
 }
 
-func TestAPathInsideADeletedFolderResolves(t *testing.T) {
+func TestPathInDeletedFolder(t *testing.T) {
 	_, zaphod, dir := driveSession(t, "Zaphod")
 	link := filepath.Join(t.TempDir(), "heart-of-gold")
 	if err := os.Symlink(dir, link); err != nil {
@@ -201,7 +204,7 @@ func TestAPathInsideADeletedFolderResolves(t *testing.T) {
 	}
 }
 
-func TestATalkOnAHunkPastTheShownRowsOfALongEditFindsThatEdit(t *testing.T) {
+func TestTalkOnHunkPastRows(t *testing.T) {
 	dir := testRepo(t)
 	os.MkdirAll(filepath.Join(dir, "guide"), 0o755)
 	os.WriteFile(filepath.Join(dir, guidePath), []byte(guideFile(0, false, false)), 0o644)
@@ -212,13 +215,13 @@ func TestATalkOnAHunkPastTheShownRowsOfALongEditFindsThatEdit(t *testing.T) {
 	for i := 1; i <= 25; i++ {
 		header = append(header, fmt.Sprintf("+header %d: Don't Panic.", i))
 	}
-	edit := claudePatchDiff(map[string]any{"filePath": filepath.Join(dir, guidePath), "structuredPatch": []any{
+	edit := driver.ClaudePatchDiff(map[string]any{"filePath": filepath.Join(dir, guidePath), "structuredPatch": []any{
 		map[string]any{"oldStart": 1.0, "oldLines": 1.0, "newStart": 1.0, "newLines": 26.0, "lines": header},
 		map[string]any{"oldStart": 50.0, "oldLines": 2.0, "newStart": 75.0, "newLines": 3.0,
 			"lines": []any{" entry 50: Mostly harmless.", "+" + yAfter, " entry 51: Mostly harmless."}},
 	}})
-	if len(edit[0].lines) > inlineDiffMax+1 {
-		t.Fatalf("the shown rows were not cut: %d", len(edit[0].lines))
+	if len(edit[0].Lines) > repo.InlineDiffMax+1 {
+		t.Fatalf("the shown rows were not cut: %d", len(edit[0].Lines))
 	}
 	zaphod.Entries = []Entry{
 		{Kind: EntryUser, Text: "Add the header and Vogon."},
@@ -231,8 +234,8 @@ func TestATalkOnAHunkPastTheShownRowsOfALongEditFindsThatEdit(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(dir, guidePath), []byte(b.String()+guideFile(0, true, false)), 0o644)
 	c := h.computeFor(zaphod)
-	lo, hi := hunkWith(t, c.files[0].lines, yAfter)
-	talk, err := h.StartTalk(zaphod, "Critique", "", guidePath, c.files[0].lines[lo:hi+1])
+	lo, hi := hunkWith(t, c.files[0].Lines, yAfter)
+	talk, err := h.StartTalk(zaphod, "Critique", "", guidePath, c.files[0].Lines[lo:hi+1])
 	if err != nil {
 		t.Fatal(err)
 	}

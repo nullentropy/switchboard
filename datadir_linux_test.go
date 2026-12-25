@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestLinuxWorktreesLiveInTheXDGDataDirectory(t *testing.T) {
+func TestLinuxWorktreesInXDGDir(t *testing.T) {
 	t.Setenv("HOME", "/home/arthur")
 	t.Setenv("XDG_DATA_HOME", "")
 	if got := worktreeHome(""); got != filepath.Join("/home/arthur", ".local", "share", "switchboard", "worktrees") {

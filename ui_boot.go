@@ -46,7 +46,7 @@ func (h *Hub) bootUI(skip bool) {
 		h.uiStarts++
 	}
 	h.mu.Unlock()
-	h.save()
+	h.saveNow()
 }
 
 func (h *Hub) uiStarted() {

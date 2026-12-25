@@ -18,7 +18,7 @@ type doneGoal struct {
 	preview  []caution.Span
 }
 
-func (s Snapshot) lastActive() time.Time {
+func (s Status) lastActive() time.Time {
 	if s.LastAt.After(s.Meta.Created) {
 		return s.LastAt
 	}
@@ -46,7 +46,7 @@ func (v *View) doneGoals() []doneGoal {
 		g.cost.add(t.snap)
 		if at := t.snap.lastActive(); g.sessions == 1 || at.After(latest[name]) {
 			latest[name] = at
-			g.preview = oneLineSpans(markdownSpans(lastReply(t.snap.Entries)))
+			g.preview = t.snap.replySpans()
 		}
 	}
 	out := make([]doneGoal, 0, len(list))
@@ -101,17 +101,17 @@ func (v *View) openDoneGoals() {
 	if v.doneScreen == nil {
 		v.doneList = caution.VStack().Gap(8).Pad(wallPad).Align("stretch").
 			Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
-		v.doneScreen = caution.Panel().Bg("$bg").Anchor(fill()).Kids(caution.DockPanel().Anchor(fill()).Kids(
-			caution.Panel().Dock("top").H(56).Kids(
+		v.doneScreen = caution.Panel().Bg("$bg").Anchor(fill()).Kids(caution.Dock().Anchor(fill()).Kids(
+			caution.Panel().Dock("top").Height(56).Kids(
 				caution.HStack().Gap(12).Align("center").Anchor(caution.A{Left: px(wallPad), CenterY: px(0)}).Kids(
 					caution.Button("Back").Tip("Back to the wall (Esc)").OnClick(v.closeDoneGoals),
 					icon(icCheck, 16, "$inkDim"),
 					caution.Label("Done goals").FontSize(15).Weight(650),
 				),
-				caution.Panel().H(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Bottom: px(0)}),
+				caution.Panel().Height(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Bottom: px(0)}),
 			),
 			caution.Panel().Kids(
-				caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) {}),
+				caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) {}),
 				caution.Scroll().Anchor(fill()).Kids(v.doneList),
 			),
 		))
@@ -161,12 +161,12 @@ func (v *View) drawDoneGoals() {
 		if len(preview) == 0 {
 			preview, color = plainSpans("No reply yet"), "$inkFaint"
 		}
-		v.doneList.Add(caution.Panel().H(60).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Clips().Kids(
+		v.doneList.Add(caution.Panel().Height(60).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Clips().Kids(
 			caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(name+"  ·  Show this goal's sessions on the wall").
-				OnPick(func(_, _ float64, _ *caution.Node) { v.showDoneGoal(name) }),
+				OnPick(func(_, _ float64, _ caution.Node) { v.showDoneGoal(name) }),
 			caution.HStack().Gap(12).Align("center").Anchor(caution.A{Left: px(16), Right: px(12), CenterY: px(0)}).Kids(
 				icon(icCheck, 15, "$inkFaint"),
-				caution.VStack().Gap(4).Fill(1).Clips().Kids(
+				caution.VStack().Gap(4).Grow(1).Clips().Kids(
 					caution.Label(clip(name, 60)).FontSize(14).Weight(620),
 					previewText(preview, v.openLink).FontSize(12).Color(color),
 				),

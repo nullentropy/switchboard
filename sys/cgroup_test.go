@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func TestAContainerIsJudgedByItsCgroupLimits(t *testing.T) {
+func TestContainerUsesCgroupLimits(t *testing.T) {
 	dir := t.TempDir()
 	CgroupRoot = dir
 	t.Cleanup(func() { CgroupRoot = "/sys/fs/cgroup" })
@@ -35,7 +35,7 @@ func TestAContainerIsJudgedByItsCgroupLimits(t *testing.T) {
 	}
 }
 
-func TestAContainerWithOnlyAMemoryLimitKeepsTheHostsCPUAndIgnoresPageCache(t *testing.T) {
+func TestMemoryOnlyLimitKeepsHostCPU(t *testing.T) {
 	dir := t.TempDir()
 	CgroupRoot = dir
 	t.Cleanup(func() { CgroupRoot = "/sys/fs/cgroup" })
@@ -61,7 +61,7 @@ func TestAContainerWithOnlyAMemoryLimitKeepsTheHostsCPUAndIgnoresPageCache(t *te
 	}
 }
 
-func TestAContainerUsingAllOfAFractionalCPULimitIsOverloaded(t *testing.T) {
+func TestFractionalCPULimitOverload(t *testing.T) {
 	dir := t.TempDir()
 	CgroupRoot = dir
 	t.Cleanup(func() { CgroupRoot = "/sys/fs/cgroup" })

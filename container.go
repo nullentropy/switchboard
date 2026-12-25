@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"io"
-	"strings"
-	"time"
 
 	"switchboard/host"
 	"switchboard/hostd"
@@ -29,23 +27,4 @@ func (h *Hub) containerHost(c HostConfig) (host.Host, error) {
 	hh := hostd.NewHost(c.Name, d, "", dial)
 	hh.IdleKill = c.quietLimit()
 	return hh, nil
-}
-
-func isContainer(on string) bool {
-	if on == "" {
-		return false
-	}
-	hh, ok := hosts.get(on).(*hostd.Host)
-	if !ok {
-		return false
-	}
-	_, docker := hh.Base.(*host.Docker)
-	return docker
-}
-
-func runsAsRoot(on string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	out, err := host.Output(ctx, hosts.get(on), host.Cmd{Argv: []string{"id", "-u"}})
-	return err == nil && strings.TrimSpace(string(out)) == "0"
 }

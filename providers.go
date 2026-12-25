@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"switchboard/driver"
 	"time"
 )
 
@@ -29,14 +30,14 @@ func providerOf(m Meta) string {
 	return m.Provider
 }
 
-func driverFor(p string) driver {
+func driverFor(p string) driver.Driver {
 	switch p {
 	case "codex":
-		return &codexDriver{}
+		return &driver.Codex{}
 	case "gemini":
-		return &geminiDriver{}
+		return &driver.Gemini{}
 	}
-	return claudeDriver{}
+	return driver.Claude{}
 }
 
 func (h *Hub) bin(provider string) string {

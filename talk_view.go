@@ -5,15 +5,16 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"switchboard/repo"
 
 	caution "github.com/nullentropy/caution"
 )
 
-func (f *focusView) discuss(file string, lines []diffLine) {
+func (f *focusView) discuss(file string, lines []repo.DiffLine) {
 	v, a := f.v, f.a
 	role := 1
 	errL := caution.Label("").FontSize(12).Color("$stFail")
-	text := caution.Textarea("").Rows(3).Placeholder("Anything to add (optional)")
+	text := caution.TextArea("").Rows(3).Placeholder("Anything to add (optional)")
 	text.OnInput(func(string) { errL.SetText("") })
 	pick := caution.Select(talkRoles, role).Tip("What the conversation does").OnSelect(func(i int) {
 		role = i
@@ -27,10 +28,10 @@ func (f *focusView) discuss(file string, lines []diffLine) {
 	ab.New, ab.Old = spans(lines)
 	where := path.Base(file) + aboutSpan(ab)
 	v.showDialog(caution.Dialog("Discuss this change").CardSize(540, 300).Kids(
-		caution.Label("Starts a read-only "+providerName(a.Snapshot().Meta.Provider)+" session about "+where+
+		caution.Label("Starts a read-only "+providerName(a.meta().Provider)+" session about "+where+
 			", with the change, its notes and the request behind it. It shows on the wall beside this session.").
 			FontSize(13).Color("$inkDim").Wrap().Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)}),
-		pick.W(160).Anchor(caution.A{Left: px(20), Top: px(78)}),
+		pick.Width(160).Anchor(caution.A{Left: px(20), Top: px(78)}),
 		text.Anchor(caution.A{Left: px(20), Right: px(20), Top: px(118), Bottom: px(70)}),
 		errL.Anchor(caution.A{Left: px(20), Right: px(220), Bottom: px(28)}),
 		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(20)}).Kids(
@@ -50,7 +51,7 @@ func (f *focusView) discuss(file string, lines []diffLine) {
 							return
 						}
 						v.closeDialog()
-						v.select_(talk)
+						v.selectSession(talk)
 						v.openFocus(talk)
 					})
 				}()
@@ -60,23 +61,23 @@ func (f *focusView) discuss(file string, lines []diffLine) {
 }
 
 func (f *focusView) openTalk(t *Agent) {
-	f.v.select_(t)
+	f.v.selectSession(t)
 	f.v.openFocus(t)
 }
 
-func (f *focusView) talkActions(file string, all []diffLine, lo, hi int) []rowAction {
+func (f *focusView) talkActions(file string, all []repo.DiffLine, lo, hi int) []rowAction {
 	lines := all[lo : hi+1]
 	acts := []rowAction{{"Discuss", func() { f.discuss(file, lines) }}}
 	if ts := talksOn(f.v.hub, f.a, file, all, lo, hi); len(ts) > 0 {
 		t := ts[len(ts)-1]
-		acts = append(acts, rowAction{"Open " + t.Snapshot().Meta.About.Role, func() { f.openTalk(t) }})
+		acts = append(acts, rowAction{"Open " + t.meta().About.Role, func() { f.openTalk(t) }})
 	}
 	return acts
 }
 
-func hunkAt(lines []diffLine, i int) []diffLine {
+func hunkAt(lines []repo.DiffLine, i int) []repo.DiffLine {
 	end := i + 1
-	for end < len(lines) && lines[end].kind != '@' {
+	for end < len(lines) && lines[end].Kind != '@' {
 		end++
 	}
 	return lines[i:end]
@@ -88,16 +89,16 @@ func (p *changesPane) hunkActions(i int) []rowAction {
 		return nil
 	}
 	fd := p.c.files[fi]
-	if i >= len(fd.lines) || fd.lines[i].kind != '@' {
+	if i >= len(fd.Lines) || fd.Lines[i].Kind != '@' {
 		return nil
 	}
-	return p.f.talkActions(fd.path, fd.lines, i, i+len(hunkAt(fd.lines, i))-1)
+	return p.f.talkActions(fd.Path, fd.Lines, i, i+len(hunkAt(fd.Lines, i))-1)
 }
 
-func (p *changesPane) selected(lines []diffLine) {
+func (p *changesPane) selected(lines []repo.DiffLine) {
 	p.selBar.Clear()
 	if len(lines) == 0 {
-		p.selBar.W(0)
+		p.selBar.Width(0)
 		return
 	}
 	label := fmt.Sprintf("Discuss %d selected lines", len(lines))
@@ -105,14 +106,14 @@ func (p *changesPane) selected(lines []diffLine) {
 		label = "Discuss the selected line"
 	}
 	file := p.sel
-	p.selBar.W(textW(label, 13, false) + textW("Clear", 13, false) + 90).Kids(
+	p.selBar.Width(textW(label, 13, false) + textW("Clear", 13, false) + 90).Kids(
 		caution.HStack().Gap(8).Pad(8).Align("center").Anchor(fill()).Kids(
 			caution.Button(label).Primary().OnClick(func() { p.f.discuss(file, lines) }),
 			caution.Button("Clear").OnClick(func() { p.dv.clearSelection(); p.selected(nil) }),
 		))
 }
 
-func (f *focusView) talkHeader(s Snapshot) []*caution.Node {
+func (f *focusView) talkHeader(s Status) []caution.Node {
 	about := s.Meta.About
 	if about == nil {
 		return nil
@@ -120,7 +121,7 @@ func (f *focusView) talkHeader(s Snapshot) []*caution.Node {
 	name := "the original session"
 	orig := f.v.hub.agentByID(about.Session)
 	if orig != nil {
-		name = clip(orig.Snapshot().Meta.Title, 24)
+		name = clip(orig.meta().Title, 24)
 	}
 	send := caution.Button("Send to " + name).Tip("Send this conversation's last reply to the session that made the change").
 		OnClick(func() {
@@ -132,7 +133,7 @@ func (f *focusView) talkHeader(s Snapshot) []*caution.Node {
 		})
 	back := caution.Button("See the change").Tip(about.Path + aboutSpan(about) + " in " + name).OnClick(func() {
 		if o := f.v.hub.agentByID(about.Session); o != nil {
-			f.v.select_(o)
+			f.v.selectSession(o)
 			f.v.showFocus(o)
 			if f.v.focus != nil && f.v.focus.chg != nil {
 				f.v.focus.chg.openAt(about.Path)
@@ -141,29 +142,29 @@ func (f *focusView) talkHeader(s Snapshot) []*caution.Node {
 		}
 		f.say("The session that made the change is gone.")
 	})
-	return []*caution.Node{
-		caution.Label("Read-only").FontSize(12).Color("$inkFaint").W(labelW("Read-only", 12, 0)),
-		back.W(textW("See the change", 13, false) + 28),
-		send.W(textW("Send to "+name, 13, false) + 28),
+	return []caution.Node{
+		caution.Label("Read-only").FontSize(12).Color("$inkFaint").Width(labelW("Read-only", 12, 0)),
+		back.Width(textW("See the change", 13, false) + 28),
+		send.Width(textW("Send to "+name, 13, false) + 28),
 	}
 }
 
 func (f *focusView) repoPath(file string) string {
 	if c, ok := f.v.hub.changesOf(f.a); ok && c.top != "" {
-		if ps := diffPaths(c.top, f.a.Snapshot().Meta.Cwd, file); len(ps) > 0 {
+		if ps := diffPaths(c.top, f.a.meta().Cwd, file); len(ps) > 0 {
 			return ps[0]
 		}
 	}
 	return file
 }
 
-func inlineFileAt(ds []fileDiff, src int) int {
+func inlineFileAt(ds []repo.FileDiff, src int) int {
 	at := 0
 	for i, d := range ds {
 		if len(ds) > 1 {
 			at++
 		}
-		at += len(d.lines)
+		at += len(d.Lines)
 		if src < at {
 			return i
 		}
@@ -171,12 +172,12 @@ func inlineFileAt(ds []fileDiff, src int) int {
 	return len(ds) - 1
 }
 
-func (f *focusView) inlineTalks(e Entry, dv *diffView) *caution.Node {
+func (f *focusView) inlineTalks(e Entry, dv *diffView) *caution.StackNode {
 	acts := []rowAction{{"Discuss", func() {
 		sel := dv.selection()
 		if len(sel) == 0 {
 			d := e.Diff[0]
-			f.discuss(f.repoPath(d.path), d.lines)
+			f.discuss(f.repoPath(d.Path), d.Lines)
 			return
 		}
 		lo := min(dv.sel[0], dv.sel[1])
@@ -184,7 +185,7 @@ func (f *focusView) inlineTalks(e Entry, dv *diffView) *caution.Node {
 			lo++
 		}
 		d := e.Diff[inlineFileAt(e.Diff, dv.refs[min(lo, len(dv.refs)-1)].src)]
-		f.discuss(f.repoPath(d.path), sel)
+		f.discuss(f.repoPath(d.Path), sel)
 	}}}
 	es := f.a.Snapshot().Entries
 	k := slices.IndexFunc(es, func(x Entry) bool { return len(x.Diff) > 0 && &x.Diff[0] == &e.Diff[0] })
@@ -194,16 +195,16 @@ func (f *focusView) inlineTalks(e Entry, dv *diffView) *caution.Node {
 		}
 		if ts := talksOnEdit(f.v.hub, f.a, es, k, d); len(ts) > 0 {
 			t := ts[len(ts)-1]
-			acts = append(acts, rowAction{"Open " + t.Snapshot().Meta.About.Role, func() { f.openTalk(t) }})
+			acts = append(acts, rowAction{"Open " + t.meta().About.Role, func() { f.openTalk(t) }})
 			break
 		}
 	}
 	row := caution.HStack().Gap(4)
 	for _, a := range acts {
 		run := a.run
-		row.Add(caution.Panel().H(20).W(textW(a.label, 12, false)+8).Kids(
+		row.Add(caution.Panel().Height(20).Width(textW(a.label, 12, false)+8).Kids(
 			caution.Label(a.label).FontSize(12).Color("$accent").Anchor(caution.A{Left: px(4), Right: px(4), CenterY: px(0)}),
-			caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(a.label+" this change").OnPick(func(_, _ float64, _ *caution.Node) { run() }),
+			caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(a.label+" this change").OnPick(func(_, _ float64, _ caution.Node) { run() }),
 		))
 	}
 	return row

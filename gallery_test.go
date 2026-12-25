@@ -23,7 +23,7 @@ func galleryFile(t *testing.T, dir, rel string, v map[string]any) {
 	}
 }
 
-func TestTheGalleryIndexOnlyTakesCheckedFiles(t *testing.T) {
+func TestGalleryIndexChecksFiles(t *testing.T) {
 	colors := map[string]any{}
 	for k, c := range themes["Amber"] {
 		colors[k] = c
@@ -64,7 +64,7 @@ func TestTheGalleryIndexOnlyTakesCheckedFiles(t *testing.T) {
 	}
 }
 
-func TestTheAppSkipsGalleryEntriesItCannotUse(t *testing.T) {
+func TestAppSkipsBadGalleryEntries(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Write([]byte(`{"themes": [{"id": "ok", "name": "Ok", "author": "a", "colors": {"bg": "#000000"}}, {"id": "bad", "name": "Bad", "colors": {"glow": "#000000"}}],
 			"animations": [{"id": "rocket", "name": "rocket", "frames": [["#"]]}], "badges": []}`))

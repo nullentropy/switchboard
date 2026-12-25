@@ -5,11 +5,11 @@ import caution "github.com/nullentropy/caution"
 type sessionTerm struct{}
 
 type termPane struct {
-	chip *caution.Node
+	chip *caution.PanelNode
 	w    float64
 }
 
-func newTermPane(*focusView) *termPane { return &termPane{chip: caution.Panel().H(28).W(0)} }
+func newTermPane(*focusView) *termPane { return &termPane{chip: caution.Panel().Height(28).Width(0)} }
 
 func (p *termPane) isOpen() bool { return false }
 

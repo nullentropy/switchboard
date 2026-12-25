@@ -27,13 +27,14 @@ serve() {
 	port=$((port + 1))
 	"$work/switchboard" -demo -addr "127.0.0.1:$port" >>"$work/server.log" 2>&1 &
 	sleep 1
-	t=""
+	t="" fp=""
 	for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-		t=$(grep -o "http://127.0.0.1:$port/?token=[0-9a-f]*" "$work/server.log" | tail -1)
-		[ -n "$t" ] && break
+		t=$(grep -o "https://127.0.0.1:$port/?token=[0-9a-f]*" "$work/server.log" | tail -1)
+		fp=$(awk -v at="https://127.0.0.1:$port/" 'index($0, at) { seen = 1; next } seen && /fingerprint/ { print $NF; exit }' "$work/server.log")
+		[ -n "$t" ] && [ -n "$fp" ] && break
 		sleep 0.2
 	done
-	"$work/tokenproxy" -listen "127.0.0.1:$((port + 100))" -target "$t" 2>>"$work/server.log" &
+	"$work/tokenproxy" -listen "127.0.0.1:$((port + 100))" -target "$t" -fingerprint "$fp" 2>>"$work/server.log" &
 	sleep 0.3
 	url="ws://127.0.0.1:$((port + 100))/ws"
 }

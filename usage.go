@@ -1,13 +1,13 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
 	"slices"
 	"sort"
 	"strings"
+	"switchboard/driver"
 	"time"
 
 	caution "github.com/nullentropy/caution"
@@ -48,6 +48,7 @@ func (h *Hub) setLimits(provider string, fn func(*Limits)) {
 	l.Read = time.Now()
 	h.limits[provider] = l
 	delete(h.limitWhy, provider)
+	h.readUsageAtReset(l.Read)
 	h.mu.Unlock()
 	if changed {
 		go h.each(func(v *View) { v.limitsChanged() })
@@ -70,122 +71,21 @@ func sameLimits(a, b map[string]Limits) bool {
 	return maps.EqualFunc(a, b, Limits.same)
 }
 
-func unixTime(v any) time.Time {
-	if f, ok := v.(float64); ok && f > 0 {
-		return time.Unix(int64(f), 0)
-	}
-	return time.Time{}
-}
-
-func claudeLimits(h *Hub, key string, m map[string]any) {
-	info, _ := m["rate_limit_info"].(map[string]any)
-	wins, _ := info["unifiedWindows"].(map[string]any)
-	if wins == nil {
-		return
-	}
-	h.setLimits(key, func(l *Limits) {
-		if w, ok := wins["five_hour"].(map[string]any); ok {
-			if u, ok := w["utilization"].(float64); ok {
-				l.Five, l.HasFive = math.Round(u*1000)/10, true
-			}
-			if t := unixTime(w["resetsAt"]); !t.IsZero() {
-				l.FiveResets = t
-			}
+func (h *Hub) applyLimits(key string, l driver.Limits) {
+	h.setLimits(key, func(x *Limits) {
+		if l.Five != nil {
+			x.Five, x.HasFive = *l.Five, true
 		}
-		if w, ok := wins["seven_day"].(map[string]any); ok {
-			if u, ok := w["utilization"].(float64); ok {
-				l.Week, l.HasWeek = math.Round(u*1000)/10, true
-			}
-			if t := unixTime(w["resetsAt"]); !t.IsZero() {
-				l.WeekResets = t
-			}
+		if !l.FiveResets.IsZero() {
+			x.FiveResets = l.FiveResets
+		}
+		if l.Week != nil {
+			x.Week, x.HasWeek = *l.Week, true
+		}
+		if !l.WeekResets.IsZero() {
+			x.WeekResets = l.WeekResets
 		}
 	})
-}
-
-func claudeContext(a *Agent, msg map[string]any) {
-	u, _ := msg["usage"].(map[string]any)
-	if u == nil {
-		return
-	}
-	n := 0
-	for _, k := range []string{"input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"} {
-		if f, ok := u[k].(float64); ok {
-			n += int(f)
-		}
-	}
-	if n > 0 {
-		a.ctxUsed = n
-	}
-}
-
-func claudeWindow(a *Agent, m map[string]any) {
-	mu, _ := m["modelUsage"].(map[string]any)
-	most := -1.0
-	for _, v := range mu {
-		e, _ := v.(map[string]any)
-		in, _ := e["inputTokens"].(float64)
-		cr, _ := e["cacheReadInputTokens"].(float64)
-		cc, _ := e["cacheCreationInputTokens"].(float64)
-		if w, ok := e["contextWindow"].(float64); ok && in+cr+cc > most {
-			most = in + cr + cc
-			a.ctxWindow = int(w)
-		}
-	}
-}
-
-func codexLimits(h *Hub, key string, raw json.RawMessage) {
-	type window struct {
-		UsedPercent *float64 `json:"usedPercent"`
-		Mins        int      `json:"windowDurationMins"`
-		ResetsAt    int64    `json:"resetsAt"`
-	}
-	var r struct {
-		RateLimits struct {
-			Primary   *window `json:"primary"`
-			Secondary *window `json:"secondary"`
-		} `json:"rateLimits"`
-	}
-	if json.Unmarshal(raw, &r) != nil {
-		return
-	}
-	h.setLimits(key, func(l *Limits) {
-		for i, w := range []*window{r.RateLimits.Primary, r.RateLimits.Secondary} {
-			if w == nil || w.UsedPercent == nil {
-				continue
-			}
-			week := w.Mins > 24*60 || (w.Mins == 0 && i == 1)
-			var reset time.Time
-			if w.ResetsAt > 0 {
-				reset = time.Unix(w.ResetsAt, 0)
-			}
-			if week {
-				l.Week, l.HasWeek = *w.UsedPercent, true
-				if !reset.IsZero() {
-					l.WeekResets = reset
-				}
-			} else {
-				l.Five, l.HasFive = *w.UsedPercent, true
-				if !reset.IsZero() {
-					l.FiveResets = reset
-				}
-			}
-		}
-	})
-}
-
-func codexContext(a *Agent, params map[string]any) bool {
-	tu, _ := params["tokenUsage"].(map[string]any)
-	last, _ := tu["last"].(map[string]any)
-	total, ok := last["totalTokens"].(float64)
-	if !ok {
-		return false
-	}
-	a.ctxUsed = int(total)
-	if w, ok := tu["modelContextWindow"].(float64); ok && w > 0 {
-		a.ctxWindow = int(w)
-	}
-	return true
 }
 
 func ctxPercent(used, window int) (int, bool) {
@@ -202,7 +102,14 @@ func ctxText(used, window int) string {
 	return ""
 }
 
-func (v *View) limitsChanged() { v.s.Update(v.drawLimits) }
+func (v *View) limitsChanged() {
+	v.s.Update(func() {
+		v.drawLimits()
+		if v.dialog != nil && v.dialog == v.limits.dialog {
+			v.showUsage()
+		}
+	})
+}
 
 func limitColor(p float64) string {
 	switch {
@@ -229,20 +136,22 @@ func limitBar(window string, used float64, resets, now time.Time) (float64, stri
 	return min(1, max(0, used/100)), tip
 }
 
-func limitMeter(label, window string, used float64, resets time.Time) *caution.Node {
+func limitMeter(label, window string, used float64, resets time.Time) *caution.StackNode {
 	g := newLimitGauge(label)
 	g.show(window, used, resets, time.Now())
 	return g.row
 }
 
 type limitGauge struct {
-	row, bar, fill, pct *caution.Node
+	row       *caution.StackNode
+	bar, fill *caution.PanelNode
+	pct       *caution.LabelNode
 }
 
 func newLimitGauge(label string) *limitGauge {
 	g := &limitGauge{
-		bar:  caution.Panel().W(limitBarW).H(5).Radius(2.5).Bg("$edgeSoft"),
-		fill: caution.Panel().H(5).Radius(2.5).Anchor(caution.A{Left: px(0), CenterY: px(0)}),
+		bar:  caution.Panel().Width(limitBarW).Height(5).Radius(2.5).Bg("$edgeSoft"),
+		fill: caution.Panel().Height(5).Radius(2.5).Anchor(caution.A{Left: px(0), CenterY: px(0)}),
 		pct:  caution.Label("").FontSize(11).Mono(),
 	}
 	g.row = caution.HStack().Gap(limitLabelGap).Align("center").Kids(
@@ -253,20 +162,12 @@ func newLimitGauge(label string) *limitGauge {
 func (g *limitGauge) show(window string, used float64, resets, now time.Time) {
 	fill, tip := limitBar(window, used, resets, now)
 	color := limitColor(used)
-	setChanged(g.row, "tip", tip)
-	setChanged(g.bar, "tip", tip)
+	g.row.Tip(tip)
+	g.bar.Tip(tip)
 	w := limitBarW * fill
 	setKid(g.bar, g.fill, w > 0)
-	setChanged(g.fill, "width", max(math.Round(w*2)/2, 2.5))
-	setChanged(g.fill, "bg", color)
-	setChanged(g.pct, "text", limitPct(used))
-	setChanged(g.pct, "color", color)
-}
-
-func setChanged(n *caution.Node, k string, v any) {
-	if n.Prop(k) != v {
-		n.SetProp(k, v)
-	}
+	g.fill.Width(max(math.Round(w*2)/2, 2.5)).Bg(color)
+	g.pct.SetText(limitPct(used)).Color(color)
 }
 
 func resetText(resets, now time.Time) string {
@@ -308,9 +209,9 @@ func (v *View) chipLabel() (string, float64) {
 
 func (v *View) measureChip() {
 	label, used := v.chipLabel()
-	v.chipW = textW(label, 12, false) + 2*controlPadX
+	v.limits.chipW = textW(label, 12, false) + 2*controlPadX
 	if used >= 0 {
-		v.chipW += limitBarW + textW(limitPct(used), 11, true) + 2*limitLabelGap
+		v.limits.chipW += limitBarW + textW(limitPct(used), 11, true) + 2*limitLabelGap
 	}
 }
 
@@ -319,33 +220,38 @@ type chipKey struct {
 	used, w float64
 }
 
-func (v *View) drawChip() *caution.Node {
+func (v *View) drawChip() *caution.PanelNode {
 	label, used := v.chipLabel()
-	key := chipKey{label, used, v.chipW}
-	if v.chip != nil && key == v.chipKey {
-		return v.chip
+	key := chipKey{label, used, v.limits.chipW}
+	if v.limits.chip != nil && key == v.limits.chipKey {
+		return v.limits.chip
 	}
-	v.chipKey = key
+	v.limits.chipKey = key
 	row := caution.HStack().Gap(limitLabelGap).Align("center").Anchor(caution.A{Left: px(controlPadX), CenterY: px(0)}).Kids(
 		caution.Label(label).FontSize(12).Color("$inkDim"))
 	tip := "Usage limits"
 	if used >= 0 {
 		fill, _ := limitBar("", used, time.Time{}, time.Now())
-		bar := caution.Panel().W(limitBarW).H(5).Radius(2.5).Bg("$edgeSoft")
+		bar := caution.Panel().Width(limitBarW).Height(5).Radius(2.5).Bg("$edgeSoft")
 		if w := limitBarW * fill; w > 0 {
-			bar.Add(caution.Panel().W(max(w, 2.5)).H(5).Radius(2.5).Bg(limitColor(used)).Anchor(caution.A{Left: px(0), CenterY: px(0)}))
+			bar.Add(caution.Panel().Width(max(w, 2.5)).Height(5).Radius(2.5).Bg(limitColor(used)).Anchor(caution.A{Left: px(0), CenterY: px(0)}))
 		}
 		row.Add(bar)
 		row.Add(caution.Label(limitPct(used)).FontSize(11).Mono().Color(limitColor(used)))
 	}
-	v.chip = caution.Panel().W(v.chipW).H(28).Radius(6).Bg("$panelAlt").Border("$edgeSoft", 1).Kids(
+	v.limits.chip = caution.Panel().Width(v.limits.chipW).Height(28).Radius(6).Bg("$panelAlt").Border("$edgeSoft", 1).Kids(
 		row,
-		caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(tip).OnPick(func(_, _ float64, _ *caution.Node) { v.openUsage() }),
+		caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(tip).OnPick(func(_, _ float64, _ caution.Node) { v.openUsage() }),
 	)
-	return v.chip
+	return v.limits.chip
 }
 
 func (v *View) openUsage() {
+	go v.hub.wantUsage()
+	v.showUsage()
+}
+
+func (v *View) showUsage() {
 	box := caution.VStack().Gap(12).Align("stretch").Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)})
 	h := 110.0
 	all := v.hub.Limits()
@@ -373,12 +279,14 @@ func (v *View) openUsage() {
 	}
 	v.showDialog(caution.Dialog("Usage").CardSize(380, h).Kids(box,
 		caution.Button("Done").Primary().Anchor(caution.A{Right: px(20), Bottom: px(16)}).OnClick(v.closeDialog)))
+	v.limits.dialog = v.dialog
 }
 
 type limitGroup struct {
-	name, noFive, noWeek *caution.Node
-	five, week           *limitGauge
-	cells                []*caution.Node
+	name           *caution.LabelNode
+	noFive, noWeek *caution.PanelNode
+	five, week     *limitGauge
+	cells          []caution.Node
 }
 
 type limitSize struct{ name, five, week float64 }
@@ -389,9 +297,9 @@ func newLimitGroup() *limitGroup {
 }
 
 func (g *limitGroup) show(key string, l Limits, now time.Time) limitSize {
-	setChanged(g.name, "text", limitName(key))
+	g.name.SetText(limitName(key))
 	size := limitSize{name: textW(limitName(key), 12, false)}
-	g.cells = []*caution.Node{g.name, g.noFive, g.noWeek}
+	g.cells = []caution.Node{g.name, g.noFive, g.noWeek}
 	if l.HasFive {
 		g.five.show("5-hour", l.Five, l.FiveResets, now)
 		g.cells[1] = g.five.row
@@ -453,7 +361,7 @@ func (v *View) drawLimits() {
 		if !ok || (!l.HasFive && !l.HasWeek) {
 			continue
 		}
-		g := v.limitDrawn[p]
+		g := v.limits.drawn[p]
 		if g == nil {
 			g = newLimitGroup()
 		}
@@ -461,22 +369,22 @@ func (v *View) drawLimits() {
 		sizes = append(sizes, g.show(p, l, now))
 		groups = append(groups, g)
 	}
-	v.limitDrawn = drawn
-	var cols []*caution.Node
+	v.limits.drawn = drawn
+	var cols []caution.Node
 	for i, col := range limitColumns(len(groups)) {
-		if i == len(v.limitColNodes) {
-			v.limitColNodes = append(v.limitColNodes, caution.Grid([]caution.GridCol{{}, {}, {}}).ColGap(limitGroupGap).RowGap(limitRowGap))
+		if i == len(v.limits.colNodes) {
+			v.limits.colNodes = append(v.limits.colNodes, caution.Grid([]caution.GridCol{{}, {}, {}}).ColGap(limitGroupGap).RowGap(limitRowGap))
 		}
-		var kids []*caution.Node
+		var kids []caution.Node
 		for _, j := range col {
 			kids = append(kids, groups[j].cells...)
 		}
-		setKids(v.limitColNodes[i], kids)
-		cols = append(cols, v.limitColNodes[i])
+		setKids(v.limits.colNodes[i], kids)
+		cols = append(cols, v.limits.colNodes[i])
 	}
 	w := limitsWidth(sizes)
-	moved := !slices.Equal(cols, v.limitCols) || w != v.limitsW
-	v.limitCols, v.limitsW = cols, w
+	moved := !slices.Equal(cols, v.limits.cols) || w != v.limits.width
+	v.limits.cols, v.limits.width = cols, w
 	if v.header == nil || v.s == nil {
 		return
 	}

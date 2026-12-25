@@ -171,7 +171,6 @@ func andList(xs []string) string {
 	return strings.Join(xs[:len(xs)-1], ", ") + " and " + xs[len(xs)-1]
 }
 
-// interrupted is not finished because a restart marks every mid-turn session interrupted
 func finished(s State) bool {
 	switch s {
 	case Done, Ended, Failed:
@@ -181,7 +180,7 @@ func finished(s State) bool {
 }
 
 func (h *Hub) openWork(a *Agent) string {
-	m := a.Snapshot().Meta
+	m := a.meta()
 	if m.Repo == "" {
 		return ""
 	}
@@ -219,8 +218,6 @@ func folderGone(m Meta) bool {
 	return errors.Is(err, fs.ErrNotExist)
 }
 
-// A shared checkout's work list includes every change since the session began,
-// most of them made by other sessions or by hand.
 func ownFiles(files []fileWork, mine map[string]bool) []fileWork {
 	var out []fileWork
 	for _, f := range files {
@@ -334,7 +331,7 @@ func (h *Hub) cleanupPlan() cleanPlan {
 		if a == h.Dispatcher {
 			continue
 		}
-		s := a.Snapshot()
+		s := a.Status()
 		list = append(list, cleanSession{a: a, title: s.Meta.Title, goal: s.Meta.Goal, finished: finished(s.State)})
 	}
 	rows := planCleanup(list)
@@ -377,7 +374,7 @@ func (h *Hub) cleanRows(rows []cleanRow, archive bool) string {
 			}
 			continue
 		}
-		m := a.Snapshot().Meta
+		m := a.meta()
 		drop := false
 		if m.Worktree != "" {
 			left, err := worktreeLeftovers(m)
@@ -390,17 +387,6 @@ func (h *Hub) cleanRows(rows []cleanRow, archive bool) string {
 		}
 	}
 	return cleanResult(archive, n, waiting)
-}
-
-func (h *Hub) cleanWall() string {
-	p := h.cleanupPlan()
-	var rows []cleanRow
-	for _, r := range p.rows {
-		if r.clear() {
-			rows = append(rows, r)
-		}
-	}
-	return h.cleanRows(rows, p.archive)
 }
 
 func cleanResult(archive bool, done, reflecting int) string {
@@ -417,7 +403,7 @@ func cleanResult(archive bool, done, reflecting int) string {
 }
 
 func (v *View) cleanUp() {
-	if v.cleanBusy {
+	if v.clean.busy {
 		return
 	}
 	status := caution.Label("Checking finished sessions for unfinished work…").FontSize(13).Color("$inkDim").Wrap().
@@ -475,8 +461,8 @@ func (v *View) showCleanPlan(p cleanPlan) {
 		row := caution.VStack().Gap(2).Align("stretch").Kids(
 			caution.Checkbox(label, picked[i]).OnToggle(func(b bool) { picked[i] = b; count() }))
 		for _, why := range r.reasons() {
-			row.Add(caution.HStack().Align("start").Kids(caution.Panel().W(26).H(1),
-				caution.Label(why).FontSize(12).Color("$stNeed").Wrap().Fill(1)))
+			row.Add(caution.HStack().Align("start").Kids(caution.Panel().Width(26).Height(1),
+				caution.Label(why).FontSize(12).Color("$stNeed").Wrap().Grow(1)))
 			height += 20
 		}
 		list.Add(row)
@@ -494,12 +480,12 @@ func (v *View) showCleanPlan(p cleanPlan) {
 			return
 		}
 		v.closeDialog()
-		v.cleanBusy = true
+		v.clean.busy = true
 		v.drawClean()
 		go func() {
 			msg := v.hub.cleanRows(rows, p.archive)
 			v.s.Update(func() {
-				v.cleanBusy = false
+				v.clean.busy = false
 				v.drawClean()
 				v.checkCleanup()
 				v.toast(msg)
@@ -516,23 +502,23 @@ func (v *View) showCleanPlan(p cleanPlan) {
 const cleanIconW = 28.0
 
 func (v *View) buildClean() {
-	v.cleanIcon = newMark(v.set, nil, icBroom, 14, "$inkDim")
-	v.cleanIcon.box.Anchor(caution.A{CenterX: px(0), CenterY: px(0)})
-	v.cleanPick = caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { v.cleanUp() })
-	v.cleanBtn = caution.Panel().W(cleanIconW).H(cleanIconW).Radius(7).Bg("$panelAlt").Border("$edgeSoft", 1).Kids(v.cleanIcon.box, v.cleanPick)
+	v.clean.icon = newMark(v.set, nil, icBroom, 14, "$inkDim")
+	v.clean.icon.box.Anchor(caution.A{CenterX: px(0), CenterY: px(0)})
+	v.clean.pick = caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { v.cleanUp() })
+	v.clean.btn = caution.Panel().Width(cleanIconW).Height(cleanIconW).Radius(7).Bg("$panelAlt").Border("$edgeSoft", 1).Kids(v.clean.icon.box, v.clean.pick)
 	v.drawClean()
 }
 
 func (v *View) drawClean() {
-	if v.cleanPick == nil {
+	if v.clean.pick == nil {
 		return
 	}
-	if v.cleanBusy {
-		v.cleanIcon.set(v.set, icLoader, "$stWork")
-		v.cleanPick.Tip("Cleaning up…")
+	if v.clean.busy {
+		v.clean.icon.set(v.set, icLoader, "$stWork")
+		v.clean.pick.Tip("Cleaning up…")
 	} else {
-		v.cleanIcon.set(v.set, icBroom, "$inkDim")
-		v.cleanPick.Tip("Clean up finished sessions")
+		v.clean.icon.set(v.set, icBroom, "$inkDim")
+		v.clean.pick.Tip("Clean up finished sessions")
 	}
 }
 
@@ -543,8 +529,8 @@ func (v *View) checkCleanup() {
 			list = append(list, cleanSession{title: t.snap.Meta.Title, goal: t.snap.Meta.Goal, finished: finished(t.state)})
 		}
 	}
-	if some := len(planCleanup(list)) > 0; some != v.cleanable {
-		v.cleanable = some
+	if some := len(planCleanup(list)) > 0; some != v.clean.ready {
+		v.clean.ready = some
 		v.fitHeader()
 	}
 }

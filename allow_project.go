@@ -10,7 +10,6 @@ import (
 	"slices"
 )
 
-// rules go to the main checkout so they outlive a worktree and reach later sessions there
 func projectSettingsPath(m Meta) string {
 	return filepath.Join(cmp.Or(m.Repo, m.Cwd), ".claude", "settings.local.json")
 }
@@ -57,7 +56,7 @@ func canAllowProject(m Meta, p *Pending) bool {
 
 func (a *Agent) AllowProject(p *Pending) error {
 	allow, dirs := projectRules(p)
-	if err := addProjectRules(projectSettingsPath(a.Snapshot().Meta), allow, dirs); err != nil {
+	if err := addProjectRules(projectSettingsPath(a.meta()), allow, dirs); err != nil {
 		return err
 	}
 	a.Answer(p.ReqID, true, true, nil)

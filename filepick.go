@@ -32,14 +32,14 @@ func (v *View) pickFile(title, name string, save bool, done func(path string)) {
 		lastPickDir = filepath.Dir(path)
 		done(path)
 	}
-	row := func(glyph, label, ink string, pick func()) *caution.Node {
-		r := caution.Panel().H(28).Radius(6)
+	row := func(glyph, label, ink string, pick func()) caution.Node {
+		r := caution.Panel().Height(28).Radius(6)
 		if glyph != "" {
 			r.Add(icon(glyph, 14, "$inkFaint").Anchor(caution.A{Left: px(8), CenterY: px(0)}))
 		}
 		return r.Kids(
 			caution.Label(label).FontSize(13).Color(ink).Anchor(caution.A{Left: px(30), CenterY: px(0)}),
-			caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { pick() }))
+			caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { pick() }))
 	}
 	var show func(string)
 	show = func(d string) {
@@ -78,7 +78,7 @@ func (v *View) pickFile(title, name string, save bool, done func(path string)) {
 			}
 		}
 		if len(folders)+len(files) == 0 {
-			list.Add(caution.Label("No folders or .json files here.").FontSize(12).Color("$inkFaint").H(28))
+			list.Add(caution.Label("No folders or .json files here.").FontSize(12).Color("$inkFaint").Height(28))
 		}
 	}
 
@@ -102,8 +102,8 @@ func (v *View) pickFile(title, name string, save bool, done func(path string)) {
 	}
 
 	bottom := 64.0
-	buttons := []*caution.Node{caution.Button("Cancel").OnClick(v.openSettings)}
-	kids := []*caution.Node{where.Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)})}
+	buttons := []caution.Node{caution.Button("Cancel").OnClick(v.openSettings)}
+	kids := []caution.Node{where.Anchor(caution.A{Left: px(20), Right: px(20), Top: px(16)})}
 	if save {
 		bottom = 108
 		field.OnSubmit(saveHere)

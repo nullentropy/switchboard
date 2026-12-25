@@ -17,7 +17,7 @@ func (h *Hub) notifyOS(event string, a *Agent, what string) {
 	if !platform.HasNotifications || slices.Contains(h.Settings().NotifyOff, event) {
 		return
 	}
-	title := a.Snapshot().Meta.Title
+	title := a.meta().Title
 	if a == h.Dispatcher {
 		title = "Dispatcher"
 	}

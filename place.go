@@ -191,7 +191,7 @@ func terminal(on, script string) string {
 }
 
 func reachable(a *Agent) error {
-	m := a.Snapshot().Meta
+	m := a.meta()
 	if m.Host == "" || hostState(m.Host) == host.Connected {
 		return nil
 	}

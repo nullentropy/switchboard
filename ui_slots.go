@@ -99,7 +99,7 @@ func uiRowOf(data map[string]any, a *Agent) map[string]any {
 	return nil
 }
 
-func (v *View) uiRenderSession(slot string, data map[string]any, a *Agent) (*caution.Node, error) {
+func (v *View) uiRenderSession(slot string, data map[string]any, a *Agent) (caution.Node, error) {
 	row := uiRowOf(data, a)
 	if row == nil {
 		return nil, fmt.Errorf("no data for session %q", a.Meta.Title)
@@ -107,15 +107,15 @@ func (v *View) uiRenderSession(slot string, data map[string]any, a *Agent) (*cau
 	return renderUI(v, v, v.uiSlot(slot), data, row)
 }
 
-func uiNotice(name, slot, err string) *caution.Node {
+func uiNotice(name, slot, err string) *caution.PanelNode {
 	text := fmt.Sprintf("The %s interface could not load, so the default shows: %s", name, err)
 	if slot != "" {
 		text = fmt.Sprintf("The %s interface's %s failed, so the default shows here: %s", name, uiSlotNames[slot], err)
 	}
-	return caution.Panel().H(28).Bg("$panelAlt").Radius(6).Border("$stFail", 1).Tip(text).NoFade().Kids(
+	return caution.Panel().Height(28).Bg("$panelAlt").Radius(6).Border("$stFail", 1).Tip(text).NoFade().Kids(
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(10), Right: px(10), CenterY: px(0)}).Kids(
 			icon(icFail, 12, "$stFail"),
-			caution.Label(text).FontSize(12).Color("$inkDim").Clips().Fill(1),
+			caution.Label(text).FontSize(12).Color("$inkDim").Clips().Grow(1),
 		))
 }
 
@@ -138,7 +138,8 @@ func (v *View) applyUI() {
 }
 
 func (v *View) mountHeader(data map[string]any) {
-	var note, head *caution.Node
+	var note *caution.PanelNode
+	var head caution.Node
 	switch {
 	case v.ui == nil:
 	case v.ui.err != "":
@@ -160,12 +161,12 @@ func (v *View) mountHeader(data map[string]any) {
 		v.uiHeadOn = false
 		v.uiHead.Remove()
 		v.uiHead = nil
-		stats := v.statsRow
+		var stats caution.Node = v.statsRow
 		if v.slim {
 			stats = v.compact
 		}
-		v.header.H(v.headerH(v.slim)).Kids(v.headBrand, stats, v.headRight)
-		v.uiPark.Clear()
+		v.header.Height(v.headerH(v.slim)).Kids(v.headBrand, stats, v.headRight)
+		v.uiHidden.Clear()
 		v.fitHeader()
 		return
 	}
@@ -174,10 +175,10 @@ func (v *View) mountHeader(data map[string]any) {
 	}
 	if !v.uiHeadOn {
 		v.uiHeadOn = true
-		v.uiPark.H(v.headerH(v.slim))
-		for _, n := range []*caution.Node{v.headBrand, v.statsRow, v.compact, v.headRight} {
+		v.uiHidden.Height(v.headerH(v.slim))
+		for _, n := range []caution.Node{v.headBrand, v.statsRow, v.compact, v.headRight} {
 			if n.Parent() == v.header {
-				v.uiPark.Add(n)
+				v.uiHidden.Add(n)
 			}
 		}
 	}
@@ -187,30 +188,31 @@ func (v *View) mountHeader(data map[string]any) {
 	}
 	v.uiHead = head
 	v.placeHeader()
-	v.header.H(h).Add(head)
+	v.header.Height(h).Add(head)
+	v.fitDialog()
 }
 
 func (v *View) mountEmpty(data map[string]any) {
-	old := v.empty
+	old := v.start.shown
 	on := old.Parent() != nil
 	old.Remove()
-	v.emptyGo.Remove()
-	want := v.emptyGo
+	v.start.built.Remove()
+	want := v.start.built
 	if slot := v.uiSlot("empty"); slot != nil {
 		if out, err := renderUI(v, v, slot, data, nil); err == nil {
 			want = caution.Panel().Anchor(fill()).NoFade().Kids(out)
 		} else {
-			want = caution.Panel().Anchor(fill()).NoFade().Kids(v.emptyGo,
+			want = caution.Panel().Anchor(fill()).NoFade().Kids(v.start.built,
 				uiNotice(v.ui.name, "empty", err.Error()).Anchor(caution.A{Left: px(wallPad), Right: px(wallPad), Top: px(wallPad)}))
 		}
 	}
-	v.empty = want
+	v.start.shown = want
 	if on {
 		v.field.Insert(1, want)
 	}
 }
 
-func (v *View) mountWall(data map[string]any, notes []*caution.Node) {
+func (v *View) mountWall(data map[string]any, notes []caution.Node) {
 	slot := v.uiSlot("board")
 	if slot == nil {
 		v.showWall(notes)
@@ -219,25 +221,28 @@ func (v *View) mountWall(data map[string]any, notes []*caution.Node) {
 	v.uiGoals = nil
 	out, err := renderUI(v, v, slot, data, nil)
 	if err != nil {
-		v.showWall(append([]*caution.Node{uiNotice(v.ui.name, "board", err.Error())}, notes...))
+		v.showWall(append([]caution.Node{uiNotice(v.ui.name, "board", err.Error())}, notes...))
 		return
 	}
-	holder := v.wall.Add(caution.VStack().Gap(0).Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).NoFade())
-	v.wallPark.Add(v.wallStack)
+	holder := caution.VStack().Gap(0).Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).NoFade()
+	v.wall.Add(holder)
+	v.wallHidden.Add(v.wallStack)
 	v.fillWall(nil)
 	if v.uiGoals != nil {
 		v.uiGoals.Add(v.goals)
 	}
 	if !v.ui.inbox {
 		if inbox := v.sections[0].node; inbox.Parent() != nil {
-			holder.Add(caution.VStack().Pad(wallPad).Align("stretch")).Add(inbox)
+			box := caution.VStack().Pad(wallPad).Align("stretch")
+			holder.Add(box)
+			box.Add(inbox)
 		}
 	}
 	holder.Add(out)
 	v.clearWall(holder)
 }
 
-func (v *View) showWall(notes []*caution.Node) {
+func (v *View) showWall(notes []caution.Node) {
 	if v.wallStack.Parent() != v.wall {
 		v.wall.Add(v.wallStack)
 		v.clearWall(v.wallStack)
@@ -245,9 +250,9 @@ func (v *View) showWall(notes []*caution.Node) {
 	v.fillWall(notes)
 }
 
-func (v *View) clearWall(keep *caution.Node) {
-	for _, k := range v.wall.Children() {
-		if k != keep && k != v.wallPark.Parent() {
+func (v *View) clearWall(keep caution.Node) {
+	for _, k := range kidsOf(v.wall) {
+		if k != keep && k != v.wallHidden.Parent() {
 			k.Remove()
 		}
 	}
@@ -272,7 +277,7 @@ func (v *View) useUI(name string) {
 	v.hub.UseUI(func(s *Settings) { s.Interface = name })
 }
 
-func (v *View) uiOpenSession(a *Agent) { v.select_(a); v.openFocus(a) }
+func (v *View) uiOpenSession(a *Agent) { v.selectSession(a); v.openFocus(a) }
 func (v *View) uiNewSession()          { v.openNew() }
 func (v *View) uiFocusInput()          { v.focusInput() }
 func (v *View) uiOpenPalette()         { v.openPalette() }
@@ -298,7 +303,7 @@ func (v *View) uiRunCommand(name string) {
 }
 
 func (v *View) uiAnswer(a *Agent, allow, always bool) {
-	s := a.Snapshot()
+	s := a.Status()
 	if len(s.Pending) == 0 || len(s.Pending[0].Questions) > 0 || s.Pending[0].Tool == "ExitPlanMode" {
 		return
 	}

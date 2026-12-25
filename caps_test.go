@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"switchboard/driver"
 	"switchboard/host"
 )
 
@@ -20,7 +21,7 @@ func busyOn(t *testing.T, h *Hub, title, cwd string) *Agent {
 	return a
 }
 
-func TestTheDispatcherWaitsForASlotPastTheSessionCapAndStartsWhenOneFrees(t *testing.T) {
+func TestDispatcherWaitsForCapSlot(t *testing.T) {
 	h, m, known := guardHub(t)
 	h.settings.SessionCap = 2
 	ford := busyOn(t, h, "Ford", known)
@@ -37,7 +38,7 @@ func TestTheDispatcherWaitsForASlotPastTheSessionCapAndStartsWhenOneFrees(t *tes
 	if s := arthur.Snapshot(); !s.Meta.Held || s.State != Ended || s.Meta.Brief == "" {
 		t.Fatalf("the session past the cap is held %v in %s with brief %q", s.Meta.Held, s.State, s.Meta.Brief)
 	}
-	if text, _ := statusLine(arthur.Snapshot()); !strings.Contains(text, "slot") {
+	if text, _ := statusLine(arthur.Status()); !strings.Contains(text, "slot") {
 		t.Fatalf("the held tile says %q", text)
 	}
 
@@ -51,7 +52,7 @@ func TestTheDispatcherWaitsForASlotPastTheSessionCapAndStartsWhenOneFrees(t *tes
 	}
 }
 
-func TestSessionsYouStartYourselfAreNotHeldByTheCap(t *testing.T) {
+func TestOwnSessionsSkipCap(t *testing.T) {
 	h, _, known := guardHub(t)
 	h.settings.SessionCap = 1
 	busyOn(t, h, "Ford", known)
@@ -63,7 +64,7 @@ func TestSessionsYouStartYourselfAreNotHeldByTheCap(t *testing.T) {
 	waitFor(t, a, "your own session to start", func(s Snapshot) bool { return s.State != Ended })
 }
 
-func TestTheDefaultSessionCapIsSixAndNoCapTurnsItOff(t *testing.T) {
+func TestDefaultCapSixZeroDisables(t *testing.T) {
 	if got := (Settings{}).sessionCap(); got != 6 {
 		t.Fatalf("default cap %d", got)
 	}
@@ -75,7 +76,7 @@ func TestTheDefaultSessionCapIsSixAndNoCapTurnsItOff(t *testing.T) {
 	}
 }
 
-func TestAGoalAtItsDollarCapRefusesTheDispatcherButNotYou(t *testing.T) {
+func TestGoalCapRefusesDispatcher(t *testing.T) {
 	h, m, known := guardHub(t)
 	h.settings.GoalCapUSD = 5
 	trillian := wallSession(t, h, Meta{Title: "Trillian", Cwd: known, Goal: "Find the Question", Cost: costOf(5.25), Parent: "dispatcher"})
@@ -111,7 +112,7 @@ func writePolicy(t *testing.T, repo, body string) {
 	}
 }
 
-func TestARepoPolicyOnlyTightensYourCapsAndModes(t *testing.T) {
+func TestRepoPolicyOnlyTightens(t *testing.T) {
 	repo := testRepo(t)
 	h := newHub(map[string]string{}, "")
 	h.settings.SessionCap, h.settings.GoalCapUSD = 2, 20
@@ -149,7 +150,7 @@ func TestARepoPolicyOnlyTightensYourCapsAndModes(t *testing.T) {
 	}
 }
 
-func TestTheDispatcherIsHeldByARepoPolicyCapAndRefusedAModeItForbids(t *testing.T) {
+func TestRepoPolicyHoldsDispatcher(t *testing.T) {
 	h, m, _ := guardHub(t)
 	repo := testRepo(t)
 	h.settings.LastCwd = repo
@@ -169,7 +170,7 @@ func TestTheDispatcherIsHeldByARepoPolicyCapAndRefusedAModeItForbids(t *testing.
 	}
 }
 
-func TestYourOwnNewSessionIsRefusedAModeTheRepoPolicyForbids(t *testing.T) {
+func TestRepoPolicyRefusesOwnMode(t *testing.T) {
 	repo := testRepo(t)
 	writePolicy(t, repo, `{"allowedModes": ["plan"]}`)
 	h := newHub(map[string]string{}, "")
@@ -181,7 +182,7 @@ func TestYourOwnNewSessionIsRefusedAModeTheRepoPolicyForbids(t *testing.T) {
 	}
 }
 
-func TestAGoalAtItsDollarCapRefusesTheDispatchersCloudHandOff(t *testing.T) {
+func TestGoalDollarCapRefusesCloud(t *testing.T) {
 	h, m, known := guardHub(t)
 	h.settings.GoalCapUSD = 5
 	wallSession(t, h, Meta{Title: "Trillian", Cwd: known, Goal: "Find the Question", Cost: costOf(5.25), Parent: "dispatcher"})
@@ -191,7 +192,7 @@ func TestAGoalAtItsDollarCapRefusesTheDispatchersCloudHandOff(t *testing.T) {
 	}
 }
 
-func TestAModeChangeOnAHostThatIsAwayIsNotLetThroughUnchecked(t *testing.T) {
+func TestAwayHostModeChangeChecked(t *testing.T) {
 	h := newHub(nil, "")
 	for _, m := range []Meta{
 		{Title: "no repo", Cwd: "/srv/app", Host: "gone-policy"},
@@ -222,12 +223,12 @@ func (p policyHost) ReadFile(_ context.Context, path string, _ int64) ([]byte, e
 	return nil, fs.ErrNotExist
 }
 
-func TestARepoCapThatCannotBeReadHoldsTheDispatcher(t *testing.T) {
+func TestUnreadableRepoCapHolds(t *testing.T) {
 	away := true
 	hosts.put(policyHost{missingHost{name: "far"}, &away})
 	t.Cleanup(func() { relaunchDrop("far") })
 	h := newHub(map[string]string{}, "")
-	root := "/srv/r-" + newID()[:8]
+	root := "/srv/r-" + driver.NewID()[:8]
 	if why := h.slotFor("far", root); why == "" {
 		t.Fatal("a repo whose policy cannot be read gave a slot")
 	}
@@ -237,12 +238,12 @@ func TestARepoCapThatCannotBeReadHoldsTheDispatcher(t *testing.T) {
 	}
 }
 
-func TestAGoalCapThatCannotBeReadRefusesTheDispatcher(t *testing.T) {
+func TestUnreadableGoalCapRefuses(t *testing.T) {
 	away := true
 	hosts.put(policyHost{missingHost{name: "far"}, &away})
 	t.Cleanup(func() { relaunchDrop("far") })
 	h := newHub(map[string]string{}, "")
-	root := "/srv/r-" + newID()[:8]
+	root := "/srv/r-" + driver.NewID()[:8]
 	if capped, why := h.goalCapped("Build Earth", repoAt{"far", root}); !capped || !strings.Contains(why, "cannot be read") {
 		t.Fatalf("capped %v %q", capped, why)
 	}
@@ -252,9 +253,22 @@ func TestAGoalCapThatCannotBeReadRefusesTheDispatcher(t *testing.T) {
 	}
 }
 
-func TestAGoalWithASessionOnADeletedHostIsNotRefused(t *testing.T) {
+func TestDeletedHostGoalNotRefused(t *testing.T) {
 	h := newHub(map[string]string{}, "")
-	if capped, why := h.goalCapped("Build Earth", repoAt{"deleted-" + newID()[:6], "/srv/r"}); capped {
+	if capped, why := h.goalCapped("Build Earth", repoAt{"deleted-" + driver.NewID()[:6], "/srv/r"}); capped {
 		t.Fatalf("refused for a host that does not exist: %s", why)
+	}
+}
+
+func TestPolicyEditIsSeenAtOnce(t *testing.T) {
+	repo := t.TempDir()
+	writePolicy(t, repo, `{"goalCapUSD": 5}`)
+	h := &Hub{}
+	if p, err := h.readPolicy("", repo); err != nil || p.GoalCapUSD != 5 {
+		t.Fatalf("first read: %+v %v", p, err)
+	}
+	writePolicy(t, repo, `{"goalCapUSD": 7}`)
+	if p, err := h.readPolicy("", repo); err != nil || p.GoalCapUSD != 7 {
+		t.Fatalf("after an edit of the same length: %+v %v", p, err)
 	}
 }

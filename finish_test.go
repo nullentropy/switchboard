@@ -94,7 +94,7 @@ func TestFinishTile(t *testing.T) {
 		{finishStatus{CLI: "gh", Err: "The session stopped"}, "Pull request failed: The session stopped", "$stFail"},
 		{finishStatus{CLI: "gh", Draft: &prDraft{}}, "Pull request is ready to review", "$stReady"},
 	} {
-		text, color := statusLine(Snapshot{State: Done, Finish: &c.f})
+		text, color := statusLine(Status{State: Done, Finish: &c.f})
 		if !strings.HasPrefix(text, c.want) || c.color != "" && color != c.color {
 			t.Errorf("%+v: %q %s", c.f, text, color)
 		}

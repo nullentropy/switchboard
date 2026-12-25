@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"switchboard/driver"
 	"time"
 
 	caution "github.com/nullentropy/caution"
@@ -39,18 +40,12 @@ func (h *Hub) archive(a *Agent) {
 	}
 	h.agents = slices.Delete(h.agents, i, i+1)
 	h.archived = append(h.archived, a)
-	delete(h.drafts, a)
-	m, br := h.mcp, h.browser
 	h.mu.Unlock()
 	a.mu.Lock()
 	a.Meta.Archived = time.Now()
 	a.mu.Unlock()
-	if m != nil {
-		m.forget(a)
-	}
-	if br != nil {
-		go br.close(a)
-	}
+	a.unloadShellClaims()
+	h.forget(a)
 	h.save()
 	h.each(func(v *View) {
 		v.agentRemoved(a)
@@ -66,7 +61,7 @@ func (h *Hub) archiveInBulk(a *Agent) bool {
 
 func (h *Hub) ArchiveGoal(name string, byUser bool) int {
 	list := h.goalSessions(name)
-	dispatched := slices.ContainsFunc(list, func(a *Agent) bool { return reportsToDispatcher(a.Snapshot().Meta.Parent) })
+	dispatched := slices.ContainsFunc(list, func(a *Agent) bool { return reportsToDispatcher(a.meta().Parent) })
 	n := 0
 	for _, a := range list {
 		if h.archiveInBulk(a) {
@@ -91,6 +86,7 @@ func (h *Hub) ArchiveGoal(name string, byUser bool) int {
 
 func (h *Hub) Restore(a *Agent) bool {
 	h.readArchived(a)
+	a.loadShellClaims()
 	h.mu.Lock()
 	i := slices.Index(h.archived, a)
 	if i < 0 {
@@ -116,8 +112,8 @@ func (h *Hub) Restore(a *Agent) bool {
 }
 
 func (h *Hub) readArchived(a *Agent) {
-	m := a.Snapshot().Meta
-	if _, ok := a.drv.(claudeDriver); !ok || !m.Launched {
+	m := a.meta()
+	if _, ok := a.drv.(driver.Claude); !ok || !m.Launched {
 		return
 	}
 	a.mu.Lock()
@@ -126,15 +122,15 @@ func (h *Hub) readArchived(a *Agent) {
 	if n > 0 {
 		return
 	}
-	b, err := claudeTranscript(h, m)
+	lines, err := claudeHistory(h, m, time.Time{})
 	if err != nil {
 		return
 	}
-	a.event(func() bool {
+	a.Event(func() bool {
 		if len(a.Entries) > 0 {
 			return false
 		}
-		claudeReplay(a, b)
+		a.Replay(lines)
 		return true
 	})
 }
@@ -143,7 +139,7 @@ func (v *View) archiveSession(a *Agent) {
 	if a == v.hub.Dispatcher {
 		return
 	}
-	s := a.Snapshot()
+	s := a.Status()
 	if finished(s.State) && !a.reflecting() && !a.reflectsOnEnd() {
 		go v.hub.Archive(a)
 		v.toast("Archived " + s.Meta.Title + ".")
@@ -165,47 +161,47 @@ func (v *View) archiveSession(a *Agent) {
 }
 
 func (v *View) openArchived() {
-	if v.archScreen == nil {
-		v.archField = caution.TextField("").Placeholder("Search titles and prompts").
-			OnInput(func(q string) { v.archQuery = q; v.drawArchived() })
-		v.archList = caution.VStack().Gap(8).Pad(wallPad).Align("stretch").
+	if v.arch.screen == nil {
+		v.arch.search = caution.TextField("").Placeholder("Search titles and prompts").
+			OnInput(func(q string) { v.arch.query = q; v.drawArchived() })
+		v.arch.list = caution.VStack().Gap(8).Pad(wallPad).Align("stretch").
 			Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
-		v.archScreen = caution.Panel().Bg("$bg").Anchor(fill()).Kids(caution.DockPanel().Anchor(fill()).Kids(
-			caution.Panel().Dock("top").H(56).Kids(
+		v.arch.screen = caution.Panel().Bg("$bg").Anchor(fill()).Kids(caution.Dock().Anchor(fill()).Kids(
+			caution.Panel().Dock("top").Height(56).Kids(
 				caution.HStack().Gap(12).Align("center").Anchor(caution.A{Left: px(wallPad), CenterY: px(0)}).Kids(
 					caution.Button("Back").Tip("Back to the wall (Esc)").OnClick(v.closeArchived),
 					icon(icArchive, 16, "$inkDim"),
 					caution.Label("Archived sessions").FontSize(15).Weight(650),
 				),
-				caution.HStack().Gap(8).Align("center").W(320).Anchor(caution.A{Right: px(wallPad), CenterY: px(0)}).Kids(
+				caution.HStack().Gap(8).Align("center").Width(320).Anchor(caution.A{Right: px(wallPad), CenterY: px(0)}).Kids(
 					icon(icSearch, 14, "$inkFaint"),
-					v.archField.Fill(1),
+					v.arch.search.Grow(1),
 				),
-				caution.Panel().H(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Bottom: px(0)}),
+				caution.Panel().Height(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Bottom: px(0)}),
 			),
 			caution.Panel().Kids(
-				caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) {}),
-				caution.Scroll().Anchor(fill()).Kids(v.archList),
+				caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) {}),
+				caution.Scroll().Anchor(fill()).Kids(v.arch.list),
 			),
 		))
 	}
 	v.closeFocus()
 	v.closeDoneGoals()
-	v.archChecked = nil
+	v.arch.checked = nil
 	v.drawArchived()
-	if v.archScreen.Parent() == nil {
-		v.field.Add(v.archScreen)
+	if v.arch.screen.Parent() == nil {
+		v.field.Add(v.arch.screen)
 	}
-	v.archField.Focus()
+	v.arch.search.Focus()
 }
 
 func (v *View) closeArchived() {
-	if v.archScreen != nil {
-		v.archScreen.Remove()
+	if v.arch.screen != nil {
+		v.arch.screen.Remove()
 	}
 }
 
-func (v *View) archivedOpen() bool { return v.archScreen != nil && v.archScreen.Parent() != nil }
+func (v *View) archivedOpen() bool { return v.arch.screen != nil && v.arch.screen.Parent() != nil }
 
 func (v *View) archivedChanged() {
 	v.s.Update(func() {
@@ -226,49 +222,51 @@ func (v *View) archivedChanged() {
 	})
 }
 
-func newestArchived(list []*Agent) []Snapshot {
-	out := make([]Snapshot, 0, len(list))
+func newestArchived(list []*Agent) []Status {
+	out := make([]Status, 0, len(list))
 	for _, a := range list {
-		out = append(out, a.Snapshot())
+		out = append(out, a.Status())
 	}
-	slices.SortStableFunc(out, func(x, y Snapshot) int { return y.Meta.Archived.Compare(x.Meta.Archived) })
+	slices.SortStableFunc(out, func(x, y Status) int { return y.Meta.Archived.Compare(x.Meta.Archived) })
 	return out
 }
 
 type archRow struct {
-	node, text, where, snip, left, ago *caution.Node
-	title, shown                       string
+	node                   *caution.PanelNode
+	text                   *caution.StackNode
+	where, snip, left, ago *caution.LabelNode
+	title, shown           string
 }
 
 func (v *View) drawArchived() {
 	list := v.hub.Archived()
 	if len(list) == 0 {
-		v.archRows = nil
-		if v.archEmpty == nil {
-			v.archEmpty = caution.VStack().Gap(6).Align("center").Pad(60).Kids(
+		v.arch.rows = nil
+		if v.arch.empty == nil {
+			v.arch.empty = caution.VStack().Gap(6).Align("center").Pad(60).Kids(
 				icon(icArchive, 32, "$inkFaint"),
 				caution.Label("No archived sessions").FontSize(17).Weight(650),
 				caution.Label("Right-click a session on the wall and choose Archive to put it here.").FontSize(13).Color("$inkDim"),
 			)
 		}
-		setKids(v.archList, []*caution.Node{v.archEmpty})
+		setKids(v.arch.list, []caution.Node{v.arch.empty})
 		return
 	}
 	byID := map[string]*Agent{}
 	for _, a := range list {
-		byID[a.Snapshot().Meta.ID] = a
+		byID[a.meta().ID] = a
 	}
 	now := time.Now()
-	words := searchWords(v.archQuery)
+	words := searchWords(v.arch.query)
 	rows := map[*Agent]*archRow{}
-	var kids []*caution.Node
+	var kids []caution.Node
 	for _, s := range newestArchived(list) {
 		ok, snip := searchSession(s, words)
 		if !ok {
 			continue
 		}
 		a, m := byID[s.Meta.ID], s.Meta
-		r := v.archRows[a]
+		r := v.arch.rows[a]
 		if r == nil || r.title != m.Title {
 			r = v.archRow(a, m)
 		}
@@ -280,15 +278,15 @@ func (v *View) drawArchived() {
 		rows[a] = r
 		kids = append(kids, r.node)
 	}
-	v.archRows = rows
+	v.arch.rows = rows
 	if len(kids) == 0 {
 		kids = append(kids, caution.VStack().Gap(6).Align("center").Pad(60).Kids(
 			icon(icSearch, 32, "$inkFaint"),
 			caution.Label("No archived sessions match").FontSize(17).Weight(650),
-			caution.Label(clip(strings.TrimSpace(v.archQuery), 80)).FontSize(13).Color("$inkDim"),
+			caution.Label(clip(strings.TrimSpace(v.arch.query), 80)).FontSize(13).Color("$inkDim"),
 		))
 	}
-	setKids(v.archList, kids)
+	setKids(v.arch.list, kids)
 }
 
 func (r *archRow) showSnippet(s string) {
@@ -298,15 +296,15 @@ func (r *archRow) showSnippet(s string) {
 	r.shown = s
 	r.snip.Remove()
 	if s == "" {
-		r.node.H(60)
+		r.node.Height(60)
 		return
 	}
 	r.snip.SetText(s)
 	r.text.Add(r.snip)
-	r.node.H(80)
+	r.node.Height(80)
 }
 
-func archWhere(s Snapshot) string {
+func archWhere(s Status) string {
 	m := s.Meta
 	where := shortPathOn(m.Host, m.Cwd)
 	if h := tileHost(m); h != "" {
@@ -329,13 +327,13 @@ func (v *View) archRow(a *Agent, m Meta) *archRow {
 		left:  caution.Label("").FontSize(12),
 		ago:   caution.Label("").FontSize(12).Color("$inkDim"),
 	}
-	r.text = caution.VStack().Gap(4).Fill(1).Clips().Kids(
+	r.text = caution.VStack().Gap(4).Grow(1).Clips().Kids(
 		caution.Label(clip(m.Title, 60)).FontSize(14).Weight(620),
 		r.where,
 	)
-	r.node = caution.Panel().H(60).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Clips().Kids(
+	r.node = caution.Panel().Height(60).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Clips().Kids(
 		caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(m.Title+"  ·  Read this session").
-			OnPick(func(_, _ float64, _ *caution.Node) { v.openArchivedSession(a) }),
+			OnPick(func(_, _ float64, _ caution.Node) { v.openArchivedSession(a) }),
 		caution.HStack().Gap(12).Align("center").Anchor(caution.A{Left: px(16), Right: px(12), CenterY: px(0)}).Kids(
 			icon(icArchive, 15, "$inkFaint"),
 			r.text,
@@ -352,11 +350,11 @@ func (v *View) archLeftLabel(a *Agent, m Meta) (string, string) {
 	if m.Worktree == "" {
 		return "", "$inkFaint"
 	}
-	if !v.archChecked[a] {
-		if v.archChecked == nil {
-			v.archChecked = map[*Agent]bool{}
+	if !v.arch.checked[a] {
+		if v.arch.checked == nil {
+			v.arch.checked = map[*Agent]bool{}
 		}
-		v.archChecked[a] = true
+		v.arch.checked[a] = true
 		go func() {
 			l, err := worktreeLeftovers(m)
 			switch {
@@ -368,17 +366,17 @@ func (v *View) archLeftLabel(a *Agent, m Meta) (string, string) {
 				l = "Worktree has " + l
 			}
 			v.s.Update(func() {
-				if v.archLeft == nil {
-					v.archLeft = map[*Agent]string{}
+				if v.arch.left == nil {
+					v.arch.left = map[*Agent]string{}
 				}
-				v.archLeft[a] = l
+				v.arch.left[a] = l
 				if v.archivedOpen() {
 					v.drawArchived()
 				}
 			})
 		}()
 	}
-	left, ok := v.archLeft[a]
+	left, ok := v.arch.left[a]
 	if !ok {
 		left = "Checking its worktree…"
 	}
@@ -401,7 +399,7 @@ func (v *View) openArchivedSession(a *Agent) {
 }
 
 func (v *View) syncEmptyArchived() {
-	if v.emptyArch == nil {
+	if v.start.archived == nil {
 		return
 	}
 	n := len(v.hub.Archived())
@@ -412,12 +410,12 @@ func (v *View) syncEmptyArchived() {
 	if n == 0 {
 		label = ""
 	}
-	if label == v.emptyArchLabel {
+	if label == v.start.archivedLabel {
 		return
 	}
-	v.emptyArchLabel = label
-	v.emptyArch.Clear()
+	v.start.archivedLabel = label
+	v.start.archived.Clear()
 	if n > 0 {
-		v.emptyArch.Add(caution.Button(label).Tip("Show the archived sessions").OnClick(v.openArchived))
+		v.start.archived.Add(caution.Button(label).Tip("Show the archived sessions").OnClick(v.openArchived))
 	}
 }

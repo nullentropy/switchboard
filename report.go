@@ -17,6 +17,7 @@ import (
 
 	caution "github.com/nullentropy/caution"
 
+	"switchboard/attach"
 	"switchboard/platform"
 )
 
@@ -191,7 +192,7 @@ func reportThumb(shot []byte, maxW, maxH int) (string, float64, float64) {
 	if err != nil {
 		return "", 0, 0
 	}
-	t := scaleTo(img, 2*maxW, 2*maxH)
+	t := attach.ScaleTo(img, 2*maxW, 2*maxH)
 	var buf bytes.Buffer
 	if png.Encode(&buf, t) != nil {
 		return "", 0, 0
@@ -203,7 +204,7 @@ func reportThumb(shot []byte, maxW, maxH int) (string, float64, float64) {
 func (v *View) showReport(said string, logs []string, shot []byte) {
 	env := reportEnv()
 	errL := caution.Label("").FontSize(12).Color("$stFail")
-	field := caution.Textarea(said).Rows(5).Placeholder("What happened, and what you expected to happen")
+	field := caution.TextArea(said).Rows(5).Placeholder("What happened, and what you expected to happen")
 	logOn, shotOn := len(logs) > 0, false
 	thumb, tw, th := "", 0.0, 0.0
 	if len(shot) > 0 {
@@ -211,7 +212,7 @@ func (v *View) showReport(said string, logs []string, shot []byte) {
 		shotOn = thumb != ""
 	}
 	hasShot := shotOn
-	dim := func(s string) *caution.Node { return caution.Label(s).FontSize(13).Color("$inkDim") }
+	dim := func(s string) *caution.LabelNode { return caution.Label(s).FontSize(13).Color("$inkDim") }
 	logHead := dim("")
 	logText := caution.VStack().Gap(2).Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
 	kept := func() int {
@@ -244,12 +245,12 @@ func (v *View) showReport(said string, logs []string, shot []byte) {
 
 	const w = 640.0
 	y := 16.0
-	kids := []*caution.Node{
+	kids := []caution.Node{
 		dim("Switchboard opens a new issue on GitHub in your browser with this filled in. You review it there and submit it with your own GitHub account.").
 			Wrap().Anchor(caution.A{Left: px(20), Right: px(20), Top: px(y)}),
 	}
 	y += 46
-	kids = append(kids, field.H(110).Anchor(caution.A{Left: px(20), Right: px(20), Top: px(y)}))
+	kids = append(kids, field.Height(110).Anchor(caution.A{Left: px(20), Right: px(20), Top: px(y)}))
 	y += 122
 	kids = append(kids, dim("Also included: "+strings.ReplaceAll(strings.ReplaceAll(env, "- ", ""), "\n", " on ")+".").
 		Anchor(caution.A{Left: px(20), Right: px(20), Top: px(y)}))
@@ -258,7 +259,7 @@ func (v *View) showReport(said string, logs []string, shot []byte) {
 		cb := caution.Checkbox("", true).OnToggle(func(b bool) { logOn = b })
 		kids = append(kids,
 			caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(20), Right: px(20), Top: px(y)}).Kids(cb, logHead),
-			caution.Panel().Radius(6).Border("$edgeSoft", 1).Clips().Anchor(caution.A{Left: px(20), Right: px(20), Top: px(y + 28)}).H(160).Kids(
+			caution.Panel().Radius(6).Border("$edgeSoft", 1).Clips().Anchor(caution.A{Left: px(20), Right: px(20), Top: px(y + 28)}).Height(160).Kids(
 				caution.Scroll().Anchor(caution.A{Left: px(10), Right: px(6), Top: px(8), Bottom: px(8)}).Kids(logText)),
 			dim("Home folder paths and anything that looks like a token are removed.").FontSize(11).Color("$inkFaint").
 				Anchor(caution.A{Left: px(20), Right: px(20), Top: px(y + 194)}),
@@ -274,8 +275,8 @@ func (v *View) showReport(said string, logs []string, shot []byte) {
 		kids = append(kids,
 			caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(20), Right: px(20), Top: px(y)}).Kids(cb,
 				dim("A screenshot of this window. It goes on your clipboard for you to paste into the issue")),
-			caution.Panel().W(tw).H(th).Radius(6).Border("$edgeSoft", 1).Clips().Anchor(caution.A{Left: px(48), Top: px(y + 30)}).Kids(
-				caution.Image(thumb).W(tw).H(th).Anchor(fill())),
+			caution.Panel().Width(tw).Height(th).Radius(6).Border("$edgeSoft", 1).Clips().Anchor(caution.A{Left: px(48), Top: px(y + 30)}).Kids(
+				caution.Image(thumb).Width(tw).Height(th).Anchor(fill())),
 		)
 		y += 30 + th + 12
 	}
@@ -296,7 +297,7 @@ func (v *View) showReport(said string, logs []string, shot []byte) {
 			}
 		}
 		u, _ := issueURL(text, env, use, hasShot && shotOn)
-		openURL(u)
+		v.openWeb(u)
 		v.closeDialog()
 		if hasShot && shotOn {
 			v.toast("Opened a new issue on GitHub. The screenshot is on your clipboard: paste it into the issue.")

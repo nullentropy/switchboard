@@ -62,7 +62,7 @@ func TestALimitErrorGivesItsResetTime(t *testing.T) {
 	}
 }
 
-func TestASessionResumesAMinuteAfterTheResetOrAnHourLaterWithNoTime(t *testing.T) {
+func TestLimitResumeAfterReset(t *testing.T) {
 	van := vancouver(t)
 	now := time.Date(2026, 11, 23, 15, 0, 0, 0, van)
 	at, ok := limitResumeAt("You've hit your 5-hour limit · resets 6:30pm (America/Vancouver)", now)
@@ -79,12 +79,10 @@ func TestASessionResumesAMinuteAfterTheResetOrAnHourLaterWithNoTime(t *testing.T
 }
 
 func claudeResult(a *Agent, text string) {
-	a.event(func() bool {
-		return claudeApply(a, nil, map[string]any{"type": "result", "subtype": "success", "is_error": true, "result": text})
-	})
+	claudeSays(a, map[string]any{"type": "result", "subtype": "success", "is_error": true, "result": text})
 }
 
-func TestAClaudeLimitStopWaitsAndResumesAfterTheReset(t *testing.T) {
+func TestClaudeLimitWaitsAndResumes(t *testing.T) {
 	van := vancouver(t)
 	now := time.Date(2026, 11, 23, 15, 0, 0, 0, van)
 	clock = func() time.Time { return now }
@@ -97,7 +95,7 @@ func TestAClaudeLimitStopWaitsAndResumesAfterTheReset(t *testing.T) {
 	if s.State != Waiting || !s.Meta.ResumeAt.Equal(want) {
 		t.Fatalf("state %v resume %v; want Waiting at %v", s.State, s.Meta.ResumeAt, want)
 	}
-	if text, _ := statusLine(s); !strings.Contains(text, "6:31pm") {
+	if text, _ := statusLine(s.Status); !strings.Contains(text, "6:31pm") {
 		t.Fatalf("status %q does not give the resume time", text)
 	}
 
@@ -114,7 +112,7 @@ func TestAClaudeLimitStopWaitsAndResumesAfterTheReset(t *testing.T) {
 	}
 }
 
-func TestTheEarliestDueSessionResumesFirst(t *testing.T) {
+func TestEarliestDueResumesFirst(t *testing.T) {
 	h := newHub(nil, "")
 	now := time.Now()
 	mk := func(st State, at time.Time) *Agent {
@@ -136,7 +134,7 @@ func TestTheEarliestDueSessionResumesFirst(t *testing.T) {
 	}
 }
 
-func TestAMessageToAWaitingSessionCancelsTheWait(t *testing.T) {
+func TestMessageCancelsLimitWait(t *testing.T) {
 	a, d := busyAgent(t)
 	claudeResult(a, "You've hit your usage limit")
 	if s := a.Snapshot(); s.State != Waiting {
@@ -150,7 +148,7 @@ func TestAMessageToAWaitingSessionCancelsTheWait(t *testing.T) {
 	}
 }
 
-func TestCancellingAWaitLeavesTheSessionReady(t *testing.T) {
+func TestCancelWaitLeavesReady(t *testing.T) {
 	a, _ := busyAgent(t)
 	claudeResult(a, "You've hit your usage limit")
 	a.CancelWait()
@@ -159,7 +157,7 @@ func TestCancellingAWaitLeavesTheSessionReady(t *testing.T) {
 	}
 }
 
-func TestAWaitingSessionIsStillWaitingAfterARestart(t *testing.T) {
+func TestLimitWaitSurvivesRestart(t *testing.T) {
 	a, _ := stubAgent(t)
 	setState(a, Waiting)
 	if restoredState(a.lastState()) != Waiting {

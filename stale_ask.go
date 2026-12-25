@@ -3,11 +3,12 @@ package main
 import (
 	"slices"
 	"strings"
+	"switchboard/driver"
 )
 
 const withdrawnAskReason = "Withdrawn: the user already answered this in the session. Carry on without mentioning it."
 
-func asksAbout(ask []Question, title string, asked []Question) bool {
+func asksAbout(ask []driver.Question, title string, asked []driver.Question) bool {
 	text := strings.ToLower(questionText(ask))
 	if t := strings.ToLower(strings.TrimSpace(title)); t != "" && strings.Contains(text, t) {
 		return true
@@ -20,7 +21,7 @@ func asksAbout(ask []Question, title string, asked []Question) bool {
 	return false
 }
 
-func questionText(qs []Question) string {
+func questionText(qs []driver.Question) string {
 	var parts []string
 	for _, q := range qs {
 		parts = append(parts, q.Header, q.Question)
@@ -38,7 +39,7 @@ func (h *Hub) linkDispatcherAsk(ask *Pending) {
 		if a == d {
 			continue
 		}
-		s := a.Snapshot()
+		s := a.Status()
 		for _, q := range s.Pending {
 			if len(q.Questions) > 0 && asksAbout(ask.Questions, s.Meta.Title, q.Questions) {
 				concerns = append(concerns, q)

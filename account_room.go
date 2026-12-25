@@ -16,7 +16,6 @@ type accountRoom struct {
 	room float64
 }
 
-// room is what is left under the tighter of the two limits, -1 when never read
 func roomOf(l Limits, ok bool) float64 {
 	if !ok || !l.HasFive && !l.HasWeek {
 		return -1
@@ -60,9 +59,8 @@ func bestRoom(list []accountRoom) (accountRoom, bool) {
 
 func accountLabel(name string) string { return cmp.Or(name, "Default") }
 
-// only claude keeps its whole conversation in one file switchboard can find
 func (h *Hub) roomElsewhere(a *Agent) (accountRoom, bool) {
-	s := a.Snapshot()
+	s := a.Status()
 	if s.State != Waiting || s.Meta.Cloud != nil || cmp.Or(s.Meta.Provider, "claude") != "claude" || a == h.Dispatcher {
 		return accountRoom{}, false
 	}
@@ -71,7 +69,7 @@ func (h *Hub) roomElsewhere(a *Agent) (accountRoom, bool) {
 }
 
 func (h *Hub) moveAccount(a *Agent, to string) error {
-	m := a.Snapshot().Meta
+	m := a.meta()
 	next := m
 	next.Account = to
 	from, dest := claudeConfigDir(h, m), claudeConfigDir(h, next)

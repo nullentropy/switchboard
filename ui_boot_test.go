@@ -52,7 +52,7 @@ func TestDefaultIsEmptyInterface(t *testing.T) {
 	}
 }
 
-func TestSkipIgnoresSavedInterfaceForTheRun(t *testing.T) {
+func TestSkipIgnoresSavedUI(t *testing.T) {
 	path, h := uiHub(t)
 	h.bootUI(false)
 	h = newHub(map[string]string{}, path)
@@ -83,7 +83,7 @@ func bootAgain(path string, skip bool) *Hub {
 	return h
 }
 
-func TestTwoShortStartupsSwitchToDefault(t *testing.T) {
+func TestTwoShortStartsFallBack(t *testing.T) {
 	path, _ := uiHub(t)
 	bootAgain(path, false)
 	h := bootAgain(path, false)
@@ -121,7 +121,7 @@ func TestLongRunResetsCrashCount(t *testing.T) {
 	}
 }
 
-func TestRunWithoutInterfaceBreaksTheRow(t *testing.T) {
+func TestRunWithoutUIBreaksRow(t *testing.T) {
 	path, _ := uiHub(t)
 	bootAgain(path, false)
 	bootAgain(path, true)
@@ -132,7 +132,7 @@ func TestRunWithoutInterfaceBreaksTheRow(t *testing.T) {
 	}
 }
 
-func TestRepickingTheSameInterfaceEndsTheSkip(t *testing.T) {
+func TestRepickingUIEndsSkip(t *testing.T) {
 	_, h := uiHub(t)
 	h.bootUI(true)
 	h.UpdateSettings(func(s *Settings) { s.Theme = "Gruvbox" })

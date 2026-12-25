@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"switchboard/driver"
 	"switchboard/host"
 	"switchboard/hostd"
 )
@@ -34,14 +35,14 @@ func (h *Hub) detachKept(kept map[string]bool) {
 }
 
 func gapNote(a *Agent) {
-	a.event(func() bool {
+	a.Event(func() bool {
 		a.addEntry(Entry{Kind: EntryNote, Text: "Earlier output is not available."})
 		return true
 	})
 }
 
-func lineFunc(a *Agent, p *proc) func([]byte) {
-	read := driverLines(a, p)
+func lineFunc(a *Agent, p *driver.Proc) func([]byte) {
+	read := driver.Lines(a.drv, a, p)
 	if read == nil {
 		return nil
 	}
@@ -54,80 +55,27 @@ func lineFunc(a *Agent, p *proc) func([]byte) {
 	}
 }
 
-func driverLines(a *Agent, p *proc) func([]byte) {
-	switch d := a.drv.(type) {
-	case *codexDriver:
-		return func(line []byte) {
-			if msg, ok := p.route(line); ok {
-				d.handle(a, p, msg)
-			}
-		}
-	case *geminiDriver:
-		p.rpcTag = true
-		return func(line []byte) {
-			if msg, ok := p.route(line); ok {
-				d.handle(a, p, msg)
-			}
-		}
-	case claudeDriver:
-		return func(line []byte) {
-			var msg map[string]any
-			if json.Unmarshal(line, &msg) != nil {
-				return
-			}
-			a.event(func() bool { return claudeApply(a, p, msg) })
-		}
-	}
-	return nil
+type adoption struct {
+	h    *Hub
+	a    *Agent
+	m    Meta
+	hh   *hostd.Host
+	proc string
 }
 
 func (h *Hub) adopt(a *Agent) {
-	m := a.Snapshot().Meta
+	m := a.meta()
 	hh, ok := hosts.get(m.Host).(*hostd.Host)
 	build, procID := hostd.SplitRef(m.HostProc)
-	gone := func(why string, end bool) {
-		log.Printf("adopt %s on %s: %s", m.Title, m.Host, why)
-		if end && hh != nil {
-			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-			if err := hh.Forget(ctx, procID); err != nil {
-				log.Printf("end %s on %s: %v", m.Title, m.Host, err)
-			}
-			cancel()
-		}
-		if hh != nil {
-			h.closeOldHelper(hh)
-		}
-		a.mu.Lock()
-		a.Meta.HostProc = ""
-		a.mu.Unlock()
-		h.lateHistory(a)
-		a.mu.Lock()
-		a.State, a.Activity = Interrupted, ""
-		if a.Meta.Last != "background" {
-			a.Meta.Last = "interrupted"
-		}
-		a.mu.Unlock()
-		a.changed()
-		h.noteInterrupted(a)
-		go h.save()
-		go a.flushQueued()
-	}
-	again := func(err error) bool {
-		if !errors.Is(err, host.ErrOffline) && !errors.Is(err, context.DeadlineExceeded) {
-			return false
-		}
-		log.Printf("adopt %s on %s: %v; trying again", m.Title, m.Host, err)
-		h.retryOnHost(m.Host, func() { h.adopt(a) })
-		return true
-	}
+	ad := &adoption{h: h, a: a, m: m, hh: hh, proc: procID}
 	if !ok {
 		if err := h.endWithoutHelper(m.Host, m.HostProc); err != nil {
-			if again(err) {
+			if ad.again(err) {
 				return
 			}
 			log.Printf("adopt %s on %s: could not end it under the helper: %v", m.Title, m.Host, err)
 		}
-		gone("the host has no helper", false)
+		ad.gone("the host has no helper", false)
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
@@ -135,136 +83,142 @@ func (h *Hub) adopt(a *Agent) {
 	if build != "" && build != hh.DaemonBuild() {
 		old, err := h.oldHelper(ctx, hh, build)
 		if err != nil {
-			if !again(err) {
-				gone("the helper build that ran it is gone: "+err.Error(), false)
+			if !ad.again(err) {
+				ad.gone("the helper build that ran it is gone: "+err.Error(), false)
 			}
 			return
 		}
-		hh = old
+		ad.hh = old
 	}
+	if ad.dropped(ctx) {
+		return
+	}
+	if info, lines, ok := ad.record(ctx); ok {
+		ad.attach(ctx, info, lines)
+	}
+}
+
+func (ad *adoption) gone(why string, end bool) {
+	a, h, m, hh := ad.a, ad.h, ad.m, ad.hh
+	log.Printf("adopt %s on %s: %s", m.Title, m.Host, why)
+	if end && hh != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		if err := hh.Forget(ctx, ad.proc); err != nil {
+			log.Printf("end %s on %s: %v", m.Title, m.Host, err)
+		}
+		cancel()
+	}
+	if hh != nil {
+		h.closeOldHelper(hh)
+	}
+	a.mu.Lock()
+	a.Meta.HostProc = ""
+	a.mu.Unlock()
+	h.lateHistory(a)
+	a.mu.Lock()
+	a.State, a.Activity = Interrupted, ""
+	if a.Meta.Last != "background" {
+		a.Meta.Last = "interrupted"
+	}
+	a.mu.Unlock()
+	a.changed()
+	h.noteInterrupted(a)
+	go h.save()
+	go a.flushQueued()
+}
+
+func (ad *adoption) again(err error) bool {
+	if !errors.Is(err, host.ErrOffline) && !errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	log.Printf("adopt %s on %s: %v; trying again", ad.m.Title, ad.m.Host, err)
+	ad.h.retryOnHost(ad.m.Host, func() { ad.h.adopt(ad.a) })
+	return true
+}
+
+func (ad *adoption) dropped(ctx context.Context) bool {
+	a, h := ad.a, ad.h
 	a.mu.Lock()
 	stopped := a.stopped
 	a.mu.Unlock()
-	if stopped || !slices.Contains(h.Agents(), a) {
-		if err := hh.Forget(ctx, procID); err != nil {
-			log.Printf("end %s on %s: %v", m.Title, m.Host, err)
-		}
-		a.mu.Lock()
-		a.Meta.HostProc = ""
-		a.mu.Unlock()
-		go h.save()
-		go a.flushQueued()
-		h.closeOldHelper(hh)
-		return
+	if !stopped && slices.Contains(h.Agents(), a) {
+		return false
 	}
-	procs, err := hh.Procs(ctx)
+	if err := ad.hh.Forget(ctx, ad.proc); err != nil {
+		log.Printf("end %s on %s: %v", ad.m.Title, ad.m.Host, err)
+	}
+	a.mu.Lock()
+	a.Meta.HostProc = ""
+	a.mu.Unlock()
+	go h.save()
+	go a.flushQueued()
+	h.closeOldHelper(ad.hh)
+	return true
+}
+
+func (ad *adoption) record(ctx context.Context) (hostd.ProcInfo, []hostd.LogLine, bool) {
+	procs, err := ad.hh.Procs(ctx)
 	if err != nil {
-		if !again(err) {
-			gone(err.Error(), true)
+		if !ad.again(err) {
+			ad.gone(err.Error(), true)
 		}
-		return
+		return hostd.ProcInfo{}, nil, false
 	}
-	i := slices.IndexFunc(procs, func(p hostd.ProcInfo) bool { return p.Proc == procID })
+	i := slices.IndexFunc(procs, func(p hostd.ProcInfo) bool { return p.Proc == ad.proc })
 	if i < 0 {
-		gone("the helper does not have the process", false)
-		return
+		ad.gone("the helper does not have the process", false)
+		return hostd.ProcInfo{}, nil, false
 	}
-	info := procs[i]
-	lines, err := hh.Log(ctx, info.Proc)
+	lines, err := ad.hh.Log(ctx, procs[i].Proc)
 	if err != nil {
-		if !again(err) {
-			gone(err.Error(), true)
+		if !ad.again(err) {
+			ad.gone(err.Error(), true)
 		}
-		return
+		return hostd.ProcInfo{}, nil, false
 	}
+	return procs[i], lines, true
+}
+
+func (ad *adoption) attach(ctx context.Context, info hostd.ProcInfo, lines []hostd.LogLine) {
+	a, h, m, hh := ad.a, ad.h, ad.m, ad.hh
 	var last uint64
 	for _, l := range lines {
 		last = max(last, l.Seq)
 	}
 	answered, nextID := adoptAnswers(lines)
-	p := &proc{done: make(chan struct{}), waits: map[string]chan rpcMsg{}, on: m.Host, nextID: nextID, ready: make(chan struct{})}
-	p.muted.Store(true)
+	p := driver.NewProc(a, m.Host, m.Title, nextID)
+	p.Mute(true)
 	read := lineFunc(a, p)
 	if read == nil {
-		gone("the session's agent cannot be adopted", true)
+		ad.gone("the session's agent cannot be adopted", true)
 		return
 	}
-	if d, ok := a.drv.(*geminiDriver); ok {
+	if d, ok := a.drv.(*driver.Gemini); ok {
 		lost := 0
 		if logGaps(lines).missed > 0 {
 			lost = nextID
 		}
-		read = geminiAdoptLines(a, d, lines, read, lost)
+		read = d.AdoptLines(a, lines, read, lost)
 	}
-	var bmu sync.Mutex
-	var held [][]byte
-	live := false
-	hp, _, err := hh.Adopt(ctx, info.Proc, last, func(hp host.Proc) {
-		p.hp, p.stderr = hp, stderrOf{hp}
-		close(p.ready)
-	}, func(line []byte) {
-		bmu.Lock()
-		if !live {
-			held = append(held, append([]byte(nil), line...))
-			bmu.Unlock()
-			return
-		}
-		bmu.Unlock()
-		read(line)
-	})
+	feed := &heldLines{read: read}
+	hp, _, err := hh.Adopt(ctx, info.Proc, last, p.Attach, feed.line)
 	if err != nil {
-		if !again(err) {
-			gone(err.Error(), true)
+		if !ad.again(err) {
+			ad.gone(err.Error(), true)
 		}
 		return
 	}
 	h.keepToken(a, info.Note)
-	a.noteMemoryTool(len(info.Note) == 32 && h.mcpServer() != nil)
+	a.NoteMemoryTool(len(info.Note) == 32 && h.mcpServer() != nil)
 	if port := h.mcpPort(); port != 0 {
 		if _, err := hh.Relay(ctx, port); err != nil {
 			log.Printf("tool server for %s on %s: %v", m.Title, m.Host, err)
 		}
 	}
-	if _, ok := a.drv.(claudeDriver); ok {
-		if b, err := claudeTranscript(h, m); err == nil {
-			a.event(func() bool {
-				claudeReplayUntil(a, b, info.Started)
-				return true
-			})
-		}
-	}
-	if d, ok := a.drv.(*codexDriver); ok {
-		a.event(func() bool {
-			codexReplayThread(a, d, lines)
-			return true
-		})
-	}
-	open := openTurn(a.drv, lines)
-	a.mu.Lock()
-	a.replaying, a.replayEnded, a.liveReplay = true, false, true
-	a.State, a.Activity = Done, ""
-	a.mu.Unlock()
-	var prev uint64
-	for _, l := range lines {
-		if l.Seq > prev+1 {
-			gapNote(a)
-		}
-		prev = l.Seq
-		if !l.In {
-			read(l.Data)
-			continue
-		}
-		if e, ok := sentEntry(a.drv, l.Data); ok {
-			a.event(func() bool {
-				if e.Text = a.replayWidgetReplies(e.Text); (e.Text == "" || strings.HasPrefix(e.Text, "<")) && len(e.Images) == 0 {
-					return false
-				}
-				a.addEntry(e)
-				return true
-			})
-		}
-	}
-	p.muted.Store(false)
+	ad.replayHistory(info, lines)
+	open := driver.OpenTurn(a.drv, lines)
+	ad.replayLog(lines, read)
+	p.Mute(false)
 	ended, ok := a.finishAdopt(p, open, answered)
 	a.mu.Lock()
 	deny := slices.DeleteFunc(a.replayDeny, func(q *Pending) bool { return answered[q.ReqID] })
@@ -279,45 +233,113 @@ func (h *Hub) adopt(a *Agent) {
 		go h.save()
 		return
 	}
-	bmu.Lock()
-	for len(held) > 0 {
-		line := held[0]
-		held = held[1:]
-		bmu.Unlock()
-		read(line)
-		bmu.Lock()
-	}
-	live = true
-	bmu.Unlock()
-	for _, b := range p.unansweredReplies(answered) {
+	feed.goLive()
+	for _, b := range p.UnansweredReplies(answered) {
 		_ = hp.Write(append(b, '\n'))
 	}
 	for _, q := range deny {
-		go a.drv.answer(a, q, false, false, nil, readOnlyRefusal)
+		go a.drv.Answer(a, &q.Ask, false, false, nil, readOnlyRefusal)
 	}
-	go func() {
-		<-hp.Done()
-		err := hp.Err()
-		p.lost = hp.Lost()
-		if r, ok := hp.(interface{ Reaped() bool }); ok {
-			p.reaped = r.Reaped()
-		}
-		close(p.done)
-		a.exited(p, err)
-		h.closeOldHelper(hh)
-	}()
+	go ad.watch(p, hp)
 	a.changed()
+	ad.announce(ended)
+}
+
+type heldLines struct {
+	mu   sync.Mutex
+	held [][]byte
+	live bool
+	read func([]byte)
+}
+
+func (f *heldLines) line(line []byte) {
+	f.mu.Lock()
+	if !f.live {
+		f.held = append(f.held, append([]byte(nil), line...))
+		f.mu.Unlock()
+		return
+	}
+	f.mu.Unlock()
+	f.read(line)
+}
+
+func (f *heldLines) goLive() {
+	f.mu.Lock()
+	for len(f.held) > 0 {
+		line := f.held[0]
+		f.held = f.held[1:]
+		f.mu.Unlock()
+		f.read(line)
+		f.mu.Lock()
+	}
+	f.live = true
+	f.mu.Unlock()
+}
+
+func (ad *adoption) replayHistory(info hostd.ProcInfo, lines []hostd.LogLine) {
+	a := ad.a
+	if _, ok := a.drv.(driver.Claude); ok {
+		if lines, err := claudeHistory(ad.h, ad.m, info.Started); err == nil {
+			a.Event(func() bool {
+				a.Replay(lines)
+				return true
+			})
+		}
+	}
+	if d, ok := a.drv.(*driver.Codex); ok {
+		a.Event(func() bool {
+			d.ReplayThread(a, lines)
+			return true
+		})
+	}
+}
+
+func (ad *adoption) replayLog(lines []hostd.LogLine, read func([]byte)) {
+	a := ad.a
+	a.mu.Lock()
+	a.replaying, a.replayEnded, a.liveReplay = true, false, true
+	a.State, a.Activity = Done, ""
+	a.mu.Unlock()
+	var prev uint64
+	for _, l := range lines {
+		if l.Seq > prev+1 {
+			gapNote(a)
+		}
+		prev = l.Seq
+		if !l.In {
+			read(l.Data)
+			continue
+		}
+		if text, imgs, ok := driver.Sent(a.drv, l.Data); ok {
+			a.Event(func() bool {
+				if text = a.ReplayWidgetReplies(text); (text == "" || strings.HasPrefix(text, "<")) && len(imgs) == 0 {
+					return false
+				}
+				a.AddUser(text, imgs)
+				return true
+			})
+		}
+	}
+}
+
+func (ad *adoption) watch(p *driver.Proc, hp host.Proc) {
+	ad.a.Exited(p, p.Wait(hp))
+	ad.h.closeOldHelper(ad.hh)
+}
+
+func (ad *adoption) announce(ended bool) {
+	a, h := ad.a, ad.h
 	a.mu.Lock()
 	atQuit := a.lastAtQuit
 	a.mu.Unlock()
 	midTurn := atQuit == "interrupted" || atQuit == "background"
 	switch {
-	case len(a.Snapshot().Pending) > 0:
+	case len(a.Status().Pending) > 0:
 		if midTurn {
 			h.alert(a)
 		}
 	case ended:
-		if s := a.Snapshot(); midTurn && s.State == Background {
+		if s := a.Status(); midTurn && s.State == Background {
 			go h.report(a, "finished its turn, "+strings.ToLower(waitingOn(s.Subs)))
 		} else if midTurn {
 			go h.done(a)
@@ -391,111 +413,23 @@ func requestID(msg map[string]any) string {
 	return ""
 }
 
-func sentEntry(drv driver, line []byte) (Entry, bool) {
-	var m map[string]any
-	if json.Unmarshal(line, &m) != nil {
-		return Entry{}, false
-	}
-	texts := func(parts []any) string {
-		var out []string
-		for _, x := range parts {
-			if p, _ := x.(map[string]any); p != nil && p["type"] == "text" {
-				if t, _ := p["text"].(string); t != "" {
-					out = append(out, t)
-				}
-			}
-		}
-		return strings.Join(out, "\n\n")
-	}
-	params, _ := m["params"].(map[string]any)
-	switch drv.(type) {
-	case claudeDriver:
-		if m["type"] != "user" {
-			return Entry{}, false
-		}
-		msg, _ := m["message"].(map[string]any)
-		if t, ok := msg["content"].(string); ok && t != "" {
-			return Entry{Kind: EntryUser, Text: t}, true
-		}
-		return claudeReplayUser(msg["content"])
-	case *codexDriver:
-		if m["method"] != "turn/start" {
-			return Entry{}, false
-		}
-		input, _ := params["input"].([]any)
-		if t := texts(input); t != "" {
-			return Entry{Kind: EntryUser, Text: t}, true
-		}
-	case *geminiDriver:
-		if m["method"] != "session/prompt" {
-			return Entry{}, false
-		}
-		prompt, _ := params["prompt"].([]any)
-		if t := strings.TrimSpace(texts(prompt)); t != "" {
-			return Entry{Kind: EntryUser, Text: t}, true
-		}
-	}
-	return Entry{}, false
-}
-
-func codexReplayThread(a *Agent, d *codexDriver, lines []hostd.LogLine) {
-	ids := map[string]bool{}
-	for _, l := range lines {
-		var m struct {
-			ID     json.RawMessage `json:"id"`
-			Method string          `json:"method"`
-		}
-		if json.Unmarshal(l.Data, &m) != nil {
-			continue
-		}
-		if l.In && (m.Method == "thread/start" || m.Method == "thread/resume") {
-			ids[string(m.ID)] = true
-			continue
-		}
-		if l.In || m.Method != "" || !ids[string(m.ID)] {
-			continue
-		}
-		var res struct {
-			Result struct {
-				Thread struct {
-					Turns []struct {
-						Items []map[string]any `json:"items"`
-					} `json:"turns"`
-				} `json:"thread"`
-			} `json:"result"`
-		}
-		if json.Unmarshal(l.Data, &res) != nil {
-			continue
-		}
-		a.replaying = true
-		for _, t := range res.Result.Thread.Turns {
-			for _, it := range t.Items {
-				d.item(a, it, true)
-			}
-		}
-		a.replaying = false
-		a.toolIdx = map[string]int{}
-		return
-	}
-}
-
 func (h *Hub) oldHelper(ctx context.Context, cur *hostd.Host, build string) (*hostd.Host, error) {
 	key := cur.Name() + "\x00" + build
 	h.mu.Lock()
-	if h.oldHelpers == nil {
-		h.oldHelpers = map[string]*hostd.Host{}
-		h.oldDials = map[string]*sync.Mutex{}
+	if h.remote.oldHelpers == nil {
+		h.remote.oldHelpers = map[string]*hostd.Host{}
+		h.remote.oldDials = map[string]*sync.Mutex{}
 	}
-	dial := h.oldDials[key]
+	dial := h.remote.oldDials[key]
 	if dial == nil {
 		dial = &sync.Mutex{}
-		h.oldDials[key] = dial
+		h.remote.oldDials[key] = dial
 	}
 	h.mu.Unlock()
 	dial.Lock()
 	defer dial.Unlock()
 	h.mu.Lock()
-	if old := h.oldHelpers[key]; old != nil {
+	if old := h.remote.oldHelpers[key]; old != nil {
 		h.mu.Unlock()
 		return old, nil
 	}
@@ -505,7 +439,7 @@ func (h *Hub) oldHelper(ctx context.Context, cur *hostd.Host, build string) (*ho
 		return nil, err
 	}
 	h.mu.Lock()
-	h.oldHelpers[key] = old
+	h.remote.oldHelpers[key] = old
 	h.mu.Unlock()
 	return old, nil
 }
@@ -542,9 +476,9 @@ func dialHelper(ctx context.Context, b host.Host, name, build string) (*hostd.Ho
 
 func (h *Hub) closeOldHelper(hh *hostd.Host) {
 	h.mu.Lock()
-	for k, old := range h.oldHelpers {
+	for k, old := range h.remote.oldHelpers {
 		if old == hh && hh.ProcCount() == 0 {
-			delete(h.oldHelpers, k)
+			delete(h.remote.oldHelpers, k)
 			h.mu.Unlock()
 			hh.Close()
 			return
@@ -557,113 +491,7 @@ type noClose struct{ host.Host }
 
 func (noClose) Close() {}
 
-func openTurn(drv driver, lines []hostd.LogLine) bool {
-	open, known := false, true
-	set := func(v bool) { open, known = v, true }
-	prompts := map[string]bool{}
-	var prev uint64
-	for _, l := range lines {
-		if l.Seq > prev+1 {
-			known = false
-		}
-		prev = l.Seq
-		var m struct {
-			Type   string          `json:"type"`
-			ID     json.RawMessage `json:"id"`
-			Method string          `json:"method"`
-			Result json.RawMessage `json:"result"`
-		}
-		if json.Unmarshal(l.Data, &m) != nil {
-			continue
-		}
-		switch drv.(type) {
-		case claudeDriver:
-			switch {
-			case l.In && m.Type == "user":
-				set(true)
-			case !l.In && m.Type == "result":
-				set(false)
-			}
-		case *codexDriver:
-			switch {
-			case !l.In && m.Method == "turn/started":
-				set(true)
-			case !l.In && m.Method == "turn/completed":
-				set(false)
-			}
-		case *geminiDriver:
-			switch {
-			case l.In && m.Method == "session/prompt":
-				prompts[string(m.ID)] = true
-				set(true)
-			case !l.In && m.Method == "" && (prompts[string(m.ID)] || promptResult(m.Result)):
-				set(false)
-			}
-		}
-	}
-	return open || !known
-}
-
-func lostPrompt(id string, upTo int) bool {
-	n, err := strconv.Atoi(id)
-	return err == nil && n <= upTo
-}
-
-func promptResult(raw json.RawMessage) bool {
-	var r struct {
-		StopReason string `json:"stopReason"`
-	}
-	return json.Unmarshal(raw, &r) == nil && r.StopReason != ""
-}
-
-func geminiAdoptLines(a *Agent, d *geminiDriver, lines []hostd.LogLine, read func([]byte), lostUpTo int) func([]byte) {
-	prompts, load := map[string]bool{}, ""
-	for _, l := range lines {
-		var m struct {
-			ID     json.RawMessage `json:"id"`
-			Method string          `json:"method"`
-		}
-		if !l.In || json.Unmarshal(l.Data, &m) != nil {
-			continue
-		}
-		switch m.Method {
-		case "session/prompt":
-			prompts[string(m.ID)] = true
-		case "session/load":
-			load = string(m.ID)
-		}
-	}
-	if load != "" {
-		a.mu.Lock()
-		d.loading = true
-		a.mu.Unlock()
-	}
-	return func(line []byte) {
-		var m rpcMsg
-		if json.Unmarshal(line, &m) == nil && m.Method == "" && len(m.ID) > 0 {
-			id := string(m.ID)
-			switch {
-			case prompts[id] || lostPrompt(id, lostUpTo) && promptResult(m.Result):
-				var err error
-				if m.Error != nil {
-					err = errors.New(m.Error.Message)
-				}
-				d.promptDone(a, m.Result, err)
-				return
-			case id == load:
-				a.event(func() bool {
-					d.flush(a)
-					d.loading = false
-					return true
-				})
-				return
-			}
-		}
-		read(line)
-	}
-}
-
-func (a *Agent) finishAdopt(p *proc, open bool, answered map[string]bool) (ended, ok bool) {
+func (a *Agent) finishAdopt(p *driver.Proc, open bool, answered map[string]bool) (ended, ok bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.replaying, a.liveReplay = false, false

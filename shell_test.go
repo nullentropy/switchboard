@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"switchboard/host"
 	"switchboard/repo"
@@ -40,7 +41,7 @@ func TestShellStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.settle(seq, base)
+	c.settle(seq, base, time.Time{})
 
 	edit := c.start(arthur, "a1", "python3 - <<'EOF'\np='a.txt'\nEOF")
 	test := c.start(ford, "f1", "sed -i '' s/one/two/ b.txt && go test ./...")
@@ -57,7 +58,7 @@ func TestShellStage(t *testing.T) {
 			}
 		}
 	}
-	merge(c.end(d, edit, dir, func(*Agent) []repo.Claims { return nil }))
+	merge(c.end(d, edit, dir, func(*Agent, string, map[string]*repo.Lines) repo.Claims { return repo.Claims{} }))
 	claimsOf := func(a *Agent) repo.Claims {
 		cl := repo.Claims{Name: a.Meta.Title, Files: map[string]*repo.Lines{}}
 		for p, l := range got[a] {
@@ -65,7 +66,11 @@ func TestShellStage(t *testing.T) {
 		}
 		return cl
 	}
-	merge(c.end(d, test, dir, func(*Agent) []repo.Claims { return []repo.Claims{claimsOf(arthur)} }))
+	merge(c.end(d, test, dir, func(_ *Agent, top string, files map[string]*repo.Lines) repo.Claims {
+		var taken repo.Claims
+		takeClaimed(&taken, "", top, files, claimsOf(arthur).Files)
+		return taken
+	}))
 	if len(got[arthur]) != 1 || got[arthur]["a.txt"] == nil || len(got[ford]) != 1 || got[ford]["b.txt"] == nil {
 		t.Fatalf("Arthur got %v, Ford got %v", got[arthur], got[ford])
 	}
@@ -90,5 +95,45 @@ func TestShellStage(t *testing.T) {
 	}
 	if msg := stagedText("Zaphod", repo.StageOut{}); !strings.Contains(msg, "no edits") {
 		t.Errorf("with no edits: %q", msg)
+	}
+}
+
+func TestSharedTreeIsFresh(t *testing.T) {
+	c := &checkout{}
+	taken := time.Now()
+	c.settle(c.bump(), "tree-after-the-command", taken)
+	if got := c.treeSince(taken.Add(-time.Second)); got != "tree-after-the-command" {
+		t.Fatalf("a snapshot taken after the tool ended was not shared: %q", got)
+	}
+	if got := c.treeSince(taken.Add(time.Second)); got != "" {
+		t.Fatalf("a snapshot from before the tool ended was shared: %q", got)
+	}
+	c.settle(c.bump(), "checkpoint", time.Time{})
+	if got := c.treeSince(taken.Add(-time.Second)); got != "" {
+		t.Fatalf("a checkpoint was shared as a tree snapshot: %q", got)
+	}
+}
+
+func TestReadOnlyToolSkipsChanges(t *testing.T) {
+	a, _ := stubAgent(t)
+	t.Cleanup(func() { a.hub.forgetChanges(a) })
+	due := func() bool {
+		a.hub.changes.mu.Lock()
+		defer a.hub.changes.mu.Unlock()
+		return a.hub.changes.timers[a] != nil
+	}
+	a.mu.Lock()
+	a.ToolStart("t1", "Read", "guide.md", "Read")
+	a.ToolEnd("t1", "42 lines", false)
+	a.mu.Unlock()
+	if due() {
+		t.Fatal("a tool that only reads scheduled a new diff")
+	}
+	a.mu.Lock()
+	a.ToolStart("t2", "mcp__vogon__poetry", "", "Think")
+	a.ToolEnd("t2", "ok", false)
+	a.mu.Unlock()
+	if !due() {
+		t.Fatal("a tool that can write did not schedule a new diff")
 	}
 }

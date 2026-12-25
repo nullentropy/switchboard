@@ -2,15 +2,13 @@ package main
 
 import (
 	"log"
-	"maps"
 	"path"
 	"strings"
 	"sync"
+	"time"
 
 	"switchboard/repo"
 )
-
-type shellLines map[string]*repo.Lines
 
 type shellCall struct {
 	a    *Agent
@@ -26,24 +24,28 @@ type checkout struct {
 	seq   int
 	next  int
 	calls map[string]*shellCall
+	taken time.Time
 }
 
-var (
-	checkoutMu sync.Mutex
-	checkouts  = map[string]*checkout{}
-)
+type sharedCheckouts struct {
+	mu sync.Mutex
+	of map[string]*checkout
+}
 
-func checkoutOf(m Meta) *checkout {
-	if !canStage(m) {
+func (h *Hub) checkoutOf(m Meta) *checkout {
+	if h == nil || !canStage(m) {
 		return nil
 	}
-	checkoutMu.Lock()
-	defer checkoutMu.Unlock()
+	h.checkouts.mu.Lock()
+	defer h.checkouts.mu.Unlock()
 	k := m.Host + "\n" + m.Repo
-	if checkouts[k] == nil {
-		checkouts[k] = &checkout{}
+	if h.checkouts.of == nil {
+		h.checkouts.of = map[string]*checkout{}
 	}
-	return checkouts[k]
+	if h.checkouts.of[k] == nil {
+		h.checkouts.of[k] = &checkout{}
+	}
+	return h.checkouts.of[k]
 }
 
 func (c *checkout) bump() int {
@@ -53,12 +55,32 @@ func (c *checkout) bump() int {
 	return c.next
 }
 
-func (c *checkout) settle(seq int, tree string) {
+func (c *checkout) settle(seq int, tree string, taken time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if tree != "" && seq > c.seq {
-		c.tree, c.seq = tree, seq
+		c.tree, c.seq, c.taken = tree, seq, taken
 	}
+}
+
+func (c *checkout) treeSince(t time.Time) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.taken.IsZero() || c.taken.Before(t) {
+		return ""
+	}
+	return c.tree
+}
+
+func (a *Agent) sharedTree() string {
+	a.mu.Lock()
+	m, ended := a.Meta, a.toolEndAt
+	a.mu.Unlock()
+	c := a.hub.checkoutOf(m)
+	if c == nil || ended.IsZero() {
+		return ""
+	}
+	return c.treeSince(ended)
 }
 
 func (c *checkout) start(a *Agent, id, cmd string) *shellCall {
@@ -97,8 +119,9 @@ func (c *checkout) forget(k string, call *shellCall) []*shellCall {
 	return live
 }
 
-func (c *checkout) end(d repo.Direct, call *shellCall, cwd string, others func(*Agent) []repo.Claims) map[*Agent]map[string]*repo.Lines {
+func (c *checkout) end(d repo.Direct, call *shellCall, cwd string, claimed func(a *Agent, top string, files map[string]*repo.Lines) repo.Claims) map[*Agent]map[string]*repo.Lines {
 	seq := c.bump()
+	began := time.Now()
 	top, tree, err := d.Snapshot(cwd)
 	c.mu.Lock()
 	live := c.forget(call.key, call)
@@ -107,7 +130,7 @@ func (c *checkout) end(d repo.Direct, call *shellCall, cwd string, others func(*
 		log.Printf("shell snapshot %s: %v", call.a.Meta.Title, err)
 		return nil
 	}
-	c.settle(seq, tree)
+	c.settle(seq, tree, began)
 	if call.base == "" {
 		return nil
 	}
@@ -116,19 +139,7 @@ func (c *checkout) end(d repo.Direct, call *shellCall, cwd string, others func(*
 		log.Printf("shell diff %s: %v", call.a.Meta.Title, err)
 		return nil
 	}
-	taken := repo.Claims{}
-	for _, cl := range others(call.a) {
-		for p, l := range cl.Files {
-			if rel, ok := relOn(call.a.Meta.Host, top, p); ok {
-				for text := range l.Added {
-					taken.Add(rel, '+', text)
-				}
-				for text := range l.Removed {
-					taken.Add(rel, '-', text)
-				}
-			}
-		}
-	}
+	taken := claimed(call.a, top, files)
 	out := map[*Agent]map[string]*repo.Lines{}
 	for p, l := range files {
 		var fresh repo.Claims
@@ -186,13 +197,13 @@ func (a *Agent) shellStart(id, cmd string) {
 	if a.replaying || a.hub == nil || a == a.hub.Dispatcher {
 		return
 	}
-	if c := checkoutOf(a.Meta); c != nil {
+	if c := a.hub.checkoutOf(a.Meta); c != nil {
 		c.start(a, id, cmd)
 	}
 }
 
-func (a *Agent) shellCommand(id, cmd string) {
-	if c := checkoutOf(a.Meta); c != nil && !a.replaying {
+func (a *Agent) ShellCommand(id, cmd string) {
+	if c := a.hub.checkoutOf(a.Meta); c != nil && !a.replaying {
 		c.mu.Lock()
 		if call := c.calls[a.Meta.ID+"\n"+id]; call != nil {
 			call.cmd = cmd
@@ -205,7 +216,7 @@ func (a *Agent) shellEnd(id string) {
 	if a.replaying || a.hub == nil {
 		return
 	}
-	c := checkoutOf(a.Meta)
+	c := a.hub.checkoutOf(a.Meta)
 	if c == nil {
 		return
 	}
@@ -217,48 +228,52 @@ func (a *Agent) shellEnd(id string) {
 	}
 	on, cwd := a.Meta.Host, a.Meta.Cwd
 	go func() {
-		claims := c.end(repo.Direct{H: hosts.get(on)}, call, cwd, a.hub.checkoutClaims)
+		claims := c.end(repo.Direct{H: hosts.get(on)}, call, cwd, a.hub.claimedByOthers)
 		for b, files := range claims {
 			b.claimShell(files)
 		}
 	}()
 }
 
-func (h *Hub) checkoutClaims(a *Agent) []repo.Claims {
-	m := a.Snapshot().Meta
-	var out []repo.Claims
+func (h *Hub) claimedByOthers(a *Agent, top string, files map[string]*repo.Lines) repo.Claims {
+	m := a.meta()
+	var taken repo.Claims
 	for _, b := range h.Agents() {
-		if o := b.Snapshot().Meta; b != a && b != h.Dispatcher && o.Host == m.Host && o.Repo == m.Repo {
-			out = append(out, b.lineClaims())
+		if b == a || b == h.Dispatcher {
+			continue
+		}
+		b.mu.Lock()
+		if b.Meta.Host == m.Host && b.Meta.Repo == m.Repo {
+			takeClaimed(&taken, m.Host, top, files, b.files.claims.Files)
+			takeClaimed(&taken, m.Host, top, files, b.files.shell)
+		}
+		b.mu.Unlock()
+	}
+	return taken
+}
+
+func takeClaimed(taken *repo.Claims, on, top string, files, claimed map[string]*repo.Lines) {
+	for p, have := range claimed {
+		rel, ok := relOn(on, top, p)
+		l := files[rel]
+		if !ok || l == nil || have == nil {
+			continue
+		}
+		for text := range l.Added {
+			if have.Added[text] {
+				taken.Add(rel, '+', text)
+			}
+		}
+		for text := range l.Removed {
+			if have.Removed[text] {
+				taken.Add(rel, '-', text)
+			}
 		}
 	}
-	return out
 }
 
 func (a *Agent) shellDrop() {
-	if c := checkoutOf(a.Meta); c != nil {
+	if c := a.hub.checkoutOf(a.Meta); c != nil {
 		c.drop(a)
 	}
-}
-
-func (a *Agent) claimShell(files map[string]*repo.Lines) {
-	a.mu.Lock()
-	sh := maps.Clone(a.Meta.Shell)
-	if sh == nil {
-		sh = shellLines{}
-	}
-	for rel, l := range files {
-		p := joinOn(a.Meta.Host, a.Meta.Repo, rel)
-		have := &repo.Lines{Added: map[string]bool{}, Removed: map[string]bool{}}
-		if old := sh[p]; old != nil {
-			maps.Copy(have.Added, old.Added)
-			maps.Copy(have.Removed, old.Removed)
-		}
-		maps.Copy(have.Added, l.Added)
-		maps.Copy(have.Removed, l.Removed)
-		sh[p] = have
-	}
-	a.Meta.Shell = sh
-	a.mu.Unlock()
-	a.hub.save()
 }

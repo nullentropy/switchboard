@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"switchboard/driver"
 	"switchboard/host"
 	"switchboard/hostd"
 )
@@ -194,12 +195,12 @@ func (h *Hub) hostFor(name string) host.Host {
 	return hosts.get(name)
 }
 
-func (h *Hub) binFor(on, name string) string {
+func (h *Hub) binFor(on string, env []string, name string) string {
 	if on == "" {
 		return h.bin(name)
 	}
 	if name == "claude" {
-		if p, _ := whichOn(on, nil, name); strings.HasSuffix(p, "/.local/bin/claude") {
+		if p, _ := whichOn(on, env, name); strings.HasSuffix(p, "/.local/bin/claude") {
 			return p
 		}
 	}
@@ -214,8 +215,8 @@ func (h *Hub) applyHosts() {
 		want[c.Name] = c
 	}
 	h.mu.Lock()
-	have := h.hostConfs
-	h.hostConfs = want
+	have := h.remote.confs
+	h.remote.confs = want
 	h.mu.Unlock()
 	for name := range have {
 		if _, ok := want[name]; !ok {
@@ -231,7 +232,7 @@ func (h *Hub) applyHosts() {
 		if err != nil {
 			log.Printf("host %s: %v", name, err)
 			h.mu.Lock()
-			delete(h.hostConfs, name)
+			delete(h.remote.confs, name)
 			h.mu.Unlock()
 			hosts.put(&failedHost{missingHost: missingHost{name: name}, why: host.Redact(err.Error()), retry: func() { go h.applyHosts() }})
 			h.retryHostsSoon()
@@ -319,13 +320,13 @@ func (h *Hub) hostStateChanged(name string, st host.State) {
 		h.reconnected(name)
 	}
 	h.mu.Lock()
-	if h.hostDown == nil {
-		h.hostDown = map[string]bool{}
+	if h.remote.down == nil {
+		h.remote.down = map[string]bool{}
 	}
-	wasDown := h.hostDown[name]
+	wasDown := h.remote.down[name]
 	news := st == host.Connected && wasDown || st == host.Unreachable && !wasDown
 	if st != host.Connecting {
-		h.hostDown[name] = st == host.Unreachable
+		h.remote.down[name] = st == host.Unreachable
 	}
 	h.mu.Unlock()
 	if news && st == host.Connected {
@@ -421,7 +422,7 @@ func (h *Hub) reconnected(name string) {
 		go h.Dispatcher.flushQueued()
 	}
 	for _, a := range h.Agents() {
-		if a.Snapshot().Meta.Host == name {
+		if a.meta().Host == name {
 			go a.refreshBranch()
 			go a.flushQueued()
 			h.refreshChanges(a)
@@ -438,23 +439,40 @@ func (h *Hub) reconnected(name string) {
 }
 
 func (h *Hub) lateHistory(a *Agent) {
-	if _, ok := a.drv.(claudeDriver); !ok {
+	if _, ok := a.drv.(driver.Claude); !ok {
 		return
 	}
-	b, err := claudeTranscript(h, a.Snapshot().Meta)
+	lines, err := claudeHistory(h, a.meta(), time.Time{})
 	if err != nil {
-		log.Printf("history of %s: %v", a.Snapshot().Meta.Title, err)
-		return
+		log.Printf("history of %s: %v", a.meta().Title, err)
 	}
-	a.event(func() bool {
-		if len(a.Entries) > 0 {
+	a.Event(func() bool {
+		a.historyDue = false
+		if err != nil || len(a.Entries) > 0 {
 			return false
 		}
 		st, act := a.State, a.Activity
-		claudeReplay(a, b)
+		a.Replay(lines)
 		a.State, a.Activity = st, act
 		return true
 	})
+}
+
+func (h *Hub) loadSaved() {
+	agents := h.Agents()
+	for _, a := range agents {
+		if a.loadShellClaims() {
+			h.notify(a)
+		}
+	}
+	for _, a := range append([]*Agent{h.Dispatcher}, agents...) {
+		a.mu.Lock()
+		due := a.historyDue
+		a.mu.Unlock()
+		if due {
+			h.lateHistory(a)
+		}
+	}
 }
 
 const dropNote = "[switchboard] The connection to the machine you run on dropped in the middle of your turn, so that turn stopped. Check where things stand and carry on where you left off."
@@ -462,23 +480,23 @@ const dropNote = "[switchboard] The connection to the machine you run on dropped
 func (h *Hub) noteInterrupted(a *Agent) {
 	on := a.Meta.Host
 	h.mu.Lock()
-	if h.dropped == nil {
-		h.dropped = map[string][]*Agent{}
+	if h.remote.dropped == nil {
+		h.remote.dropped = map[string][]*Agent{}
 	}
-	if !slices.Contains(h.dropped[on], a) {
-		h.dropped[on] = append(h.dropped[on], a)
+	if !slices.Contains(h.remote.dropped[on], a) {
+		h.remote.dropped[on] = append(h.remote.dropped[on], a)
 	}
 	h.mu.Unlock()
 }
 
 func (h *Hub) takeDropped(on string) []*Agent {
 	h.mu.Lock()
-	list := h.dropped[on]
-	delete(h.dropped, on)
+	list := h.remote.dropped[on]
+	delete(h.remote.dropped, on)
 	h.mu.Unlock()
 	var out []*Agent
 	for _, a := range list {
-		if a.Snapshot().State == Interrupted {
+		if a.Status().State == Interrupted {
 			out = append(out, a)
 		}
 	}
@@ -489,7 +507,7 @@ const dropBackgroundNote = "[switchboard] The connection to the machine you run 
 
 func (h *Hub) ResumeDropped(list []*Agent) {
 	for _, a := range list {
-		switch s := a.Snapshot(); {
+		switch s := a.Status(); {
 		case s.State == Interrupted && s.Meta.Last == "background":
 			go a.SendFrom(dropBackgroundNote, "switchboard")
 		case s.State == Interrupted:
@@ -503,7 +521,7 @@ func (h *Hub) hostRows() []map[string]any {
 	running := map[string]int{}
 	for _, a := range h.Agents() {
 		if a != h.Dispatcher && a.holdsSlot() {
-			running[a.Snapshot().Meta.Host]++
+			running[a.meta().Host]++
 		}
 	}
 	limits, now := h.Limits(), time.Now()
@@ -579,7 +597,7 @@ func (h *Hub) hostRows() []map[string]any {
 
 func shortPathOn(on, p string) string {
 	if on == "" {
-		return shortPath(p)
+		return driver.ShortPath(p)
 	}
 	if hh := hosts.get(on); hh.State() == host.Connected {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -617,12 +635,12 @@ func (f *failedHost) Reconnect()        { f.retry() }
 func (h *Hub) retryHostsSoon() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.hostRetry != nil {
+	if h.remote.retry != nil {
 		return
 	}
-	h.hostRetry = time.AfterFunc(time.Minute, func() {
+	h.remote.retry = time.AfterFunc(time.Minute, func() {
 		h.mu.Lock()
-		h.hostRetry = nil
+		h.remote.retry = nil
 		h.mu.Unlock()
 		h.applyHosts()
 	})

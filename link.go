@@ -89,7 +89,7 @@ func (h *Hub) listenLinks(statePath string) {
 		log.Printf("install links from other processes: %v", err)
 		return
 	}
-	_ = os.Chmod(path, 0o600)
+	keepPrivate(path, 0o600)
 	go func() {
 		for {
 			c, err := l.Accept()
@@ -167,7 +167,7 @@ func (p *settingsPane) linked(tab string) {
 	if !ok {
 		return
 	}
-	p.body.Add(caution.Panel().H(10))
+	p.body.Add(caution.Panel().Height(10))
 	g, _, _ := galleryNow()
 	switch {
 	case g == nil:
@@ -196,14 +196,14 @@ func (p *settingsPane) linkMissing(what, id string) {
 		text = fmt.Sprintf("Looking for the %s %q in the gallery.", what, id)
 	}
 	p.body.Add(caution.Label(text).FontSize(12).Color("$inkDim").Wrap())
-	p.body.Add(caution.Panel().H(12))
+	p.body.Add(caution.Panel().Height(12))
 }
 
-func (p *settingsPane) linkedCard(preview *caution.Node, h float64, byline *caution.Node) {
-	p.body.Add(caution.Label("From a link").FontSize(12).Weight(600).Color("$inkDim").H(24))
-	p.body.Add(caution.Panel().H(h+galleryTextH+24).Radius(8).Bg("$panelAlt").Border("$accent", 2).Kids(
+func (p *settingsPane) linkedCard(preview caution.Node, h float64, byline *caution.PanelNode) {
+	p.body.Add(caution.Label("From a link").FontSize(12).Weight(600).Color("$inkDim").Height(24))
+	p.body.Add(caution.Panel().Height(h+galleryTextH+24).Radius(8).Bg("$panelAlt").Border("$accent", 2).Kids(
 		preview, byline))
-	p.body.Add(caution.Panel().H(16))
+	p.body.Add(caution.Panel().Height(16))
 }
 
 func (p *settingsPane) linkedTheme(g *gallery) {
@@ -250,7 +250,7 @@ func (p *settingsPane) linkedSprite(g *gallery) {
 		set.Sprites = map[string]SpriteDef{}
 	}
 	set.Sprites[sp.Name] = sp.Def
-	img := caution.Image(spriteFrame(set, sp.Name, sp.Def.Still)).W(spriteW * 3).H(spriteH * 3).Anchor(caution.A{CenterX: px(0), Top: px(16)})
+	img := caution.Image(spriteFrame(set, sp.Name, sp.Def.Still)).Width(spriteW * 3).Height(spriteH * 3).Anchor(caution.A{CenterX: px(0), Top: px(16)})
 	if n := len(sp.Def.Frames); n > 1 && !reduceMotion() {
 		if v.s != nil {
 			var urls []string

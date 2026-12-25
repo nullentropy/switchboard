@@ -161,7 +161,7 @@ func (l *lines) wait(t *testing.T, n int) []string {
 	}
 }
 
-func TestAProcessKeepsRunningThroughADroppedPipeAndReplaysWhatItMissed(t *testing.T) {
+func TestProcessReplaysAfterDrop(t *testing.T) {
 	h, _, drop := localHelper(t)
 	var l lines
 	p, err := h.Start(host.Spec{Argv: []string{"sh", "-c", `echo first; while read x; do echo "got $x"; done`}}, l.add)
@@ -190,7 +190,7 @@ func TestAProcessKeepsRunningThroughADroppedPipeAndReplaysWhatItMissed(t *testin
 	}
 }
 
-func TestOutputPrintedWhileAwayArrivesOnceInOrder(t *testing.T) {
+func TestAwayOutputArrivesOnceInOrder(t *testing.T) {
 	h, _, drop := localHelper(t)
 	var l lines
 	p, err := h.Start(host.Spec{Argv: []string{"sh", "-c", `for i in 1 2 3 4 5 6; do echo $i; sleep 0.2; done`}}, l.add)
@@ -207,7 +207,7 @@ func TestOutputPrintedWhileAwayArrivesOnceInOrder(t *testing.T) {
 	}
 }
 
-func TestANewClientAdoptsAProcessAndReadsItsWholeLog(t *testing.T) {
+func TestNewClientAdoptsProcess(t *testing.T) {
 	h, _, drop := localHelper(t)
 	var l lines
 	p, err := h.Start(host.Spec{Argv: []string{"sh", "-c", `read x; echo "a $x"; read y; echo "b $y"`}, Key: "session-1"}, l.add)
@@ -243,7 +243,7 @@ func TestANewClientAdoptsAProcessAndReadsItsWholeLog(t *testing.T) {
 	<-q.Done()
 }
 
-func TestFilesRunAndRepoOperationsGoThroughTheHelper(t *testing.T) {
+func TestHelperHandlesFilesAndRepo(t *testing.T) {
 	h, _, _ := localHelper(t)
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -289,7 +289,7 @@ func TestFilesRunAndRepoOperationsGoThroughTheHelper(t *testing.T) {
 	}
 }
 
-func TestToolCallsRelayToThisMacAndFailSoftWhenItIsAway(t *testing.T) {
+func TestToolCallsRelayOrFailSoft(t *testing.T) {
 	RelayHold = time.Second
 	h, _, drop := localHelper(t)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -327,7 +327,7 @@ func TestToolCallsRelayToThisMacAndFailSoftWhenItIsAway(t *testing.T) {
 	}
 }
 
-func TestARefreshReconnectsAndTheProcessCarriesOn(t *testing.T) {
+func TestRefreshKeepsProcessRunning(t *testing.T) {
 	h, _, _ := localHelper(t)
 	var l lines
 	p, err := h.Start(host.Spec{Argv: []string{"sh", "-c", `while read x; do echo "got $x"; done`}}, l.add)
@@ -344,7 +344,7 @@ func TestARefreshReconnectsAndTheProcessCarriesOn(t *testing.T) {
 	<-p.Done()
 }
 
-func TestAHostsQuietLimitEndsAnAgentThatPrintsNothingWhileNoClientIsThere(t *testing.T) {
+func TestQuietLimitEndsSilentAgent(t *testing.T) {
 	dir := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(dir, "logs"), 0o700)
 	s := NewServer(dir, "test")
@@ -368,7 +368,7 @@ func TestAHostsQuietLimitEndsAnAgentThatPrintsNothingWhileNoClientIsThere(t *tes
 	}
 }
 
-func TestALineHandlerMayWaitForStartToReturn(t *testing.T) {
+func TestLineHandlerMayWaitForStart(t *testing.T) {
 	h, _, _ := localHelper(t)
 	started := make(chan struct{})
 	got := make(chan string, 4)
@@ -395,7 +395,7 @@ func TestALineHandlerMayWaitForStartToReturn(t *testing.T) {
 	<-p.Done()
 }
 
-func TestAnAdoptedProcessIsHandedOverBeforeItsLinesArrive(t *testing.T) {
+func TestAdoptHandoverBeforeLines(t *testing.T) {
 	h, _, drop := localHelper(t)
 	p, err := h.Start(host.Spec{Argv: []string{"sh", "-c", `echo one; read x; echo "got $x"`}}, func([]byte) {})
 	if err != nil {
@@ -431,7 +431,7 @@ func TestAnAdoptedProcessIsHandedOverBeforeItsLinesArrive(t *testing.T) {
 	}
 }
 
-func TestARelayedCallCanOnlyReachTheToolServer(t *testing.T) {
+func TestRelayReachesOnlyToolServer(t *testing.T) {
 	for _, path := range []string{"@example.com/x", "//example.com/x", "/other", "", "http://example.com/mcp/x"} {
 		if u, err := relayURL(1234, path); err == nil {
 			t.Errorf("%q became %q", path, u)
@@ -443,7 +443,7 @@ func TestARelayedCallCanOnlyReachTheToolServer(t *testing.T) {
 	}
 }
 
-func TestAWriteLostOnADyingLinkIsSentAgainAfterTheReconnect(t *testing.T) {
+func TestLostWriteResentOnReconnect(t *testing.T) {
 	h, _, drop := localHelper(t)
 	var l lines
 	p, err := h.Start(host.Spec{Argv: []string{"sh", "-c", `while read x; do echo "got $x"; done`}}, l.add)
@@ -471,7 +471,7 @@ func TestAWriteLostOnADyingLinkIsSentAgainAfterTheReconnect(t *testing.T) {
 	<-p.Done()
 }
 
-func TestALinkThatStopsAnsweringIsNoticedByTheHeartbeat(t *testing.T) {
+func TestHeartbeatDetectsDeadLink(t *testing.T) {
 	old := HeartbeatEvery
 	HeartbeatEvery = 200 * time.Millisecond
 	t.Cleanup(func() { HeartbeatEvery = old })
@@ -509,7 +509,7 @@ func (b *brokenAfter) Write(p []byte) (int, error) {
 }
 func (b *brokenAfter) Close() error { return nil }
 
-func TestWritesQueuedWhileAwayAreKeptWhenTheLinkBreaksDuringTheResend(t *testing.T) {
+func TestQueuedWritesKeptInResend(t *testing.T) {
 	link := &brokenAfter{n: 1, closed: make(chan struct{})}
 	defer close(link.closed)
 	c := newClient(link, func(Msg) {})
@@ -534,7 +534,7 @@ func (s slowReader) Read(p []byte) (int, error) {
 	return s.Conn.Read(p[:min(len(p), 64<<10)])
 }
 
-func TestASmallReplyIsNotHeldBehindALargeOne(t *testing.T) {
+func TestSmallReplyNotBehindLarge(t *testing.T) {
 	a, b := net.Pipe()
 	defer a.Close()
 	defer b.Close()
@@ -565,7 +565,7 @@ func TestASmallReplyIsNotHeldBehindALargeOne(t *testing.T) {
 	}
 }
 
-func TestASlowToolCallOnAConnectedMacGetsItsAnswer(t *testing.T) {
+func TestSlowToolCallGetsAnswer(t *testing.T) {
 	old := RelayHold
 	RelayHold = 500 * time.Millisecond
 	t.Cleanup(func() { RelayHold = old })
@@ -605,7 +605,7 @@ func TestASlowToolCallOnAConnectedMacGetsItsAnswer(t *testing.T) {
 	}
 }
 
-func TestAStartWhoseAnswerWasLostEndsTheProcessItMade(t *testing.T) {
+func TestLostStartAnswerEndsProcess(t *testing.T) {
 	h, _, _ := localHelper(t)
 	ctx := context.Background()
 	var res StartRes
@@ -665,7 +665,7 @@ func (s slowConn) Write(b []byte) (int, error) {
 	return n, nil
 }
 
-func TestALargeUploadOnASlowLinkKeepsTheLink(t *testing.T) {
+func TestLargeUploadKeepsLink(t *testing.T) {
 	dir, _ := os.MkdirTemp("/tmp", testDirPrefix)
 	defer os.RemoveAll(dir)
 	go NewServer(dir, "").Serve()
@@ -695,7 +695,7 @@ func TestALargeUploadOnASlowLinkKeepsTheLink(t *testing.T) {
 	}
 }
 
-func TestAReconnectNeverHoldsTheHostWhileWaitingOnAProcess(t *testing.T) {
+func TestReconnectNeverHoldsHost(t *testing.T) {
 	h, _, _ := localHelper(t)
 	p, err := h.Start(host.Spec{Argv: []string{"sh", "-c", `while read x; do :; done`}}, func([]byte) {})
 	if err != nil {
@@ -734,7 +734,7 @@ func (l *silentLink) Read([]byte) (int, error)    { <-l.closed; return 0, io.EOF
 func (l *silentLink) Write(p []byte) (int, error) { return len(p), nil }
 func (l *silentLink) Close() error                { l.once.Do(func() { close(l.closed) }); return nil }
 
-func TestAReattachThatFailsClosesTheConnectionToTryAgain(t *testing.T) {
+func TestFailedReattachClosesConn(t *testing.T) {
 	link := &silentLink{closed: make(chan struct{})}
 	c := newClient(link, func(Msg) {})
 	h := NewHost("half", &host.Local{}, "", nil)
@@ -751,7 +751,7 @@ func TestAReattachThatFailsClosesTheConnectionToTryAgain(t *testing.T) {
 	}
 }
 
-func TestAProcessTheDaemonCannotReattachIsLostNotRetriedForever(t *testing.T) {
+func TestUnreattachableProcessLost(t *testing.T) {
 	a, b := net.Pipe()
 	defer a.Close()
 	defer b.Close()
@@ -784,7 +784,7 @@ func (s crawlReader) Read(p []byte) (int, error) {
 	return s.Conn.Read(p[:min(len(p), 16<<10)])
 }
 
-func TestALargeOutputLineOnASlowLinkArrives(t *testing.T) {
+func TestLargeOutputLineOnSlowLink(t *testing.T) {
 	a, b := net.Pipe()
 	defer a.Close()
 	defer b.Close()

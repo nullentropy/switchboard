@@ -138,7 +138,7 @@ func TestParseUIRefusals(t *testing.T) {
 	}
 }
 
-func TestParseUIReportsLocationAndAllErrors(t *testing.T) {
+func TestParseUIErrorLocations(t *testing.T) {
 	_, errs := Parse([]byte(uiWith("board", `{"type":"vstack","kids":[{"type":"label","props":{"gap":"x"}},{"type":"nope"}]}`)))
 	if len(errs) != 2 {
 		t.Fatalf("want 2 errors, got %v", errs)

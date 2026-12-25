@@ -201,7 +201,7 @@ func (h *Hub) watchIdleHosts() {
 	for range time.Tick(time.Minute) {
 		now := time.Now()
 		for _, a := range h.Agents() {
-			if s := a.Snapshot(); a.holdsSlot() || s.State == Background {
+			if s := a.Status(); a.holdsSlot() || s.State == Background {
 				busy[s.Meta.Host] = now
 			}
 		}

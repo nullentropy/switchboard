@@ -10,8 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nullentropy/caution"
+	"switchboard/driver"
 	"switchboard/host"
+
+	"github.com/nullentropy/caution"
 )
 
 const (
@@ -74,7 +76,7 @@ func (t *subTail) poll(ctx context.Context) (lines [][]byte, reset bool, err err
 	return lines, reset, nil
 }
 
-func subFind(h *Hub, m Meta, s Sub) string {
+func subFind(h *Hub, m Meta, s driver.Sub) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	if h.demo {
@@ -121,23 +123,23 @@ func subsViewable(m Meta) bool {
 type subView struct {
 	f      *focusView
 	up     *subView
-	sel    Sub
-	node   *caution.Node
-	sheet  *caution.Node
-	stateL *caution.Node
-	note   *caution.Node
+	sel    driver.Sub
+	node   *caution.PanelNode
+	sheet  *caution.PanelNode
+	stateL *caution.LabelNode
+	note   *caution.LabelNode
 	inner  *focusView
 	shadow *Agent
-	lines  *caution.Node
-	rows   []*caution.Node
-	part   *caution.Node
+	lines  *caution.StackNode
+	rows   []caution.Node
+	part   *caution.LabelNode
 	tail   *subTail
 	busy   bool
 	done   bool
 	after  int
 }
 
-func subKind(s Sub) string {
+func subKind(s driver.Sub) string {
 	if s.Kind == "agent" && !s.BG {
 		return "Helper"
 	}
@@ -150,7 +152,7 @@ func (v *View) openSubs(a *Agent, id string) {
 	}
 	f := v.focus
 	f.dropSubs()
-	subs := a.Snapshot().Subs
+	subs := a.Status().Subs
 	if !f.subsOK || len(subs) == 0 {
 		return
 	}
@@ -163,7 +165,7 @@ func (v *View) openSubs(a *Agent, id string) {
 	f.openSub(s)
 }
 
-func (f *focusView) openSub(s Sub) {
+func (f *focusView) openSub(s driver.Sub) {
 	root, up := f, (*subView)(nil)
 	if f.host != nil {
 		root, up = f.host.f, f.host
@@ -182,7 +184,7 @@ func (sv *subView) parentName() string {
 	if sv.up != nil {
 		return sv.up.sel.Desc
 	}
-	return sv.f.a.Snapshot().Meta.Title
+	return sv.f.a.meta().Title
 }
 
 func (sv *subView) build() {
@@ -194,15 +196,15 @@ func (sv *subView) build() {
 	where := caution.Label("Inside " + sv.parentName()).FontSize(12).Color("$inkFaint").Clips()
 	head := caution.VStack().Gap(3).Clips().Anchor(caution.A{Left: px(headLeft), Right: px(headEdge), CenterY: px(0)}).Kids(
 		caution.HStack().Gap(headRowGap).Align("center").Kids(kind, title, sv.stateL), where)
-	top := caution.Panel().Dock("top").H(56).Bg("$titlebar").Kids(
+	top := caution.Panel().Dock("top").Height(56).Bg("$titlebar").Kids(
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(headEdge), CenterY: px(0)}).Kids(
 			iconButton(icBack, "Back to "+clip(sv.parentName(), 40)+" (Esc)", sv.back)),
 		head,
 	)
 	sv.note = caution.Label("").FontSize(12).Color("$inkFaint")
-	var body *caution.Node
+	var body *caution.StackNode
 	if s.Kind == "agent" {
-		m := f.a.Snapshot().Meta
+		m := f.a.meta()
 		sv.shadow = &Agent{hub: f.v.hub, Meta: Meta{Provider: m.Provider, Host: m.Host, Cwd: m.Cwd}, toolIdx: map[string]int{}, State: Ended}
 		sv.inner = &focusView{v: f.v, a: sv.shadow, host: sv, subsOK: true, state: -1, newAt: -1}
 		sv.inner.feed = caution.VStack().Pad(28).Align("stretch")
@@ -211,21 +213,21 @@ func (sv *subView) build() {
 	} else {
 		w := f.inlineW() + 76
 		sv.lines = caution.VStack().Gap(2).Align("stretch")
-		sv.part = caution.Label("").FontSize(12).Mono().Color("$ink").Wrap().W(w)
-		cmd := caution.Label(clip(s.Cmd, 600)).FontSize(12).Mono().Color("$inkDim").Wrap().W(w)
+		sv.part = caution.Label("").FontSize(12).Mono().Color("$ink").Wrap().Width(w)
+		cmd := caution.Label(clip(s.Cmd, 600)).FontSize(12).Mono().Color("$inkDim").Wrap().Width(w)
 		body = caution.VStack().Pad(28).Gap(10).Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).Kids(
 			cmd, sv.lines, sv.part, sv.note)
 	}
-	foot := caution.Panel().Dock("bottom").H(56).Bg("$panel").Kids(
+	foot := caution.Panel().Dock("bottom").Height(56).Bg("$panel").Kids(
 		caution.HStack().Gap(20).Align("center").Anchor(caution.A{Left: px(24), Right: px(24), CenterY: px(0)}).Kids(
 			caution.Label("Viewing "+map[bool]string{true: "an ", false: "a "}[s.Kind == "agent" && s.BG]+strings.ToLower(subKind(s))+" of "+clip(sv.parentName(), 60)+". It does not take messages.").FontSize(13).Color("$inkDim"),
-			caution.Panel().Fill(1),
+			caution.Panel().Grow(1),
 			hints([][2]string{{"Esc", "back"}})))
-	sv.sheet = caution.Panel().Bg("$bg").Anchor(fill()).SlideIn(subSlide).Kids(caution.DockPanel().Anchor(fill()).Kids(
+	sv.sheet = caution.Panel().Bg("$bg").Anchor(fill()).SlideIn(subSlide).Kids(caution.Dock().Anchor(fill()).Kids(
 		top,
-		caution.Panel().Dock("top").H(1).Bg("$edgeSoft"),
+		caution.Panel().Dock("top").Height(1).Bg("$edgeSoft"),
 		foot,
-		caution.Panel().Dock("bottom").H(1).Bg("$edgeSoft"),
+		caution.Panel().Dock("bottom").Height(1).Bg("$edgeSoft"),
 		caution.Scroll().StickBottom().NoFade().Kids(body),
 	))
 	sv.node = caution.Panel().Anchor(fill()).Clips().NoFade().Kids(sv.sheet)
@@ -270,7 +272,7 @@ func (sv *subView) back() {
 
 func (sv *subView) running() bool {
 	if sv.up == nil {
-		for _, s := range sv.f.a.Snapshot().Subs {
+		for _, s := range sv.f.a.Status().Subs {
 			if s.ID == sv.sel.ID {
 				if s.Agent != "" || s.Out != "" {
 					sv.sel.Agent, sv.sel.Out = s.Agent, s.Out
@@ -301,21 +303,21 @@ func (sv *subView) tick() {
 	sv.done = sv.done || !sv.running()
 	switch {
 	case sv.done:
-		sv.stateL.SetText("Finished").SetColor("$stReady")
+		sv.stateL.SetText("Finished").Color("$stReady")
 		sv.after++
 	case sv.sel.Start.IsZero():
-		sv.stateL.SetText("Running").SetColor("$stWork")
+		sv.stateL.SetText("Running").Color("$stWork")
 	default:
-		sv.stateL.SetText("Running " + elapsed(time.Since(sv.sel.Start))).SetColor("$stWork")
+		sv.stateL.SetText("Running " + elapsed(time.Since(sv.sel.Start))).Color("$stWork")
 	}
 	if !sv.busy && sv.after <= 2 {
 		sv.busy = true
-		go sv.read(sv.tail, sv.sel, sv.f.a.Snapshot().Meta)
+		go sv.read(sv.tail, sv.sel, sv.f.a.meta())
 	}
 	sv.f.v.later()(time.Second, sv.tick)
 }
 
-func (sv *subView) read(t *subTail, s Sub, m Meta) {
+func (sv *subView) read(t *subTail, s driver.Sub, m Meta) {
 	if t == nil {
 		switch {
 		case s.Kind == "agent":
@@ -368,7 +370,7 @@ func (sv *subView) apply(lines [][]byte, reset bool) {
 			continue
 		}
 		n := len(a.Entries)
-		claudeReplayLine(a, m)
+		driver.ClaudeReplayLine(a, m)
 		for i := n; i < len(a.Entries); i++ {
 			if a.Entries[i].Kind == EntryUser {
 				a.Entries[i].From = "parent"
@@ -403,7 +405,7 @@ func (sv *subView) drawLog(t *subTail, err error, lines [][]byte, reset bool, pa
 	}
 	w := sv.f.inlineW() + 76
 	for _, l := range lines {
-		row := caution.Label(clip(strings.TrimRight(string(l), "\r"), 400)).FontSize(12).Mono().Color("$ink").Wrap().W(w).Selectable()
+		row := caution.Label(clip(strings.TrimRight(string(l), "\r"), 400)).FontSize(12).Mono().Color("$ink").Wrap().Width(w).Selectable()
 		sv.rows = append(sv.rows, row)
 		sv.lines.Add(row)
 	}

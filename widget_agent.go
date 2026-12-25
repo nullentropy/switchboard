@@ -74,7 +74,7 @@ func (a *Agent) putWidget(w *widget.Widget, check bool) (string, error) {
 			return "", err
 		}
 		e.Widget, e.Answer, e.Tool = w, nil, w.Kind
-		e.Rev++
+		a.revise(a.widgets[w.ID])
 		return "updated " + w.ID, nil
 	}
 	if err := a.checkImageRoom(w); check && err != nil {
@@ -101,7 +101,7 @@ func (a *Agent) setAnswer(id string, ans *widget.Answer) bool {
 		return false
 	}
 	e.Answer = ans
-	e.Rev++
+	a.revise(a.widgets[id])
 	return true
 }
 
@@ -112,7 +112,7 @@ func (a *Agent) unanswerWidgets(text string) {
 	}
 }
 
-func (a *Agent) replayWidgetReplies(text string) string {
+func (a *Agent) ReplayWidgetReplies(text string) string {
 	rs, rest := widget.Replies(text)
 	for _, r := range rs {
 		a.setAnswer(r.ID, &r.Answer)
@@ -136,16 +136,20 @@ func (a *Agent) AnswerWidget(id string, ans widget.Answer) {
 	}
 }
 
-func (a *Agent) widgetUse(id string, input map[string]any) {
+func (a *Agent) WidgetUse(id, name string, input map[string]any) bool {
+	if name != widgetToolFull {
+		return false
+	}
 	if a.widgetUses == nil {
 		a.widgetUses = map[string]map[string]any{}
 	}
 	a.widgetUses[id] = input
 	a.Activity = "Showing a widget"
-	a.live()
+	a.Live()
+	return true
 }
 
-func (a *Agent) widgetResult(id, text string, failed bool) bool {
+func (a *Agent) WidgetResult(id, text string, failed bool) bool {
 	input, ok := a.widgetUses[id]
 	if !ok {
 		return false

@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-func TestInstallLinksNameOneThemeOrOneAnimation(t *testing.T) {
+func TestInstallLinkNamesOneItem(t *testing.T) {
 	good := map[string]installLink{
 		"switchboard://install?theme=solarized-dark": {"theme", "solarized-dark"},
 		"switchboard://install?animation=cat_2":      {"animation", "cat_2"},
@@ -32,7 +32,7 @@ func TestInstallLinksNameOneThemeOrOneAnimation(t *testing.T) {
 	}
 }
 
-func TestTheGalleryDownloadsAgainOnlyWhenTheLastGoodOneIsOverFiveMinutesOld(t *testing.T) {
+func TestGalleryRefetchAfterFiveMin(t *testing.T) {
 	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 	for at, want := range map[time.Time]bool{
 		{}:                          true,

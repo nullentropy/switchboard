@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-func TestAnAppOpenedFromFinderFindsAgentsOnTheLoginShellsPath(t *testing.T) {
+func TestFinderAppFindsLoginPath(t *testing.T) {
 	dir := t.TempDir()
 	shell := dir + "/fakesh"
 	os.WriteFile(shell, []byte("#!/bin/sh\necho 'Share and enjoy'\nPATH=/Users/arthur/.local/bin:/usr/bin\neval \"$2\"\n"), 0o755)

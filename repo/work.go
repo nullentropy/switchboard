@@ -83,7 +83,6 @@ func (d Direct) blobsAt(top, rev string, paths []string) map[string]string {
 		return blobs
 	}
 	for i, p := range paths {
-		// a missing or ambiguous name comes back as the name and a word, never a bare id
 		if !strings.Contains(lines[i], " ") {
 			blobs[p] = lines[i]
 		}

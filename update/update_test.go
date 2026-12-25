@@ -101,7 +101,7 @@ func linuxRelease(t *testing.T, tag, bin string) *fakeRelease {
 	return &fakeRelease{tag: tag, files: files}
 }
 
-func TestADevBuildNeverAsksForAnUpdate(t *testing.T) {
+func TestDevBuildNeverUpdates(t *testing.T) {
 	rel := linuxRelease(t, "v0.2.0", "new")
 	u := testUpdater(t, rel.serve(t), "dev", "linux")
 	tag, err := u.CheckAndStage(context.Background())
@@ -113,7 +113,7 @@ func TestADevBuildNeverAsksForAnUpdate(t *testing.T) {
 	}
 }
 
-func TestANewerReleaseIsDownloadedCheckedAndStaged(t *testing.T) {
+func TestNewerReleaseIsStaged(t *testing.T) {
 	rel := linuxRelease(t, "v0.2.0", "new")
 	u := testUpdater(t, rel.serve(t), "0.1.0", "linux")
 	tag, err := u.CheckAndStage(context.Background())
@@ -129,7 +129,7 @@ func TestANewerReleaseIsDownloadedCheckedAndStaged(t *testing.T) {
 	}
 }
 
-func TestTheSameOrAnOlderReleaseStagesNothing(t *testing.T) {
+func TestOlderReleaseStagesNothing(t *testing.T) {
 	for _, tag := range []string{"v0.2.0", "v0.1.9", "garbage"} {
 		rel := linuxRelease(t, tag, "new")
 		u := testUpdater(t, rel.serve(t), "0.2.0", "linux")
@@ -140,7 +140,7 @@ func TestTheSameOrAnOlderReleaseStagesNothing(t *testing.T) {
 	}
 }
 
-func TestADownloadThatFailsItsChecksumIsNotStaged(t *testing.T) {
+func TestBadChecksumIsNotStaged(t *testing.T) {
 	rel := linuxRelease(t, "v0.2.0", "new")
 	rel.files["Switchboard-linux-amd64.tar.gz"] = linuxTarball(t, "tampered")
 	u := testUpdater(t, rel.serve(t), "0.1.0", "linux")
@@ -152,7 +152,7 @@ func TestADownloadThatFailsItsChecksumIsNotStaged(t *testing.T) {
 	}
 }
 
-func TestWindowsStagesTheExeFromItsZip(t *testing.T) {
+func TestWindowsStagesExeFromZip(t *testing.T) {
 	files := map[string][]byte{"Switchboard-windows-amd64.zip": windowsZip(t, "new exe")}
 	signRelease(files)
 	rel := &fakeRelease{tag: "v0.2.0", files: files}
@@ -166,7 +166,7 @@ func TestWindowsStagesTheExeFromItsZip(t *testing.T) {
 	}
 }
 
-func TestEachPlatformUpdatesFromItsOwnReleaseFile(t *testing.T) {
+func TestPlatformReleaseFileNames(t *testing.T) {
 	cases := []struct{ GOOS, GOARCH, want string }{
 		{"darwin", "arm64", "Switchboard-macos-universal.zip"},
 		{"darwin", "amd64", "Switchboard-macos-universal.zip"},
@@ -198,7 +198,7 @@ func stageLinux(t *testing.T, version, tag string) (Updater, string) {
 	return u, root
 }
 
-func TestInstallingAStagedReleaseReplacesTheInstallAndClearsTheStage(t *testing.T) {
+func TestInstallSwapsAndClearsStage(t *testing.T) {
 	u, root := stageLinux(t, "0.1.0", "v0.2.0")
 	ok, err := u.InstallStaged(root)
 	if err != nil || !ok {
@@ -212,7 +212,7 @@ func TestInstallingAStagedReleaseReplacesTheInstallAndClearsTheStage(t *testing.
 	}
 }
 
-func TestAStagedReleaseThatIsNotNewerIsDeletedNotInstalled(t *testing.T) {
+func TestStaleStageIsDeleted(t *testing.T) {
 	u, root := stageLinux(t, "0.2.0", "v0.2.0")
 	ok, err := u.InstallStaged(root)
 	if err != nil || ok {
@@ -226,7 +226,7 @@ func TestAStagedReleaseThatIsNotNewerIsDeletedNotInstalled(t *testing.T) {
 	}
 }
 
-func TestWithUpdatesTurnedOffAStagedReleaseIsNotInstalledAtLaunch(t *testing.T) {
+func TestUpdatesOffSkipsLaunchInstall(t *testing.T) {
 	u, root := stageLinux(t, "0.1.0", "v0.2.0")
 	ok, err := u.AtLaunch(true, root)
 	if err != nil || ok {
@@ -240,7 +240,7 @@ func TestWithUpdatesTurnedOffAStagedReleaseIsNotInstalledAtLaunch(t *testing.T) 
 	}
 }
 
-func TestAFailedSwapPutsTheOldInstallBack(t *testing.T) {
+func TestFailedSwapRestoresInstall(t *testing.T) {
 	dir := t.TempDir()
 	root := filepath.Join(dir, "switchboard")
 	os.WriteFile(root, []byte("old"), 0o755)
@@ -259,7 +259,7 @@ func fakeApp(t *testing.T, dir, body string) string {
 	return app
 }
 
-func TestMacOSStagesTheAppBundleAndSwapsItWhole(t *testing.T) {
+func TestMacOSStagesWholeBundle(t *testing.T) {
 	if _, err := exec.LookPath("ditto"); err != nil {
 		t.Skip("needs ditto")
 	}
@@ -289,7 +289,7 @@ func TestMacOSStagesTheAppBundleAndSwapsItWhole(t *testing.T) {
 	}
 }
 
-func TestAReleaseWithoutASignatureIsNotStaged(t *testing.T) {
+func TestUnsignedReleaseNotStaged(t *testing.T) {
 	rel := linuxRelease(t, "v0.2.0", "new")
 	delete(rel.files, "SHA256SUMS.sig")
 	u := testUpdater(t, rel.serve(t), "0.1.0", "linux")
@@ -301,7 +301,7 @@ func TestAReleaseWithoutASignatureIsNotStaged(t *testing.T) {
 	}
 }
 
-func TestAReleaseSignedByAnotherKeyIsNotStaged(t *testing.T) {
+func TestWrongKeyReleaseNotStaged(t *testing.T) {
 	rel := linuxRelease(t, "v0.2.0", "new")
 	vogon := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, ed25519.SeedSize))
 	rel.files["SHA256SUMS.sig"] = ed25519.Sign(vogon, rel.files["SHA256SUMS"])
@@ -314,7 +314,7 @@ func TestAReleaseSignedByAnotherKeyIsNotStaged(t *testing.T) {
 	}
 }
 
-func TestATamperedReleaseWithMatchingChecksumsFailsItsSignature(t *testing.T) {
+func TestTamperedReleaseBadSignature(t *testing.T) {
 	rel := linuxRelease(t, "v0.2.0", "new")
 	sig := rel.files["SHA256SUMS.sig"]
 	rel.files["Switchboard-linux-amd64.tar.gz"] = linuxTarball(t, "tampered")
@@ -326,7 +326,7 @@ func TestATamperedReleaseWithMatchingChecksumsFailsItsSignature(t *testing.T) {
 	}
 }
 
-func TestABuildWithoutAReleaseKeyStagesNothing(t *testing.T) {
+func TestNoReleaseKeyStagesNothing(t *testing.T) {
 	rel := linuxRelease(t, "v0.2.0", "new")
 	u := testUpdater(t, rel.serve(t), "0.1.0", "linux")
 	u.Key = nil

@@ -2,8 +2,10 @@ package main
 
 import (
 	"errors"
+	"os"
 	"reflect"
-	"switchboard/host"
+	"switchboard/attach"
+	"switchboard/driver"
 	"sync"
 	"testing"
 	"time"
@@ -12,17 +14,45 @@ import (
 type stubDriver struct {
 	mu         sync.Mutex
 	sent       []string
-	imgs       [][]Image
+	imgs       [][]attach.Image
 	interrupts int
 	answers    []string
 	picks      []map[string]string
 }
 
-func (d *stubDriver) launch(a *Agent) (*proc, error) {
-	return &proc{stderr: &host.Tail{Max: 4096}, done: make(chan struct{})}, nil
+type testProc struct {
+	done         chan struct{}
+	lost, reaped bool
 }
 
-func (d *stubDriver) send(a *Agent, text string, imgs []Image) error {
+func (p *testProc) Write([]byte) error    { return nil }
+func (p *testProc) CloseInput() error     { return nil }
+func (p *testProc) Done() <-chan struct{} { return p.done }
+func (p *testProc) Err() error            { return nil }
+func (p *testProc) Stderr() string        { return "" }
+func (p *testProc) Kill()                 {}
+func (p *testProc) Pid() int              { return 0 }
+func (p *testProc) Lost() bool            { return p.lost }
+func (p *testProc) Reaped() bool          { return p.reaped }
+
+func (p *testProc) exit(dp *driver.Proc) {
+	close(p.done)
+	dp.Wait(p)
+}
+
+func runningProc(s driver.Session) (*driver.Proc, *testProc) {
+	hp := &testProc{done: make(chan struct{})}
+	p := driver.NewProc(s, "", "", 0)
+	p.Attach(hp)
+	return p, hp
+}
+
+func (d *stubDriver) Launch(s driver.Session) (*driver.Proc, error) {
+	p, _ := runningProc(s)
+	return p, nil
+}
+
+func (d *stubDriver) Send(s driver.Session, text string, imgs []attach.Image) error {
 	d.mu.Lock()
 	d.sent = append(d.sent, text)
 	d.imgs = append(d.imgs, imgs)
@@ -30,14 +60,14 @@ func (d *stubDriver) send(a *Agent, text string, imgs []Image) error {
 	return nil
 }
 
-func (d *stubDriver) interrupt(a *Agent) {
+func (d *stubDriver) Interrupt(s driver.Session) {
 	d.mu.Lock()
 	d.interrupts++
 	d.mu.Unlock()
-	go endTurn(a)
+	go endTurn(s.(*Agent))
 }
 
-func (d *stubDriver) answer(_ *Agent, _ *Pending, allow, _ bool, picks map[string]string, reason string) {
+func (d *stubDriver) Answer(_ driver.Session, _ *driver.Ask, allow, _ bool, picks map[string]string, reason string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if picks != nil {
@@ -55,9 +85,9 @@ func (d *stubDriver) answered() []string {
 	defer d.mu.Unlock()
 	return append([]string(nil), d.answers...)
 }
-func (d *stubDriver) setMode(*Agent, string)   {}
-func (d *stubDriver) setEffort(*Agent, string) {}
-func (d *stubDriver) history(*Agent)           {}
+func (d *stubDriver) SetMode(driver.Session, string)   {}
+func (d *stubDriver) SetEffort(driver.Session, string) {}
+func (d *stubDriver) History(driver.Session)           {}
 
 func (d *stubDriver) delivered() []string {
 	d.mu.Lock()
@@ -65,7 +95,7 @@ func (d *stubDriver) delivered() []string {
 	return append([]string(nil), d.sent...)
 }
 
-func endTurn(a *Agent) { a.event(func() bool { a.turnEnd(""); return true }) }
+func endTurn(a *Agent) { a.Event(func() bool { a.TurnEnd(""); return true }) }
 
 func stubAgent(t *testing.T) (*Agent, *stubDriver) {
 	t.Helper()
@@ -74,6 +104,14 @@ func stubAgent(t *testing.T) (*Agent, *stubDriver) {
 	d := &stubDriver{}
 	a.drv = d
 	return a, d
+}
+
+func stubDispatcher(h *Hub) *stubDriver {
+	d := &stubDriver{}
+	h.Dispatcher.drv = d
+	self, _ := os.Executable()
+	h.bins = map[string]string{"claude": self}
+	return d
 }
 
 func busyAgent(t *testing.T) (*Agent, *stubDriver) {
@@ -116,7 +154,7 @@ func wantDelivered(t *testing.T, d *stubDriver, want ...string) {
 	t.Fatalf("delivered %q, want %q", got, want)
 }
 
-func TestMessagesSentMidTurnWaitAsPendingAndReachTheAgentTogetherWhenTheTurnEnds(t *testing.T) {
+func TestPendingBatchAtTurnEnd(t *testing.T) {
 	a, d := busyAgent(t)
 	a.Send("Bring a towel")
 	a.Send("Mind the Vogons")
@@ -138,7 +176,7 @@ func TestMessagesSentMidTurnWaitAsPendingAndReachTheAgentTogetherWhenTheTurnEnds
 	}
 }
 
-func TestAClearedPendingMessageIsNeverDelivered(t *testing.T) {
+func TestClearedPendingNeverDelivered(t *testing.T) {
 	a, d := busyAgent(t)
 	a.Send("Bring a towel")
 	a.Send("Mind the Vogons")
@@ -151,7 +189,7 @@ func TestAClearedPendingMessageIsNeverDelivered(t *testing.T) {
 	wantDelivered(t, d, "Find the Ultimate Question", "Mind the Vogons")
 }
 
-func TestAnEditedPendingMessageIsDeliveredWithItsNewTextAndHoldsDeliveryWhileOpen(t *testing.T) {
+func TestEditedPendingHoldsDelivery(t *testing.T) {
 	a, d := busyAgent(t)
 	a.Send("Bring a towel")
 	id := a.Snapshot().Queued[0].ID
@@ -168,7 +206,7 @@ func TestAnEditedPendingMessageIsDeliveredWithItsNewTextAndHoldsDeliveryWhileOpe
 	wantDelivered(t, d, "Find the Ultimate Question", "Bring two towels")
 }
 
-func TestACancelledEditDeliversTheOriginalText(t *testing.T) {
+func TestCancelledEditKeepsOriginal(t *testing.T) {
 	a, d := busyAgent(t)
 	a.Send("Bring a towel")
 	id := a.Snapshot().Queued[0].ID
@@ -178,7 +216,7 @@ func TestACancelledEditDeliversTheOriginalText(t *testing.T) {
 	wantDelivered(t, d, "Find the Ultimate Question", "Bring a towel")
 }
 
-func TestSavingAnEmptyEditClearsThePendingMessage(t *testing.T) {
+func TestEmptyEditClearsPending(t *testing.T) {
 	a, d := busyAgent(t)
 	a.Send("Bring a towel")
 	id := a.Snapshot().Queued[0].ID
@@ -194,7 +232,7 @@ func TestSavingAnEmptyEditClearsThePendingMessage(t *testing.T) {
 	}
 }
 
-func TestSendNowInterruptsTheTurnAndDeliversEveryPendingMessageInOrder(t *testing.T) {
+func TestSendNowDeliversInOrder(t *testing.T) {
 	a, d := busyAgent(t)
 	a.Send("Bring a towel")
 	a.SendNow("Stop, the Vogons are here")
@@ -205,17 +243,17 @@ func TestSendNowInterruptsTheTurnAndDeliversEveryPendingMessageInOrder(t *testin
 	}
 }
 
-func TestAPlainInterruptDeliversPendingMessages(t *testing.T) {
+func TestInterruptDeliversPending(t *testing.T) {
 	a, d := busyAgent(t)
 	a.Send("Bring a towel")
 	a.Interrupt()
 	wantDelivered(t, d, "Find the Ultimate Question", "Bring a towel")
 }
 
-func TestPendingMessagesSurviveAFailureAndGoWithTheNextMessage(t *testing.T) {
+func TestPendingSurvivesFailure(t *testing.T) {
 	a, d := busyAgent(t)
 	a.Send("Bring a towel")
-	a.exited(a.proc(), errors.New("Marvin unplugged it"))
+	a.Exited(a.proc(), errors.New("Marvin unplugged it"))
 
 	s := a.Snapshot()
 	if s.State != Failed || !reflect.DeepEqual(queuedTexts(s), []string{"Bring a towel"}) {
@@ -225,15 +263,15 @@ func TestPendingMessagesSurviveAFailureAndGoWithTheNextMessage(t *testing.T) {
 	wantDelivered(t, d, "Find the Ultimate Question", "Bring a towel\n\nTry again")
 }
 
-func TestSendNowOnAStoppedSessionStartsItWithThePendingMessages(t *testing.T) {
+func TestSendNowStartsStoppedSession(t *testing.T) {
 	a, d := busyAgent(t)
 	a.Send("Bring a towel")
-	a.exited(a.proc(), nil)
+	a.Exited(a.proc(), nil)
 	a.SendNow("")
 	wantDelivered(t, d, "Find the Ultimate Question", "Bring a towel")
 }
 
-func TestADispatcherMessageToABusySessionIsQueuedAndMarked(t *testing.T) {
+func TestDispatcherQueuedIsMarked(t *testing.T) {
 	a, d := busyAgent(t)
 	m := &mcpServer{hub: a.hub}
 	out, err := m.call("send_message", map[string]any{"session": a.Snapshot().Meta.ID, "text": "Report to Zaphod"})
@@ -251,12 +289,12 @@ func TestADispatcherMessageToABusySessionIsQueuedAndMarked(t *testing.T) {
 	wantDelivered(t, d, "Find the Ultimate Question", "Report to Zaphod")
 }
 
-func TestAMessageAfterAStopWaitsForTheStoppedAgentToExit(t *testing.T) {
+func TestMessageAfterStopWaitsForExit(t *testing.T) {
 	h := newHub(nil, "")
 	a := wallSession(t, h, Meta{Title: "Marvin", Cwd: t.TempDir()})
 	d := &stubDriver{}
 	a.drv = d
-	old := &proc{stderr: &host.Tail{Max: 10}, done: make(chan struct{})}
+	old, hp := runningProc(a)
 	a.mu.Lock()
 	a.p, a.State = old, Done
 	a.mu.Unlock()
@@ -271,8 +309,8 @@ func TestAMessageAfterAStopWaitsForTheStoppedAgentToExit(t *testing.T) {
 	if s := a.Snapshot(); len(s.Queued) != 1 {
 		t.Fatalf("%d queued after the stop", len(s.Queued))
 	}
-	close(old.done)
-	a.exited(old, nil)
+	hp.exit(old)
+	a.Exited(old, nil)
 	waitFor(t, a, "the message to start a new turn", func(s Snapshot) bool {
 		d.mu.Lock()
 		defer d.mu.Unlock()
@@ -280,19 +318,19 @@ func TestAMessageAfterAStopWaitsForTheStoppedAgentToExit(t *testing.T) {
 	})
 }
 
-func TestAStopDoesNotSendWhatWasQueuedBeforeIt(t *testing.T) {
+func TestStopDropsEarlierQueue(t *testing.T) {
 	h := newHub(nil, "")
 	a := wallSession(t, h, Meta{Title: "Marvin", Cwd: t.TempDir()})
 	d := &stubDriver{}
 	a.drv = d
-	old := &proc{stderr: &host.Tail{Max: 10}, done: make(chan struct{})}
+	old, hp := runningProc(a)
 	a.mu.Lock()
 	a.p, a.State = old, Working
 	a.mu.Unlock()
 	a.Send("and then the towel")
 	a.Stop()
-	close(old.done)
-	a.exited(old, nil)
+	hp.exit(old)
+	a.Exited(old, nil)
 	time.Sleep(200 * time.Millisecond)
 	d.mu.Lock()
 	sent := len(d.sent)
@@ -302,7 +340,7 @@ func TestAStopDoesNotSendWhatWasQueuedBeforeIt(t *testing.T) {
 	}
 }
 
-func TestMovingAnEditToAnotherPendingMessageKeepsDeliveryHeld(t *testing.T) {
+func TestMovedEditKeepsDeliveryHeld(t *testing.T) {
 	a, d := busyAgent(t)
 	a.Send("Bring a towel")
 	a.Send("Mind the Vogons")

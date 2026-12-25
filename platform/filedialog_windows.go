@@ -115,7 +115,6 @@ const (
 func ChooseFolder(title string) (string, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	// the new dialog style needs com on this thread
 	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err == nil {
 		defer windows.CoUninitialize()
 	}

@@ -8,28 +8,29 @@ import (
 
 	caution "github.com/nullentropy/caution"
 
+	"switchboard/driver"
 	"switchboard/platform"
 	"switchboard/repo"
 )
 
-func onSide(l diffLine, side string) (int, bool) {
+func onSide(l repo.DiffLine, side string) (int, bool) {
 	switch {
-	case side == "new" && (l.kind == '+' || l.kind == ' '):
-		return l.new, true
-	case side == "old" && (l.kind == '-' || l.kind == ' '):
-		return l.old, true
+	case side == "new" && (l.Kind == '+' || l.Kind == ' '):
+		return l.New, true
+	case side == "old" && (l.Kind == '-' || l.Kind == ' '):
+		return l.Old, true
 	}
 	return 0, false
 }
 
-func changeSpots(fd fileDiff, notes []placedNote) []noteSpot {
+func changeSpots(fd repo.FileDiff, notes []placedNote) []noteSpot {
 	var out []noteSpot
 	for _, n := range notes {
-		if n.Path != fd.path {
+		if n.Path != fd.Path {
 			continue
 		}
 		sp := noteSpot{id: n.ID, text: n.Text, side: n.Side, from: -1}
-		for i, l := range fd.lines {
+		for i, l := range fd.Lines {
 			if no, ok := onSide(l, n.Side); ok && no >= n.at && no <= n.last {
 				if sp.from < 0 {
 					sp.from = i
@@ -48,29 +49,29 @@ func samePath(abs, rel string) bool {
 	return abs == rel || strings.HasSuffix(abs, "/"+rel)
 }
 
-func inlineSpots(ds []fileDiff, notes []placedNote) ([]diffLine, []noteSpot, bool) {
-	var lines []diffLine
+func inlineSpots(ds []repo.FileDiff, notes []placedNote) ([]repo.DiffLine, []noteSpot, bool) {
+	var lines []repo.DiffLine
 	var spots []noteSpot
 	more := false
 	for _, d := range ds {
 		if len(ds) > 1 {
-			lines = append(lines, diffLine{kind: '@', text: shortPath(d.path)})
+			lines = append(lines, repo.DiffLine{Kind: '@', Text: driver.ShortPath(d.Path)})
 		}
 		for _, n := range notes {
-			if !samePath(d.path, n.Path) {
+			if !samePath(d.Path, n.Path) {
 				continue
 			}
-			if sp, ok := matchNote(d.lines, n); ok {
+			if sp, ok := matchNote(d.Lines, n); ok {
 				sp.from += len(lines)
 				sp.after += len(lines)
 				spots = append(spots, sp)
 			}
 		}
-		lines = append(lines, d.lines...)
-		more = more || d.more > 0
+		lines = append(lines, d.Lines...)
+		more = more || d.More > 0
 	}
-	if len(lines) > inlineDiffMax {
-		lines, more = lines[:inlineDiffMax], true
+	if len(lines) > repo.InlineDiffMax {
+		lines, more = lines[:repo.InlineDiffMax], true
 	}
 	kept := spots[:0]
 	for _, sp := range spots {
@@ -83,7 +84,7 @@ func inlineSpots(ds []fileDiff, notes []placedNote) ([]diffLine, []noteSpot, boo
 
 func squash(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-func matchNote(lines []diffLine, n placedNote) (noteSpot, bool) {
+func matchNote(lines []repo.DiffLine, n placedNote) (noteSpot, bool) {
 	changed := byte('+')
 	if n.Side == "old" {
 		changed = '-'
@@ -97,7 +98,7 @@ func matchNote(lines []diffLine, n placedNote) (noteSpot, bool) {
 	lo, hi := want[0], want[len(want)-1]
 	core := make([]string, 0, hi-lo+1)
 	for _, s := range n.Lines[lo : hi+1] {
-		core = append(core, squash(repo.ClipBytes(s, changeLimits.lineBytes)))
+		core = append(core, squash(repo.ClipBytes(s, repo.ChangeLimits.LineBytes)))
 	}
 	var run []int
 	try := func() (noteSpot, bool) {
@@ -105,7 +106,7 @@ func matchNote(lines []diffLine, n placedNote) (noteSpot, bool) {
 			ok := true
 			for k, s := range core {
 				l := lines[run[i+k]]
-				if squash(l.text) != s || slices.Contains(want, lo+k) && l.kind != changed {
+				if squash(l.Text) != s || slices.Contains(want, lo+k) && l.Kind != changed {
 					ok = false
 					break
 				}
@@ -117,7 +118,7 @@ func matchNote(lines []diffLine, n placedNote) (noteSpot, bool) {
 		return noteSpot{}, false
 	}
 	for i, l := range lines {
-		if l.kind == '@' {
+		if l.Kind == '@' {
 			if sp, ok := try(); ok {
 				return sp, true
 			}
@@ -141,7 +142,7 @@ func (a *Agent) SetNotesHidden(on bool) {
 
 func (p *changesPane) toggleNotes() {
 	a := p.f.a
-	a.SetNotesHidden(!a.Snapshot().Meta.NotesHidden)
+	a.SetNotesHidden(!a.meta().NotesHidden)
 	p.c, p.have = p.f.v.hub.changesOf(a)
 	p.render()
 }
@@ -149,7 +150,7 @@ func (p *changesPane) toggleNotes() {
 func (p *changesPane) drawNotesButton() {
 	p.notesBtn.Clear()
 	n := len(p.c.notes)
-	hidden := p.f.a.Snapshot().Meta.NotesHidden
+	hidden := p.f.a.meta().NotesHidden
 	w := 0.0
 	if n > 0 || hidden {
 		label := "Hide notes"
@@ -165,20 +166,20 @@ func (p *changesPane) drawNotesButton() {
 			atW := textW(fmt.Sprintf("Note %d of %d", len(order), len(order)), 12, false) + 8
 			row.Kids(
 				arrowButton("↑", "Previous note ("+platform.ShiftLabel+"N)", func() { p.nextNote(-1) }),
-				caution.Panel().W(atW).H(28).Kids(
+				caution.Panel().Width(atW).Height(28).Kids(
 					caution.Label(at).FontSize(12).Color("$inkDim").Anchor(caution.A{CenterX: px(0), CenterY: px(0)})),
 				arrowButton("↓", "Next note (N)", func() { p.nextNote(1) }),
-				caution.Panel().W(4),
+				caution.Panel().Width(4),
 			)
 			w += 28 + atW + 28 + 4 + 4*6
 		}
 		btnW := textW(label, 13, false) + 28
-		row.Add(caution.Panel().W(btnW).H(28).Kids(
+		row.Add(caution.Panel().Width(btnW).Height(28).Kids(
 			caution.Button(label).Tip("Notes the agent wrote on why it changed these lines").OnClick(p.toggleNotes).Anchor(fill())))
 		w += btnW
 		p.notesBtn.Add(row)
 	}
-	p.notesBtn.W(w)
+	p.notesBtn.Width(w)
 	p.titles.Anchor(caution.A{Left: px(58), Right: px(w + 110), CenterY: px(0)})
 }
 
@@ -196,33 +197,33 @@ func noteBadgeW(n int) float64 {
 	return textW(fmt.Sprint(n), 11, false) + 28
 }
 
-func (p *changesPane) noteBadge(path string, n int) *caution.Node {
+func (p *changesPane) noteBadge(path string, n int) *caution.PanelNode {
 	if n == 0 {
-		return caution.Panel().W(0)
+		return caution.Panel().Width(0)
 	}
 	bg, ink, tip := "$accent", "$bg", noteCount(n)+" from the agent. Click to go to the first."
-	if p.f.a.Snapshot().Meta.NotesHidden {
+	if p.f.a.meta().NotesHidden {
 		bg, ink, tip = "$control", "$inkFaint", noteCount(n)+" from the agent, hidden"
 	}
-	return caution.Panel().W(noteBadgeW(n)).H(18).Radius(9).Bg(bg).Kids(
+	return caution.Panel().Width(noteBadgeW(n)).Height(18).Radius(9).Bg(bg).Kids(
 		caution.HStack().Gap(4).Align("center").Anchor(caution.A{CenterX: px(0), CenterY: px(0)}).Kids(
 			icon(icNote, 11, ink),
 			caution.Label(fmt.Sprint(n)).FontSize(11).Weight(700).Color(ink)),
-		caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(tip).OnPick(func(_, _ float64, _ *caution.Node) { p.firstNote(path) }))
+		caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(tip).OnPick(func(_, _ float64, _ caution.Node) { p.firstNote(path) }))
 }
 
-func (p *changesPane) spots(fd fileDiff) []noteSpot {
-	if p.f.a.Snapshot().Meta.NotesHidden {
+func (p *changesPane) spots(fd repo.FileDiff) []noteSpot {
+	if p.f.a.meta().NotesHidden {
 		return nil
 	}
 	return changeSpots(fd, p.c.notes)
 }
 
-func (f *focusView) inlineNotes(ds []fileDiff) []placedNote {
+func (f *focusView) inlineNotes(ds []repo.FileDiff) []placedNote {
 	if len(ds) == 0 {
 		return nil
 	}
-	if f.a.Snapshot().Meta.NotesHidden {
+	if f.a.meta().NotesHidden {
 		return nil
 	}
 	c, ok := f.v.hub.changesOf(f.a)
@@ -272,7 +273,7 @@ func notesIn(notes []placedNote, path string) int {
 	return n
 }
 
-func (f *focusView) editNoteCount(ds []fileDiff) int {
+func (f *focusView) editNoteCount(ds []repo.FileDiff) int {
 	if len(ds) == 0 || f.a == f.v.hub.Dispatcher {
 		return 0
 	}
@@ -298,7 +299,7 @@ func (p *changesPane) noteOrder() []noteRef {
 		spots := p.spots(fd)
 		slices.SortStableFunc(spots, func(a, b noteSpot) int { return cmp.Compare(a.after, b.after) })
 		for _, sp := range spots {
-			out = append(out, noteRef{fd.path, sp.id})
+			out = append(out, noteRef{fd.Path, sp.id})
 		}
 	}
 	return out

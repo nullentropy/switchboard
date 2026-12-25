@@ -51,7 +51,7 @@ func read(t *testing.T, p string) string {
 	return string(b)
 }
 
-func TestRestoringACheckpointPutsTheFilesBackAndLeavesTheBranchAndIndexAlone(t *testing.T) {
+func TestRestoreCheckpointKeepsBranch(t *testing.T) {
 	dir := testRepo(t)
 	os.WriteFile(filepath.Join(dir, "magrathea", "a.txt"), []byte("staged"), 0o644)
 	git(dir, nil, "add", "magrathea/a.txt")
@@ -95,7 +95,7 @@ func TestRestoringACheckpointPutsTheFilesBackAndLeavesTheBranchAndIndexAlone(t *
 	}
 }
 
-func TestAWorktreeKeepsTheSubfolderAndIsRemovedWithItsBranch(t *testing.T) {
+func TestWorktreeKeepsSubfolder(t *testing.T) {
 	dir := testRepo(t)
 	home := t.TempDir()
 	cwd, branch, err := addWorktree("", filepath.Join(dir, "magrathea"), home, "find-the-question")
@@ -133,7 +133,7 @@ func TestAWorktreeKeepsTheSubfolderAndIsRemovedWithItsBranch(t *testing.T) {
 	}
 }
 
-func TestIgnoredFilesInAWorktreeAreLeftoversAndAreNamed(t *testing.T) {
+func TestIgnoredFilesNamedLeftovers(t *testing.T) {
 	dir := testRepo(t)
 	if err := os.WriteFile(filepath.Join(dir, ".git", "info", "exclude"), []byte(".env\nbabel-fish/\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -197,4 +197,9 @@ func TestSetupGate(t *testing.T) {
 	if note != "" {
 		t.Fatalf("the setup note was not sent with the first prompt: %q", note)
 	}
+}
+
+func addWorktree(on, dir, home, name string) (path, branch string, err error) {
+	a, err := opsOn(on).AddWorktree(dir, home, name, "")
+	return a.Path, a.Branch, err
 }

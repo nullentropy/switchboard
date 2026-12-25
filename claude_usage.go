@@ -14,7 +14,7 @@ import (
 	"switchboard/host"
 )
 
-const usageEvery = 5 * time.Minute
+var usageGap = 5 * time.Minute
 
 type Login struct {
 	ID       string
@@ -121,8 +121,10 @@ func (w *usageWindow) resets() time.Time {
 
 func (h *Hub) applyClaudeUsage(key string, initLine, usageLine []byte) {
 	var in, us claudeUsageReply
-	_ = json.Unmarshal(initLine, &in)
-	_ = json.Unmarshal(usageLine, &us)
+	if err := errors.Join(json.Unmarshal(initLine, &in), json.Unmarshal(usageLine, &us)); err != nil {
+		h.setUsageWhy(key, "claude's usage answer is not readable: "+host.Redact(err.Error()))
+		return
+	}
 	login := Login{Known: in.Response.Subtype == "success"}
 	if a := in.Response.Response.Account; a != nil && a.Email != "" {
 		login.SignedIn, login.ID, login.Org = true, loginID(a.Email, a.Organization), a.Organization
@@ -158,18 +160,18 @@ func (h *Hub) applyClaudeUsage(key string, initLine, usageLine []byte) {
 
 func (h *Hub) readClaudeLimits(on string) {
 	h.mu.Lock()
-	if h.usageReading == nil {
-		h.usageReading = map[string]bool{}
+	if h.usage.reading == nil {
+		h.usage.reading = map[string]bool{}
 	}
-	busy := h.usageReading[on]
-	h.usageReading[on] = true
+	busy := h.usage.reading[on]
+	h.usage.reading[on] = true
 	h.mu.Unlock()
 	if busy {
 		return
 	}
 	defer func() {
 		h.mu.Lock()
-		delete(h.usageReading, on)
+		delete(h.usage.reading, on)
 		h.mu.Unlock()
 	}()
 	set := h.Settings()
@@ -224,7 +226,7 @@ func (h *Hub) askClaudeUsage(on string, env []string) ([]byte, []byte, error) {
 		req("usage", map[string]any{"subtype": "get_usage", "skip_behaviors": true}),
 	}
 	var initLine, usageLine []byte
-	argv := []string{h.binFor(on, "claude"), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config"}
+	argv := []string{h.binFor(on, env, "claude"), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config"}
 	_, err := h.oneShot(on, env, argv, "", lines, 45*time.Second, func(b []byte) bool {
 		var m claudeUsageReply
 		if json.Unmarshal(b, &m) != nil || m.Type != "control_response" {
@@ -253,11 +255,70 @@ func (h *Hub) readAllClaudeLimits() {
 	}
 }
 
-func (h *Hub) watchUsage() {
-	h.watchingUsage.Store(true)
+func (h *Hub) startUsage() {
+	h.usage.watching.Store(true)
+	h.wantUsage()
+}
+
+func (h *Hub) wantUsage() {
+	if h == nil || !h.usage.watching.Load() {
+		return
+	}
+	h.mu.Lock()
+	wait := usageGap - time.Since(h.usage.at)
+	if h.usage.due {
+		h.mu.Unlock()
+		return
+	}
+	if wait > 0 {
+		h.usage.due = true
+		h.mu.Unlock()
+		time.AfterFunc(wait, h.readUsageDue)
+		return
+	}
+	h.usage.at = time.Now()
+	h.mu.Unlock()
 	h.readAllClaudeLimits()
-	for range time.Tick(usageEvery) {
-		h.readAllClaudeLimits()
+}
+
+func (h *Hub) readUsageDue() {
+	h.mu.Lock()
+	h.usage.due = false
+	h.usage.at = time.Now()
+	h.mu.Unlock()
+	h.readAllClaudeLimits()
+}
+
+func nextReset(all map[string]Limits, provider string, now time.Time) time.Time {
+	var next time.Time
+	for key, l := range all {
+		if limitProvider(key) != provider {
+			continue
+		}
+		for _, at := range []time.Time{l.FiveResets, l.WeekResets} {
+			if at.After(now) && (next.IsZero() || at.Before(next)) {
+				next = at
+			}
+		}
+	}
+	return next
+}
+
+func (h *Hub) readUsageAtReset(now time.Time) {
+	if !h.usage.watching.Load() {
+		return
+	}
+	next := nextReset(h.limits, "claude", now)
+	if next.Equal(h.usage.resetAt) {
+		return
+	}
+	if h.usage.reset != nil {
+		h.usage.reset.Stop()
+		h.usage.reset = nil
+	}
+	h.usage.resetAt = next
+	if !next.IsZero() {
+		h.usage.reset = time.AfterFunc(next.Sub(now)+limitBuffer, h.wantUsage)
 	}
 }
 

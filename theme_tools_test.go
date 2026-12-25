@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestTheDispatcherSavesACustomThemeThatSurvivesARestart(t *testing.T) {
+func TestDispatcherSavesTheme(t *testing.T) {
 	for name, toks := range themes {
 		for k := range tokenRoles {
 			if toks[k] == "" {
@@ -40,7 +40,7 @@ func TestTheDispatcherSavesACustomThemeThatSurvivesARestart(t *testing.T) {
 	}
 }
 
-func TestAThemeFileCarriesAThemeToAnotherSwitchboard(t *testing.T) {
+func TestThemeFileTransfers(t *testing.T) {
 	src := &mcpServer{hub: newHub(map[string]string{}, filepath.Join(settledDir(t), "state.json"))}
 	if _, err := src.call("save_theme", map[string]any{"name": "Magrathea", "base": "Amber", "colors": map[string]any{"bg": "#002b36", "hover": "#ffffff20"}}); err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func TestABadThemeFileIsRefused(t *testing.T) {
 	}
 }
 
-func TestThemeFilesCarryBackgroundAndEffectsAndOldFilesStayPlain(t *testing.T) {
+func TestThemeFileEffectsAndOldPlain(t *testing.T) {
 	set := Settings{Theme: "Graphite"}
 	old, err := parseThemeFile(set, []byte(`{"name": "Old", "colors": {"bg": "#000000"}}`))
 	if err != nil || !old.Look.empty() || old.Tokens["bg"] != "#000000" {

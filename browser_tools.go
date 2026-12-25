@@ -46,7 +46,7 @@ func browserToolNames() string {
 }
 
 func (h *Hub) callBrowserTool(a *Agent, name string, args map[string]any) ([]any, error) {
-	if !browserAllowed(a.Snapshot().Meta) {
+	if !browserAllowed(a.meta()) {
 		return nil, errors.New("the browser is only available to sessions on this machine")
 	}
 	if err := missingArgs(browserToolDefs, name, args); err != nil {

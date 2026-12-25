@@ -9,11 +9,14 @@ import (
 )
 
 type railRow struct {
-	node, bg, title, agent, line *caution.Node
-	icon                         *stateMark
-	op                           *opSlot
-	flags                        *flagRow
-	lineFX                       glint
+	node, bg     *caution.PanelNode
+	title, agent *caution.LabelNode
+	line         *caution.RichTextNode
+	icon         *stateMark
+	op           *opSlot
+	flags        *flagRow
+	lineThinking thinkingLabel
+	lineSent     sentSpans
 }
 
 func (v *View) buildShell() {
@@ -22,20 +25,17 @@ func (v *View) buildShell() {
 	v.rows = map[*Agent]*railRow{}
 	v.holder = caution.Panel().Anchor(fill())
 	split := caution.HSplit().Anchor(fill()).
-		SplitPos(sidebarWidth(float64(v.set.SidebarW))).SplitMin(sidebarMin, mainMin)
-	split.OnSplitResize(func(pos float64) { v.resizeSidebar(split, pos) })
-	// The split's drag gutter between the panes is unpainted, so the shell
-	// shows through it. Painting it as rail and drawing the edge on the main
-	// pane keeps the main pane flush against the edge.
+		Pos(sidebarWidth(float64(v.set.SidebarW))).Min(sidebarMin, mainMin)
+	split.OnResize(func(pos float64) { v.resizeSidebar(split, pos) })
 	v.shell = caution.Panel().Bg("$panelAlt").Anchor(fill()).Kids(
-		caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) {}),
+		caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) {}),
 		split.Kids(
 			caution.Panel().Bg("$panelAlt").Kids(
 				caution.Scroll().NoFade().Anchor(fill()).Kids(v.railList),
 			),
 			caution.Panel().Kids(
 				v.holder,
-				caution.Panel().Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Top: px(0), Bottom: px(0)}).W(1),
+				caution.Panel().Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Top: px(0), Bottom: px(0)}).Width(1),
 			),
 		),
 	)
@@ -55,10 +55,10 @@ func sidebarWidth(w float64) float64 {
 	return min(max(w, sidebarMin), sidebarMax)
 }
 
-func (v *View) resizeSidebar(split *caution.Node, pos float64) {
+func (v *View) resizeSidebar(split *caution.SplitNode, pos float64) {
 	w := sidebarWidth(pos)
 	if w != pos {
-		split.SplitPos(w)
+		split.Pos(w)
 	}
 	go v.hub.UpdateSettings(func(s *Settings) { s.SidebarW = int(w) })
 	if v.focus != nil {
@@ -71,8 +71,8 @@ func (v *View) layoutRail() {
 		return
 	}
 	d := v.hub.Dispatcher
-	pieces := map[string]*caution.Node{}
-	piece := func(key string, build func() *caution.Node) *caution.Node {
+	pieces := map[string]caution.Node{}
+	piece := func(key string, build func() caution.Node) caution.Node {
 		n := v.railPieces[key]
 		if n == nil {
 			n = build()
@@ -80,10 +80,10 @@ func (v *View) layoutRail() {
 		pieces[key] = n
 		return n
 	}
-	gap := func(key string, h float64) *caution.Node {
-		return piece(fmt.Sprint("gap ", key, h), func() *caution.Node { return caution.Panel().H(h) })
+	gap := func(key string, h float64) caution.Node {
+		return piece(fmt.Sprint("gap ", key, h), func() caution.Node { return caution.Panel().Height(h) })
 	}
-	var kids []*caution.Node
+	var kids []caution.Node
 	if v.rows[d] == nil {
 		v.rows[d] = v.newRow(d)
 	}
@@ -94,13 +94,13 @@ func (v *View) layoutRail() {
 		kids = append(kids, gap("projects", 4))
 	}
 	if text := v.railFilterText(); text != "" {
-		kids = append(kids, piece("filter "+text, func() *caution.Node { return v.railFilter(text) }))
+		kids = append(kids, piece("filter "+text, func() caution.Node { return v.railFilter(text) }))
 		kids = append(kids, gap("filter", 4))
 	}
 	list, head := v.railOrder()
-	var scripted map[*Agent]*caution.Node
+	var scripted map[*Agent]caution.Node
 	if v.uiSlot("railRow") != nil {
-		scripted = map[*Agent]*caution.Node{}
+		scripted = map[*Agent]caution.Node{}
 		data, first := v.uiNow(), ""
 		for _, a := range list {
 			out, err := v.uiRenderSession("railRow", data, a)
@@ -113,7 +113,7 @@ func (v *View) layoutRail() {
 			scripted[a] = out
 		}
 		if first != "" {
-			kids = append(kids, piece("notice "+v.ui.name+" "+first, func() *caution.Node { return uiNotice(v.ui.name, "railRow", first) }))
+			kids = append(kids, piece("notice "+v.ui.name+" "+first, func() caution.Node { return uiNotice(v.ui.name, "railRow", first) }))
 			kids = append(kids, gap("notice", 4))
 		}
 	}
@@ -124,19 +124,19 @@ func (v *View) layoutRail() {
 	heads := railHeads(keys, head)
 	for i, a := range list {
 		if h := heads[i]; h.section != "" {
-			kids = append(kids, piece("section "+h.section, func() *caution.Node {
-				return caution.Panel().H(30).NoFade().Kids(
+			kids = append(kids, piece("section "+h.section, func() caution.Node {
+				return caution.Panel().Height(30).NoFade().Kids(
 					caution.Label(strings.ToUpper(h.section)).FontSize(10).Weight(650).Color("$inkFaint").
 						Anchor(caution.A{Left: px(12), Right: px(12), Bottom: px(2)}))
 			}))
 		}
 		if h := heads[i]; h.project != "" {
 			hh := map[bool]float64{true: 22, false: 30}[h.section != ""]
-			kids = append(kids, piece(fmt.Sprint("project ", h.section, hh, " ", h.project), func() *caution.Node {
-				return caution.Panel().H(hh).NoFade().Kids(
+			kids = append(kids, piece(fmt.Sprint("project ", railSection(keys[i].group), " ", hh, " ", h.project), func() caution.Node {
+				return caution.Panel().Height(hh).NoFade().Kids(
 					caution.HStack().Gap(6).Align("center").Anchor(caution.A{Left: px(12), Right: px(12), Bottom: px(4)}).Kids(
 						icon(icFolder, 12, "$inkFaint"),
-						caution.Label(h.project).FontSize(11).Weight(650).Color("$inkFaint").Fill(1),
+						caution.Label(h.project).FontSize(11).Weight(650).Color("$inkFaint").Grow(1),
 					))
 			}))
 		}
@@ -153,7 +153,7 @@ func (v *View) layoutRail() {
 	}
 	v.railPieces = pieces
 	setKids(v.railList, kids)
-	v.updateRow(d, d.Snapshot())
+	v.updateRow(d, d.Status())
 	for _, a := range list {
 		if t := v.tiles[a]; t != nil && scripted[a] == nil {
 			v.updateRow(a, t.snap)
@@ -199,18 +199,18 @@ func railHeads(keys []sessionKey, byProject bool) []railHead {
 func (v *View) newRow(a *Agent) *railRow {
 	r := &railRow{
 		icon:  newMark(v.set, v.later(), "", 14, "$inkDim"),
-		title: caution.Label("").FontSize(13).Weight(600).Fill(1),
+		title: caution.Label("").FontSize(13).Weight(600).Grow(1),
 		agent: icon("", 12, "$inkFaint"),
 		line:  previewText(nil, v.openLink).FontSize(12).Color("$inkDim"),
 		op:    newOpSlot(11, 12),
 		flags: newFlagRow(),
 	}
-	r.lineFX.n = r.line
+	r.lineThinking.n = r.line
 	r.bg = caution.Panel().Radius(8).Anchor(fill())
-	r.node = caution.Panel().H(52).NoFade().Kids(
+	r.node = caution.Panel().Height(52).NoFade().Kids(
 		r.bg,
 		caution.Glass().HoverFill("$hover").Anchor(fill()).
-			OnPick(func(_, _ float64, _ *caution.Node) { v.switchTo(a) }),
+			OnPick(func(_, _ float64, _ caution.Node) { v.switchTo(a) }),
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(12), Right: px(12), Top: px(9)}).
 			Kids(r.icon.box, r.title, r.op.box, r.agent, r.flags.box),
 		r.line.Anchor(caution.A{Left: px(34), Right: px(12), Top: px(30)}),
@@ -221,18 +221,18 @@ func (v *View) newRow(a *Agent) *railRow {
 	return r
 }
 
-func (r *railRow) showAgent(v *View, a *Agent, s Snapshot) {
+func (r *railRow) showAgent(v *View, a *Agent, s Status) {
 	glyph, ink := sessionGlyph(v.set, s.Meta, "$inkFaint")
 	if a == v.hub.Dispatcher {
 		glyph, ink = icSparkles, "$inkFaint"
 	}
-	if unseen(s) {
+	if s.Unseen {
 		ink = "$accent"
 	}
-	r.agent.SetText(glyph).SetColor(ink)
+	r.agent.SetText(glyph).Color(ink)
 }
 
-func (v *View) updateRow(a *Agent, s Snapshot) {
+func (v *View) updateRow(a *Agent, s Status) {
 	r := v.rows[a]
 	if r == nil || v.focus == nil {
 		return
@@ -248,8 +248,8 @@ func (v *View) updateRow(a *Agent, s Snapshot) {
 	r.flags.set(v.hub.scripts.badgesFor(a))
 	status, color := statusSpans(s)
 	shown := collapseSpans(status)
-	r.line.SetSpans(shown...).SetColor(color)
-	r.lineFX.set(v.set, spanText(shown), 12, false, thinking(s))
+	r.lineSent.set(r.line, shown).Color(color)
+	r.lineThinking.set(v.set, spanText(shown), 12, false, thinking(s))
 	if a == v.focus.a {
 		r.bg.Bg("$userBg")
 	} else {
@@ -262,7 +262,7 @@ func (v *View) switchTo(a *Agent) {
 		return
 	}
 	if a != v.hub.Dispatcher {
-		v.select_(a)
+		v.selectSession(a)
 	}
 	v.openFocus(a)
 }
@@ -282,7 +282,7 @@ func (v *View) step(d int) {
 		return
 	}
 	if next != v.hub.Dispatcher {
-		v.select_(next)
+		v.selectSession(next)
 	}
 	v.showFocus(next)
 }
@@ -322,11 +322,11 @@ func (v *View) railFilterText() string {
 	return strings.Join(parts, ", ")
 }
 
-func (v *View) railFilter(text string) *caution.Node {
-	return caution.Panel().H(40).Bg("$panel").Radius(8).NoFade().Kids(
+func (v *View) railFilter(text string) *caution.PanelNode {
+	return caution.Panel().Height(40).Bg("$panel").Radius(8).NoFade().Kids(
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(12), Right: px(8), CenterY: px(0)}).Kids(
 			icon(icLayers, 12, "$inkFaint"),
-			caution.Label(text).FontSize(12).Color("$inkDim").Fill(1).Tip(text),
+			caution.Label(text).FontSize(12).Color("$inkDim").Grow(1).Tip(text),
 			caution.Button("Show all").Tip("Clear the filter and list every session").OnClick(v.clearFilter),
 		))
 }

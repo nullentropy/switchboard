@@ -6,13 +6,15 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"switchboard/driver"
 	"testing"
 	"time"
 )
 
 func claudeSays(a *Agent, msgs ...map[string]any) {
 	for _, m := range msgs {
-		a.event(func() bool { return claudeApply(a, nil, m) })
+		b, _ := json.Marshal(m)
+		driver.Lines(driver.Claude{}, a, nil)(b)
 	}
 }
 
@@ -49,7 +51,7 @@ func namedStub(t *testing.T, title string) (*Agent, *stubDriver) {
 	return a, d
 }
 
-func TestSendMessageQueuesBehindAQuestionToTheUserInsteadOfDenyingIt(t *testing.T) {
+func TestSendQueuesBehindUserQuestion(t *testing.T) {
 	a, d := namedStub(t, "Arthur Dent")
 	a.Send("Pack for the trip")
 	askTowel(a)
@@ -81,7 +83,7 @@ func TestSendMessageQueuesBehindAQuestionToTheUserInsteadOfDenyingIt(t *testing.
 	wantDelivered(t, d, "Pack for the trip", "Ford says hurry\n\nVogons are coming")
 }
 
-func TestSendMessageQueuesBehindAPermissionPromptUnlessToldToDenyIt(t *testing.T) {
+func TestSendQueuesBehindPermission(t *testing.T) {
 	a, d := namedStub(t, "Marvin")
 	a.Send("Clean the ship")
 	claudeSays(a, toolUse("toolu_rm", "Bash", map[string]any{"command": "rm -rf /tmp/vogon-poetry"}),
@@ -106,7 +108,7 @@ func TestSendMessageQueuesBehindAPermissionPromptUnlessToldToDenyIt(t *testing.T
 	}
 }
 
-func TestReadSessionShowsAQuestionAndThenItsAnswer(t *testing.T) {
+func TestReadSessionQuestionAndAnswer(t *testing.T) {
 	a, _ := namedStub(t, "Trillian")
 	a.Send("Pack for the trip")
 	askTowel(a)
@@ -128,7 +130,7 @@ func TestReadSessionShowsAQuestionAndThenItsAnswer(t *testing.T) {
 	}
 }
 
-func TestReadSessionShowsWhatAPermissionPromptWantsToRun(t *testing.T) {
+func TestReadSessionPromptCommand(t *testing.T) {
 	a, _ := namedStub(t, "Zaphod Beeblebrox")
 	a.Send("Steal the ship")
 	claudeSays(a, toolUse("toolu_go", "Bash", map[string]any{"command": "./infinite-improbability --engage", "description": "Start the drive"}),
@@ -142,13 +144,6 @@ func TestReadSessionShowsWhatAPermissionPromptWantsToRun(t *testing.T) {
 	}
 }
 
-func dispatcherInbox(t *testing.T, h *Hub) *stubDriver {
-	t.Helper()
-	d := &stubDriver{}
-	h.Dispatcher.drv = d
-	return d
-}
-
 func lastReport(t *testing.T, h *Hub, d *stubDriver, n int) string {
 	t.Helper()
 	var got []string
@@ -157,10 +152,10 @@ func lastReport(t *testing.T, h *Hub, d *stubDriver, n int) string {
 	return got[n-1]
 }
 
-func TestTurnReportsSayWhoSentTheMessageThatStartedTheTurn(t *testing.T) {
+func TestTurnReportNamesSender(t *testing.T) {
 	a, _ := namedStub(t, "Ford Prefect")
 	a.Meta.Parent = "dispatcher"
-	inbox := dispatcherInbox(t, a.hub)
+	inbox := stubDispatcher(a.hub)
 	m := &mcpServer{hub: a.hub}
 	if _, err := m.call("send_message", map[string]any{"session": "Ford Prefect", "text": "Hitch a ride"}); err != nil {
 		t.Fatal(err)
@@ -177,15 +172,21 @@ func TestTurnReportsSayWhoSentTheMessageThatStartedTheTurn(t *testing.T) {
 
 	a.Send("Find a towel")
 	endTurn(a)
-	if r := lastReport(t, a.hub, inbox, 2); !strings.Contains(r, "finished its turn after a message from the user") {
-		t.Fatalf("report %q", r)
-	}
 	out, _ = m.call("list_sessions", nil)
 	if !strings.Contains(out, `"from":"user"`) {
 		t.Fatalf("list_sessions after a user turn: %s", out)
 	}
 	if out, _ = m.call("read_session", map[string]any{"session": "Ford Prefect"}); !strings.Contains(out, "last turn from the user") {
 		t.Fatalf("read_session does not say who started the last turn:\n%s", out)
+	}
+
+	if _, err := m.call("send_message", map[string]any{"session": "Ford Prefect", "text": "Stick out a thumb"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, a, "turn started", func(s Snapshot) bool { return s.State == Working })
+	endTurn(a)
+	if r := lastReport(t, a.hub, inbox, 2); !strings.Contains(r, "finished its turn after your message") || strings.Contains(r, "from the user") {
+		t.Fatalf("the turn the user started was reported: %q", r)
 	}
 }
 
@@ -208,7 +209,7 @@ func listRows(t *testing.T, m *mcpServer, args map[string]any) []string {
 	return titles
 }
 
-func TestListSessionsHidesDoneGoalsAndFilters(t *testing.T) {
+func TestListSessionsHidesDoneGoals(t *testing.T) {
 	h := newHub(nil, "")
 	m := &mcpServer{hub: h}
 	heart, vogon := t.TempDir(), t.TempDir()
@@ -288,7 +289,7 @@ func sessionWrites(t *testing.T, a *Agent, dir string, files map[string]string) 
 	}
 }
 
-func TestSessionChangesSaysWhichOfItsFilesAreCommittedOnASharedCheckout(t *testing.T) {
+func TestChangesCommittedOnSharedTree(t *testing.T) {
 	dir := testRepo(t)
 	h := newHub(nil, "")
 	a, err := h.New(Meta{Title: "Deep Thought", Cwd: dir, Mode: "default"}, false)
@@ -325,7 +326,7 @@ func TestSessionChangesSaysWhichOfItsFilesAreCommittedOnASharedCheckout(t *testi
 	}
 }
 
-func TestSessionChangesInAWorktreeWaitsForTheBranchToMerge(t *testing.T) {
+func TestWorktreeChangesWaitForMerge(t *testing.T) {
 	dir := testRepo(t)
 	cwd, branch, err := addWorktree("", dir, settledDir(t), "Trillian")
 	if err != nil {
@@ -354,7 +355,7 @@ func TestSessionChangesInAWorktreeWaitsForTheBranchToMerge(t *testing.T) {
 	}
 }
 
-func TestDenyPendingAttributesTheReasonToTheDispatcher(t *testing.T) {
+func TestDenyPendingCreditsDispatcher(t *testing.T) {
 	a, d := namedStub(t, "Marvin")
 	a.Send("Clean the ship")
 	claudeSays(a, toolUse("toolu_rm", "Bash", map[string]any{"command": "rm -rf /tmp/vogon-poetry"}),
@@ -369,7 +370,7 @@ func TestDenyPendingAttributesTheReasonToTheDispatcher(t *testing.T) {
 	}
 }
 
-func TestATypedMessageDeniesAPromptInTheUsersName(t *testing.T) {
+func TestTypedMessageDeniesPrompt(t *testing.T) {
 	a, d := namedStub(t, "Marvin")
 	a.Send("Clean the ship")
 	claudeSays(a, toolUse("toolu_rm", "Bash", map[string]any{"command": "rm -rf /tmp/vogon-poetry"}),
@@ -381,7 +382,7 @@ func TestATypedMessageDeniesAPromptInTheUsersName(t *testing.T) {
 	}
 }
 
-func TestSendMessageWithForceInterruptsTheTurnAndDeliversAtOnce(t *testing.T) {
+func TestForceSendInterruptsTurn(t *testing.T) {
 	a, d := namedStub(t, "Zaphod Beeblebrox")
 	a.Send("Steal the Heart of Gold")
 	a.Send("Bring the Pan Galactic Gargle Blaster")
@@ -398,7 +399,7 @@ func TestSendMessageWithForceInterruptsTheTurnAndDeliversAtOnce(t *testing.T) {
 	}
 }
 
-func TestSendMessageWithoutForceWaitsForTheTurnToEnd(t *testing.T) {
+func TestPlainSendWaitsForTurnEnd(t *testing.T) {
 	a, d := namedStub(t, "Slartibartfast")
 	a.Send("Design the fjords of Norway")
 	out, err := (&mcpServer{hub: a.hub}).call("send_message", map[string]any{"session": "Slartibartfast", "text": "Add a crinkly edge"})
@@ -412,7 +413,7 @@ func TestSendMessageWithoutForceWaitsForTheTurnToEnd(t *testing.T) {
 	wantDelivered(t, d, "Design the fjords of Norway", "Add a crinkly edge")
 }
 
-func TestSendMessageWithForceStillWaitsBehindAQuestionToTheUser(t *testing.T) {
+func TestForceSendWaitsBehindQuestion(t *testing.T) {
 	a, d := namedStub(t, "Ford Prefect")
 	a.Send("Pack for the trip")
 	askTowel(a)
@@ -435,7 +436,7 @@ func TestSendMessageWithForceStillWaitsBehindAQuestionToTheUser(t *testing.T) {
 	wantDelivered(t, d, "Pack for the trip", "Thumb a ride now")
 }
 
-func TestAMessageHeldBehindABackgroundPromptReachesTheAgentWhenThePromptIsAllowed(t *testing.T) {
+func TestHeldMessageSentOnAllow(t *testing.T) {
 	a, d := namedStub(t, "Slartibartfast")
 	a.Send("Design the fjords of Norway")
 	claudeSays(a, toolUse("toolu_coast", "Agent", map[string]any{"description": "Crinkle the coastline", "run_in_background": true}),
@@ -454,7 +455,7 @@ func TestAMessageHeldBehindABackgroundPromptReachesTheAgentWhenThePromptIsAllowe
 	wantDelivered(t, d, "Design the fjords of Norway", "Add Africa next")
 }
 
-func TestSendMessageWithTheTextUnderAnotherNameIsRefused(t *testing.T) {
+func TestSendRefusesTextAlias(t *testing.T) {
 	a, _ := namedStub(t, "Trillian")
 	a.Send("Plot a course")
 	endTurn(a)
@@ -466,5 +467,21 @@ func TestSendMessageWithTheTextUnderAnotherNameIsRefused(t *testing.T) {
 	b, _ := json.Marshal(res)
 	if got := string(b); !strings.Contains(got, `"isError":true`) || !strings.Contains(got, "send_message needs text") || !strings.Contains(got, "no parameter message") {
 		t.Fatalf("send_message without text replied %s", got)
+	}
+}
+
+func TestToolHandlers(t *testing.T) {
+	defined := map[string]bool{}
+	for _, d := range dispatcherTools() {
+		name := d["name"].(string)
+		defined[name] = true
+		if dispatcherCalls[name] == nil {
+			t.Errorf("%s has no handler", name)
+		}
+	}
+	for name := range dispatcherCalls {
+		if !defined[name] {
+			t.Errorf("%s has a handler and no definition", name)
+		}
 	}
 }

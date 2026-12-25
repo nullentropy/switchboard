@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"switchboard/driver"
 	"switchboard/lisp"
 	"switchboard/uiscript"
 )
@@ -243,7 +244,7 @@ func (sh *scriptHost) filter(name string, a *Agent, in *lisp.Map, wait time.Dura
 		cur := in
 		envs := []*scriptEnv{}
 		if a != nil {
-			m := a.Snapshot().Meta
+			m := a.meta()
 			envs = sh.envsFor(&m)
 		} else if sh.env != nil {
 			envs = append(envs, sh.env)
@@ -302,7 +303,7 @@ func (sh *scriptHost) sessionArg(a *Agent) any {
 	if a == nil {
 		return nil
 	}
-	return scriptSession(sh.h, a, a.Snapshot())
+	return scriptSession(sh.h, a.row())
 }
 
 func (sh *scriptHost) screenAsk(a *Agent, p *Pending) string {
@@ -398,226 +399,262 @@ func (sh *scriptHost) actNow(name string) error {
 var errDry = fmt.Errorf("dry run")
 
 func (sh *scriptHost) installMore(env *scriptEnv) {
-	in := env.in
-	h := sh.h
-	in.DefFn("sb/every", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/every", a, 2, 2); err != nil {
-			return nil, err
-		}
-		d, err := scriptDuration("sb/every", a[0], everyMin, afterMax)
-		if err != nil {
-			return nil, err
-		}
-		return nil, sh.register(in, "every", d.String(), "", a[1])
-	})
-	in.DefFn("sb/after", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/after", a, 2, 2); err != nil {
-			return nil, err
-		}
-		d, err := scriptDuration("sb/after", a[0], time.Second, afterMax)
-		if err != nil {
-			return nil, err
-		}
-		switch a[1].(type) {
-		case *lisp.Fn, *lisp.Builtin:
-		default:
-			return nil, fmt.Errorf("sb/after takes a duration and a function")
-		}
-		if sh.dry() && sh.loading == nil {
-			return nil, nil
-		}
-		sh.mu.Lock()
-		if env.afters >= afterPending {
-			sh.mu.Unlock()
-			return nil, fmt.Errorf("%d sb/after timers are already waiting; the limit is %d", env.afters, afterPending)
-		}
-		env.afters++
-		sh.mu.Unlock()
-		r := &scriptReg{kind: "after", name: d.String(), fn: a[1], pos: in.CallPos()}
-		time.AfterFunc(d, func() {
-			sh.mu.Lock()
-			env.afters--
-			sh.mu.Unlock()
-			sh.post(func() {
-				if sh.env != env {
-					return
-				}
-				_, _ = sh.invoke(env, r, budgetHandler, &scriptCall{canWait: true})
-			})
-		})
-		return nil, nil
-	})
-	session := func(name string, a []any, n int) (*Agent, error) {
-		if err := nargs(name, a, n, n); err != nil {
-			return nil, err
-		}
-		ag, err := sh.agentArg(name, a[0])
-		if err != nil {
-			return nil, err
-		}
-		return ag, nil
+	lib := scriptLib{sh, env}
+	lib.define(
+		builtin{"sb/every", lib.every},
+		builtin{"sb/after", lib.after},
+		builtin{"sb/stop!", lib.stop},
+		builtin{"sb/interrupt!", lib.interrupt},
+		builtin{"sb/rename!", lib.rename},
+		builtin{"sb/archive!", lib.archive},
+		builtin{"sb/set-goal-done!", lib.setGoalDone},
+		builtin{"sb/tell-dispatcher!", lib.tellDispatcher},
+		builtin{"sb/set-theme!", lib.setTheme},
+		builtin{"sb/use-ui!", lib.useUI},
+		builtin{"sb/widget!", lib.widget},
+	)
+}
+
+func (lib scriptLib) every(in *lisp.Interp, a []any) (any, error) {
+	sh := lib.sh
+	if err := nargs("sb/every", a, 2, 2); err != nil {
+		return nil, err
 	}
-	in.DefFn("sb/stop!", func(in *lisp.Interp, a []any) (any, error) {
-		ag, err := session("sb/stop!", a, 1)
-		if err != nil || sh.actNow("stop") != nil {
-			return nil, err
-		}
-		if err := reachable(ag); err != nil {
-			return nil, err
-		}
-		by := strings.TrimPrefix(scriptOrigin(sh.call.file), "script:")
-		go func() {
-			ag.Stop()
-			h.report(ag, "was stopped by the user's script "+by)
-		}()
+	d, err := scriptDuration("sb/every", a[0], everyMin, afterMax)
+	if err != nil {
+		return nil, err
+	}
+	return nil, sh.register(in, "every", d.String(), "", a[1])
+}
+
+func (lib scriptLib) after(in *lisp.Interp, a []any) (any, error) {
+	sh, env := lib.sh, lib.env
+	if err := nargs("sb/after", a, 2, 2); err != nil {
+		return nil, err
+	}
+	d, err := scriptDuration("sb/after", a[0], time.Second, afterMax)
+	if err != nil {
+		return nil, err
+	}
+	switch a[1].(type) {
+	case *lisp.Fn, *lisp.Builtin:
+	default:
+		return nil, fmt.Errorf("sb/after takes a duration and a function")
+	}
+	if sh.dry() && sh.loading == nil {
 		return nil, nil
-	})
-	in.DefFn("sb/interrupt!", func(in *lisp.Interp, a []any) (any, error) {
-		ag, err := session("sb/interrupt!", a, 1)
-		if err != nil || sh.actNow("interrupt") != nil {
-			return nil, err
-		}
-		by := strings.TrimPrefix(scriptOrigin(sh.call.file), "script:")
-		go func() {
-			ag.Interrupt()
-			h.report(ag, "was interrupted by the user's script "+by)
-		}()
-		return nil, nil
-	})
-	in.DefFn("sb/rename!", func(in *lisp.Interp, a []any) (any, error) {
-		ag, err := session("sb/rename!", a, 2)
-		if err != nil {
-			return nil, err
-		}
-		title := clip(oneLine(strings.TrimSpace(lisp.Str(a[1]))), 120)
-		if title == "" {
-			return nil, fmt.Errorf("sb/rename! needs a title")
-		}
-		if sh.actNow("rename") != nil {
-			return nil, nil
-		}
-		by := strings.TrimPrefix(scriptOrigin(sh.call.file), "script:")
-		go func() {
-			h.Rename(ag, title)
-			h.report(ag, "was renamed by the user's script "+by)
-		}()
-		return nil, nil
-	})
-	in.DefFn("sb/archive!", func(in *lisp.Interp, a []any) (any, error) {
-		ag, err := session("sb/archive!", a, 1)
-		if err != nil {
-			return nil, err
-		}
-		if st := ag.Snapshot().State; st != Ended && !ag.reflecting() {
-			return nil, fmt.Errorf("sb/archive! needs an ended session; stop it first")
-		}
-		if sh.actNow("archive") != nil {
-			return nil, nil
-		}
-		by := strings.TrimPrefix(scriptOrigin(sh.call.file), "script:")
-		go func() {
-			h.report(ag, "was archived by the user's script "+by)
-			h.Archive(ag)
-		}()
-		return nil, nil
-	})
-	in.DefFn("sb/set-goal-done!", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/set-goal-done!", a, 1, 2); err != nil {
-			return nil, err
-		}
-		goal := lisp.Str(a[0])
-		done := len(a) == 1 || lisp.Truthy(a[1])
-		if len(h.goalSessions(goal)) == 0 {
-			return nil, fmt.Errorf("sb/set-goal-done!: no goal named %q", goal)
-		}
-		if sh.actNow("goal") != nil {
-			return nil, nil
-		}
-		go h.SetGoalDone(goal, done, false)
-		return nil, nil
-	})
-	in.DefFn("sb/tell-dispatcher!", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/tell-dispatcher!", a, 1, 1); err != nil {
-			return nil, err
-		}
-		text := strings.TrimSpace(lisp.Str(a[0]))
-		if text == "" || len(text) > 20000 {
-			return nil, fmt.Errorf("sb/tell-dispatcher! needs text of at most 20000 bytes")
-		}
-		if sh.actNow("tell") != nil {
-			return nil, nil
-		}
-		sh.mu.Lock()
-		ok := allowRate(&sh.sends, 10, time.Minute)
+	}
+	sh.mu.Lock()
+	if env.afters >= afterPending {
 		sh.mu.Unlock()
-		if !ok {
-			return nil, fmt.Errorf("sb/tell-dispatcher! shares the limit of 10 messages a minute with sb/send!")
-		}
-		origin := scriptOrigin(sh.call.file)
-		go h.Dispatcher.SendFrom(fmt.Sprintf("From the user's script %s: %s", strings.TrimPrefix(origin, "script:"), text), origin)
-		return nil, nil
-	})
-	in.DefFn("sb/set-theme!", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/set-theme!", a, 1, 1); err != nil {
-			return nil, err
-		}
-		name := lisp.Str(a[0])
-		if !slices.Contains(themeNames(h.Settings()), name) {
-			return nil, fmt.Errorf("sb/set-theme!: no theme named %q; the themes are %s", name, strings.Join(themeNames(h.Settings()), ", "))
-		}
-		if sh.actNow("theme") != nil || h.Settings().Theme == name {
-			return nil, nil
-		}
-		go h.UpdateSettings(func(s *Settings) { s.Theme = name })
-		return nil, nil
-	})
-	in.DefFn("sb/use-ui!", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/use-ui!", a, 1, 1); err != nil {
-			return nil, err
-		}
-		name := lisp.Str(a[0])
-		if strings.EqualFold(name, uiscript.DefaultName) {
-			name = ""
-		} else if _, ok := h.Settings().Interfaces[name]; !ok {
-			return nil, fmt.Errorf("sb/use-ui!: no interface named %q", name)
-		}
-		if sh.actNow("ui") != nil || h.Settings().Interface == name {
-			return nil, nil
-		}
-		go h.UseUI(func(s *Settings) { s.Interface = name })
-		return nil, nil
-	})
-	in.DefFn("sb/widget!", func(in *lisp.Interp, a []any) (any, error) {
-		if err := nargs("sb/widget!", a, 1, 1); err != nil {
-			return nil, err
-		}
-		g, err := toGo(a[0])
-		if err != nil {
-			return nil, err
-		}
-		args, ok := g.(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("sb/widget! takes a map, the same as show_widget")
-		}
-		if sh.actNow("widget") != nil {
-			return nil, nil
-		}
+		return nil, fmt.Errorf("%d sb/after timers are already waiting; the limit is %d", env.afters, afterPending)
+	}
+	env.afters++
+	sh.mu.Unlock()
+	r := &scriptReg{kind: "after", name: d.String(), fn: a[1], pos: in.CallPos()}
+	time.AfterFunc(d, func() {
 		sh.mu.Lock()
-		ok = allowRate(&sh.notes, 6, time.Minute)
+		env.afters--
 		sh.mu.Unlock()
-		if !ok {
-			return nil, fmt.Errorf("sb/widget! shares the limit of 6 a minute with sb/notify!")
-		}
-		go func() {
-			if _, err := h.Dispatcher.ShowWidget(args); err != nil {
-				log.Printf("scripts: sb/widget!: %v", err)
-				if v := h.mainView(); v != nil {
-					v.s.Update(func() { v.toast("Your script's widget did not show: " + err.Error()) })
-				}
+		sh.post(func() {
+			if sh.env != env {
+				return
 			}
-		}()
-		return nil, nil
+			_, _ = sh.invoke(env, r, budgetHandler, &scriptCall{canWait: true})
+		})
 	})
+	return nil, nil
+}
+
+func (lib scriptLib) sessionArg(name string, a []any, n int) (*Agent, error) {
+	sh := lib.sh
+	if err := nargs(name, a, n, n); err != nil {
+		return nil, err
+	}
+	ag, err := sh.agentArg(name, a[0])
+	if err != nil {
+		return nil, err
+	}
+	return ag, nil
+}
+
+func (lib scriptLib) stop(_ *lisp.Interp, a []any) (any, error) {
+	sh, h := lib.sh, lib.sh.h
+	ag, err := lib.sessionArg("sb/stop!", a, 1)
+	if err != nil || sh.actNow("stop") != nil {
+		return nil, err
+	}
+	if err := reachable(ag); err != nil {
+		return nil, err
+	}
+	by := strings.TrimPrefix(scriptOrigin(sh.call.file), "script:")
+	go func() {
+		ag.Stop()
+		h.report(ag, "was stopped by the user's script "+by)
+	}()
+	return nil, nil
+}
+
+func (lib scriptLib) interrupt(_ *lisp.Interp, a []any) (any, error) {
+	sh, h := lib.sh, lib.sh.h
+	ag, err := lib.sessionArg("sb/interrupt!", a, 1)
+	if err != nil || sh.actNow("interrupt") != nil {
+		return nil, err
+	}
+	by := strings.TrimPrefix(scriptOrigin(sh.call.file), "script:")
+	go func() {
+		ag.Interrupt()
+		h.report(ag, "was interrupted by the user's script "+by)
+	}()
+	return nil, nil
+}
+
+func (lib scriptLib) rename(_ *lisp.Interp, a []any) (any, error) {
+	sh, h := lib.sh, lib.sh.h
+	ag, err := lib.sessionArg("sb/rename!", a, 2)
+	if err != nil {
+		return nil, err
+	}
+	title := clip(driver.OneLine(strings.TrimSpace(lisp.Str(a[1]))), 120)
+	if title == "" {
+		return nil, fmt.Errorf("sb/rename! needs a title")
+	}
+	if sh.actNow("rename") != nil {
+		return nil, nil
+	}
+	by := strings.TrimPrefix(scriptOrigin(sh.call.file), "script:")
+	go func() {
+		h.Rename(ag, title)
+		h.report(ag, "was renamed by the user's script "+by)
+	}()
+	return nil, nil
+}
+
+func (lib scriptLib) archive(_ *lisp.Interp, a []any) (any, error) {
+	sh, h := lib.sh, lib.sh.h
+	ag, err := lib.sessionArg("sb/archive!", a, 1)
+	if err != nil {
+		return nil, err
+	}
+	if st := ag.Status().State; st != Ended && !ag.reflecting() {
+		return nil, fmt.Errorf("sb/archive! needs an ended session; stop it first")
+	}
+	if sh.actNow("archive") != nil {
+		return nil, nil
+	}
+	by := strings.TrimPrefix(scriptOrigin(sh.call.file), "script:")
+	go func() {
+		h.report(ag, "was archived by the user's script "+by)
+		h.Archive(ag)
+	}()
+	return nil, nil
+}
+
+func (lib scriptLib) setGoalDone(_ *lisp.Interp, a []any) (any, error) {
+	sh, h := lib.sh, lib.sh.h
+	if err := nargs("sb/set-goal-done!", a, 1, 2); err != nil {
+		return nil, err
+	}
+	goal := lisp.Str(a[0])
+	done := len(a) == 1 || lisp.Truthy(a[1])
+	if len(h.goalSessions(goal)) == 0 {
+		return nil, fmt.Errorf("sb/set-goal-done!: no goal named %q", goal)
+	}
+	if sh.actNow("goal") != nil {
+		return nil, nil
+	}
+	go h.SetGoalDone(goal, done, false)
+	return nil, nil
+}
+
+func (lib scriptLib) tellDispatcher(_ *lisp.Interp, a []any) (any, error) {
+	sh, h := lib.sh, lib.sh.h
+	if err := nargs("sb/tell-dispatcher!", a, 1, 1); err != nil {
+		return nil, err
+	}
+	text := strings.TrimSpace(lisp.Str(a[0]))
+	if text == "" || len(text) > 20000 {
+		return nil, fmt.Errorf("sb/tell-dispatcher! needs text of at most 20000 bytes")
+	}
+	if sh.actNow("tell") != nil {
+		return nil, nil
+	}
+	sh.mu.Lock()
+	ok := allowRate(&sh.sends, 10, time.Minute)
+	sh.mu.Unlock()
+	if !ok {
+		return nil, fmt.Errorf("sb/tell-dispatcher! shares the limit of 10 messages a minute with sb/send!")
+	}
+	origin := scriptOrigin(sh.call.file)
+	go h.Dispatcher.SendFrom(fmt.Sprintf("From the user's script %s: %s", strings.TrimPrefix(origin, "script:"), text), origin)
+	return nil, nil
+}
+
+func (lib scriptLib) setTheme(_ *lisp.Interp, a []any) (any, error) {
+	sh, h := lib.sh, lib.sh.h
+	if err := nargs("sb/set-theme!", a, 1, 1); err != nil {
+		return nil, err
+	}
+	name := lisp.Str(a[0])
+	if !slices.Contains(themeNames(h.Settings()), name) {
+		return nil, fmt.Errorf("sb/set-theme!: no theme named %q; the themes are %s", name, strings.Join(themeNames(h.Settings()), ", "))
+	}
+	if sh.actNow("theme") != nil || h.Settings().Theme == name {
+		return nil, nil
+	}
+	go h.UpdateSettings(func(s *Settings) { s.Theme = name })
+	return nil, nil
+}
+
+func (lib scriptLib) useUI(_ *lisp.Interp, a []any) (any, error) {
+	sh, h := lib.sh, lib.sh.h
+	if err := nargs("sb/use-ui!", a, 1, 1); err != nil {
+		return nil, err
+	}
+	name := lisp.Str(a[0])
+	if strings.EqualFold(name, uiscript.DefaultName) {
+		name = ""
+	} else if _, ok := h.Settings().Interfaces[name]; !ok {
+		return nil, fmt.Errorf("sb/use-ui!: no interface named %q", name)
+	}
+	if sh.actNow("ui") != nil || h.Settings().Interface == name {
+		return nil, nil
+	}
+	go h.UseUI(func(s *Settings) { s.Interface = name })
+	return nil, nil
+}
+
+func (lib scriptLib) widget(_ *lisp.Interp, a []any) (any, error) {
+	sh, h := lib.sh, lib.sh.h
+	if err := nargs("sb/widget!", a, 1, 1); err != nil {
+		return nil, err
+	}
+	g, err := toGo(a[0])
+	if err != nil {
+		return nil, err
+	}
+	args, ok := g.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("sb/widget! takes a map, the same as show_widget")
+	}
+	if sh.actNow("widget") != nil {
+		return nil, nil
+	}
+	sh.mu.Lock()
+	ok = allowRate(&sh.notes, 6, time.Minute)
+	sh.mu.Unlock()
+	if !ok {
+		return nil, fmt.Errorf("sb/widget! shares the limit of 6 a minute with sb/notify!")
+	}
+	go func() {
+		if _, err := h.Dispatcher.ShowWidget(args); err != nil {
+			log.Printf("scripts: sb/widget!: %v", err)
+			if v := h.mainView(); v != nil {
+				v.s.Update(func() { v.toast("Your script's widget did not show: " + err.Error()) })
+			}
+		}
+	}()
+	return nil, nil
 }
 
 func (sh *scriptHost) eval(src string, v *View, target *Agent) (string, bool) {

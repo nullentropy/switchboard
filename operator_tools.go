@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -96,7 +95,7 @@ func (m *mcpServer) listOperators() (string, error) {
 	}
 	running := map[string]int{}
 	for _, a := range m.hub.Agents() {
-		if s := a.Snapshot(); s.Meta.Operator != "" && s.State != Ended {
+		if s := a.Status(); s.Meta.Operator != "" && s.State != Ended {
 			running[s.Meta.Operator]++
 		}
 	}
@@ -112,8 +111,7 @@ func (m *mcpServer) listOperators() (string, error) {
 		rows = append(rows, operatorRow{Name: o.Name, Specialty: o.Specialty, Agency: o.agency(), Defaults: defaults,
 			AutoPick: o.AutoPick, Running: running[o.ID], MemoryBytes: size})
 	}
-	b, _ := json.Marshal(rows)
-	return string(b), nil
+	return jsonText(rows)
 }
 
 func setOperatorFields(o *Operator, args map[string]any) error {

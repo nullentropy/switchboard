@@ -9,7 +9,6 @@ package platform
 
 static void postNotification(const char *title, const char *body) {
 	@autoreleasepool {
-		// the notification center aborts the process when there is no app bundle, as with go run
 		if ([[NSBundle mainBundle] bundleIdentifier] == nil) return;
 		NSString *t = [NSString stringWithUTF8String:title];
 		NSString *b = [NSString stringWithUTF8String:body];

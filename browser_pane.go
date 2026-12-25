@@ -1,7 +1,10 @@
 package main
 
 import (
-	"encoding/base64"
+	"net/http"
+	"strconv"
+	"strings"
+	"switchboard/driver"
 	"sync"
 	"time"
 
@@ -14,8 +17,12 @@ const browserLabel = "Browser"
 
 type browserPane struct {
 	f                      *focusView
-	chip, node, url, title *caution.Node
-	img, glass, keys, note *caution.Node
+	chip, node             *caution.PanelNode
+	url, title             *caution.LabelNode
+	img                    *caution.ImageNode
+	glass                  *caution.GlassNode
+	keys                   *caution.TermGridNode
+	note                   *caution.LabelNode
 	w                      float64
 	sb                     *sessionBrowser
 	queue                  chan func()
@@ -23,14 +30,56 @@ type browserPane struct {
 	cssW, cssH, boxW, boxH float64
 	down                   bool
 	caster                 *int
+	frames                 *paneFrames
+}
+
+const frameRoute = "/browser-frame/"
+
+type paneFrames struct {
+	key string
+	n   int
+}
+
+var latestFrames = struct {
+	sync.Mutex
+	byKey map[string][]byte
+}{byKey: map[string][]byte{}}
+
+func init() { http.HandleFunc(frameRoute, serveFrame) }
+
+func (f *paneFrames) show(jpeg []byte) string {
+	latestFrames.Lock()
+	latestFrames.byKey[f.key] = jpeg
+	latestFrames.Unlock()
+	f.n++
+	return frameRoute + f.key + "?n=" + strconv.Itoa(f.n)
+}
+
+func (f *paneFrames) drop() {
+	latestFrames.Lock()
+	delete(latestFrames.byKey, f.key)
+	latestFrames.Unlock()
+}
+
+func serveFrame(w http.ResponseWriter, r *http.Request) {
+	latestFrames.Lock()
+	jpeg, ok := latestFrames.byKey[strings.TrimPrefix(r.URL.Path, frameRoute)]
+	latestFrames.Unlock()
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(jpeg)
 }
 
 func (v *View) browserAllowed(a *Agent) bool {
-	return a != v.hub.Dispatcher && browserAllowed(a.Snapshot().Meta)
+	return a != v.hub.Dispatcher && browserAllowed(a.meta())
 }
 
 func newBrowserPane(f *focusView) *browserPane {
-	p := &browserPane{f: f, chip: caution.Panel().H(28).W(0), cssW: browserW, cssH: browserH}
+	p := &browserPane{f: f, chip: caution.Panel().Height(28).Width(0), cssW: browserW, cssH: browserH}
 	if !f.v.browserAllowed(f.a) {
 		return p
 	}
@@ -42,7 +91,7 @@ func newBrowserPane(f *focusView) *browserPane {
 		),
 		caution.Glass().HoverFill("$hover").Anchor(fill()).
 			Tip("The page this session's browser shows").
-			OnPick(func(_, _ float64, _ *caution.Node) { p.toggle() }),
+			OnPick(func(_, _ float64, _ caution.Node) { p.toggle() }),
 	)
 	p.syncChip()
 	return p
@@ -60,9 +109,9 @@ func (p *browserPane) syncChip() {
 		return
 	}
 	if p.used() != nil {
-		p.chip.W(p.w)
+		p.chip.Width(p.w)
 	} else {
-		p.chip.W(0)
+		p.chip.Width(0)
 	}
 	p.f.fitHead()
 }
@@ -97,20 +146,19 @@ func (p *browserPane) open() {
 	if p.node == nil {
 		p.build()
 	}
-	f.chg.close()
-	f.term.close()
-	f.node.Add(p.node)
+	f.showPane(p, p.node)
 	p.sb = sb
 	p.gen++
 	gen := p.gen
 	p.queue = make(chan func(), 64)
 	caster := new(int)
 	p.caster = caster
+	frames := &paneFrames{key: driver.NewID()}
+	p.frames = frames
 	go drain(p.queue)
 	p.syncStatus()
 	s := f.v.s
 	p.keys.Focus()
-	// bounds are zero until after layout
 	time.AfterFunc(200*time.Millisecond, func() {
 		s.Update(func() {
 			if p.gen == gen {
@@ -119,7 +167,6 @@ func (p *browserPane) open() {
 		})
 	})
 	show := func(frame []byte, meta *page.ScreencastFrameMetadata) {
-		src := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(frame)
 		s.Update(func() {
 			if p.gen != gen || !p.isOpen() {
 				return
@@ -127,7 +174,7 @@ func (p *browserPane) open() {
 			if meta != nil && meta.DeviceWidth > 0 {
 				p.cssW, p.cssH = meta.DeviceWidth, meta.DeviceHeight
 			}
-			p.img.SetSrc(src)
+			p.img.SetSrc(frames.show(frame))
 			p.measure()
 		})
 	}
@@ -186,6 +233,7 @@ func (p *browserPane) stop() {
 	p.queue, p.sb = nil, nil
 	p.gen++
 	p.down = false
+	p.frames.drop()
 	caster := p.caster
 	go func() {
 		q <- func() { sb.StopCast(*caster) }
@@ -243,16 +291,16 @@ func (p *browserPane) send(fn func(sb *sessionBrowser)) {
 
 func (p *browserPane) build() {
 	f := p.f
-	m := f.a.Snapshot().Meta
+	m := f.a.meta()
 	p.title = caution.Label(browserLabel + " · " + clip(m.Title, 40)).FontSize(15).Weight(650)
 	p.url = caution.Label("").FontSize(12).Color("$inkFaint").Mono()
-	top := caution.Panel().Dock("top").H(changesTopH).Bg("$titlebar").Kids(
+	top := caution.Panel().Dock("top").Height(changesTopH).Bg("$titlebar").Kids(
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(14), CenterY: px(0)}).Kids(
 			iconButton(icBack, "Back to the conversation", p.close)),
 		caution.VStack().Gap(3).Anchor(caution.A{Left: px(58), Right: px(14), CenterY: px(0)}).Kids(p.title, p.url),
 	)
 	p.img = caution.Image("").Fit(caution.FitContain).Anchor(fill())
-	p.keys = caution.TermGrid().TermColors("#00000000", "#00000000").Anchor(fill()).
+	p.keys = caution.TermGrid().Fg("#00000000").Bg("#00000000").Anchor(fill()).
 		OnTermInput(func(in caution.TermInput) {
 			var mods int64
 			if in.Alt {
@@ -277,7 +325,7 @@ func (p *browserPane) build() {
 			}
 		})
 	p.glass = caution.Glass().Anchor(fill()).
-		OnPick(func(x, y float64, _ *caution.Node) {
+		OnPick(func(x, y float64, _ caution.Node) {
 			p.keys.Focus()
 			p.measure()
 			if px, py, ok := p.page(x, y); ok {
@@ -309,9 +357,9 @@ func (p *browserPane) build() {
 	p.note = caution.Label("").FontSize(13).Color("$inkDim").Anchor(caution.A{Left: px(24), Right: px(24), CenterY: px(0)})
 	view := caution.Panel().Dock("fill").Clips().Bg("$bg").Kids(p.keys, p.img, p.glass, p.note)
 	p.node = caution.Panel().Bg("$bg").Anchor(fill()).Kids(
-		caution.DockPanel().Anchor(fill()).Kids(
+		caution.Dock().Anchor(fill()).Kids(
 			top,
-			caution.Panel().Dock("top").H(1).Bg("$edgeSoft"),
+			caution.Panel().Dock("top").Height(1).Bg("$edgeSoft"),
 			view,
 		),
 	)

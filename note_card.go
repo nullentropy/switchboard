@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"switchboard/repo"
 
 	caution "github.com/nullentropy/caution"
 )
@@ -35,7 +36,7 @@ type noteCard struct {
 	id          string
 	from, first int
 	rows        int
-	node        *caution.Node
+	node        *caution.PanelNode
 	hits        []noteHit
 }
 
@@ -134,13 +135,13 @@ func wrapSpans(spans []caution.Span, size, width float64) []noteLine {
 	return lines
 }
 
-func (sp noteSpot) label(src []diffLine) string {
+func (sp noteSpot) label(src []repo.DiffLine) string {
 	if sp.from < 0 || sp.after >= len(src) {
 		return ""
 	}
-	word, a, b := "Line", src[sp.from].new, src[sp.after].new
+	word, a, b := "Line", src[sp.from].New, src[sp.after].New
 	if sp.side == "old" {
-		word, a, b = "Removed line", src[sp.from].old, src[sp.after].old
+		word, a, b = "Removed line", src[sp.from].Old, src[sp.after].Old
 	}
 	switch {
 	case a <= 0 || b <= 0:
@@ -186,7 +187,7 @@ func (d *diffView) newCard(sp noteSpot, width float64) *noteCard {
 	h := float64(c.rows)*diffRowH - 2*noteCardGap
 	headTop := noteCardPad/2 + (h-tall)/4 + 1
 	textTop += (h-tall)/2 + 2
-	c.node = caution.Panel().W(width).H(h).Radius(6).Bg("$panel").Border("$controlEdge", 1).Clips().Kids(
+	c.node = caution.Panel().Width(width).Height(h).Radius(6).Bg("$panel").Border("$controlEdge", 1).Clips().Kids(
 		caution.RichText(head...).FontSize(diffFont).Anchor(caution.A{Left: px(noteCardPad), Top: px(headTop)}))
 	if d.onDismiss != nil {
 		x := noteCardPad + spansW(head, diffFont) + 18
@@ -212,7 +213,7 @@ func (d *diffView) placeCards() {
 	if d.cardBox == nil {
 		return
 	}
-	var show []*caution.Node
+	var show []caution.Node
 	for _, c := range d.cards {
 		y := float64(c.first)*diffRowH - d.top
 		if y > d.h || y+float64(c.rows)*diffRowH < 0 {
@@ -244,9 +245,9 @@ func (d *diffView) placeTicks() {
 	d.rail.Clear()
 	for _, c := range d.cards {
 		y := (d.h - noteTickH) * float64(c.from) / float64(max(d.total()-1, 1))
-		d.rail.Add(caution.Panel().H(noteTickH).Anchor(caution.A{Left: px(0), Right: px(0), Top: px(y)}).Kids(
-			caution.Panel().H(4).Radius(1).Bg("$accent").Anchor(caution.A{Left: px(2), Right: px(1), CenterY: px(0)}),
-			caution.Glass().Anchor(fill()).Tip("Go to this note").OnPick(func(_, _ float64, _ *caution.Node) { d.onTick(c.id) })))
+		d.rail.Add(caution.Panel().Height(noteTickH).Anchor(caution.A{Left: px(0), Right: px(0), Top: px(y)}).Kids(
+			caution.Panel().Height(4).Radius(1).Bg("$accent").Anchor(caution.A{Left: px(2), Right: px(1), CenterY: px(0)}),
+			caution.Glass().Anchor(fill()).Tip("Go to this note").OnPick(func(_, _ float64, _ caution.Node) { d.onTick(c.id) })))
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"switchboard/driver"
 	"switchboard/widget"
 )
 
@@ -71,7 +72,7 @@ func fetch(t *testing.T, src string) (int, []byte) {
 	return rec.Code, rec.Body.Bytes()
 }
 
-func TestTheGuideEntryForEarthStillShowsAfterItsFileIsDeleted(t *testing.T) {
+func TestEarthGuideSurvivesDelete(t *testing.T) {
 	a, _ := stubAgent(t)
 	data := pngBytes(t, 6, 4)
 	p := writeFile(t, "earth.png", data)
@@ -92,7 +93,7 @@ func TestTheGuideEntryForEarthStillShowsAfterItsFileIsDeleted(t *testing.T) {
 	}
 }
 
-func TestTheImageWidgetRefusesAnythingThatIsNotASmallImage(t *testing.T) {
+func TestImageWidgetRefusesNonImage(t *testing.T) {
 	a, _ := stubAgent(t)
 	towel := writeFile(t, "towel.txt", []byte("Don't Panic"))
 	if _, err := a.ShowWidget(imageArgs(t, towel, "")); err == nil || !strings.Contains(err.Error(), "not a PNG, JPEG, GIF or WebP image") {
@@ -110,7 +111,7 @@ func TestTheImageWidgetRefusesAnythingThatIsNotASmallImage(t *testing.T) {
 	}
 }
 
-func TestAConversationKeepsAtMost64MBOfImages(t *testing.T) {
+func TestConversationImageBudget64MB(t *testing.T) {
 	a, _ := stubAgent(t)
 	p := writeFile(t, "heart-of-gold.png", append(pngBytes(t, 2, 2), make([]byte, widget.MaxImageBytes-1024)...))
 	for i := range 6 {
@@ -126,7 +127,7 @@ func TestAConversationKeepsAtMost64MBOfImages(t *testing.T) {
 	}
 }
 
-func TestAnImageComesBackAfterARestartWithItsFileGone(t *testing.T) {
+func TestImageRestoresWithoutFile(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	state := filepath.Join(settledDir(t), "state.json")
@@ -159,7 +160,7 @@ func TestAnImageComesBackAfterARestartWithItsFileGone(t *testing.T) {
 	}
 
 	back := newAgent(newHub(nil, state), a.Meta)
-	claudeDriver{}.history(back)
+	driver.Claude{}.History(back)
 	es := back.Snapshot().Entries
 	if len(es) != 2 || es[1].Kind != EntryWidget {
 		t.Fatalf("after the restart there are %d entries", len(es))
@@ -174,7 +175,7 @@ func TestAnImageComesBackAfterARestartWithItsFileGone(t *testing.T) {
 	}
 }
 
-func TestAnAnimatedGIFPlaysWithItsOwnFrameTimings(t *testing.T) {
+func TestAnimatedGIFKeepsFrameTimings(t *testing.T) {
 	var im widget.Image
 	if err := im.Load(gifBytes(t, 10, 25, 0)); err != nil {
 		t.Fatal(err)
@@ -199,7 +200,7 @@ func TestAnAnimatedGIFPlaysWithItsOwnFrameTimings(t *testing.T) {
 	}
 }
 
-func TestAnImageFitsTheConversationAndKeepsItsShape(t *testing.T) {
+func TestImageFitsKeepsAspect(t *testing.T) {
 	cases := []struct{ pw, ph, avail, maxH, w, h float64 }{
 		{2880, 1800, 720, 480, 720, 450},
 		{400, 300, 720, 480, 400, 300},
@@ -213,7 +214,7 @@ func TestAnImageFitsTheConversationAndKeepsItsShape(t *testing.T) {
 	}
 }
 
-func TestTheDispatchersShowWidgetOffersImages(t *testing.T) {
+func TestShowWidgetOffersImages(t *testing.T) {
 	w, m := uiToolsFixture(t)
 	m.base, m.disp, m.tokens, m.byAgent = "http://x/mcp/", "disp", map[string]*Agent{}, map[*Agent]string{}
 	w.h.mcp = m
@@ -239,26 +240,30 @@ func TestTheDispatchersShowWidgetOffersImages(t *testing.T) {
 	}
 }
 
-func TestTheImageWidgetRefusesAFileOutsideTheSessionsFolders(t *testing.T) {
-	a, _ := stubAgent(t)
-	outside, err := filepath.Abs("icon.png")
+func TestImageRefusesOutsideFolders(t *testing.T) {
+	cwd := t.TempDir()
+	icon, err := os.ReadFile("icon.png")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = a.ShowWidget(imageArgs(t, outside, ""))
-	if err == nil || !strings.Contains(err.Error(), "outside") || !strings.Contains(err.Error(), a.Meta.Cwd) {
-		t.Fatalf("showing %s from a session in %s: %v, want a refusal naming the allowed folders", outside, a.Meta.Cwd, err)
+	outside := filepath.Join(t.TempDir(), "icon.png")
+	if err := os.WriteFile(outside, icon, 0o600); err != nil {
+		t.Fatal(err)
 	}
-	link := filepath.Join(t.TempDir(), "heart-of-gold.png")
+	err = readImageWithin(&widget.Image{Path: outside}, []string{cwd})
+	if err == nil || !strings.Contains(err.Error(), "outside") || !strings.Contains(err.Error(), cwd) {
+		t.Fatalf("showing %s from a session in %s: %v, want a refusal naming the allowed folders", outside, cwd, err)
+	}
+	link := filepath.Join(cwd, "heart-of-gold.png")
 	if err := os.Symlink(outside, link); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.ShowWidget(imageArgs(t, link, "")); err == nil || !strings.Contains(err.Error(), "outside") {
-		t.Fatalf("a link in the temp dir to %s was shown: %v", outside, err)
+	if err := readImageWithin(&widget.Image{Path: link}, []string{cwd}); err == nil || !strings.Contains(err.Error(), "outside") {
+		t.Fatalf("a link in the session's folder to %s was shown: %v", outside, err)
 	}
 }
 
-func TestTheImageWidgetShowsAFileInTheSessionsFolderOrWorktree(t *testing.T) {
+func TestImageAllowsSessionFolder(t *testing.T) {
 	a, _ := stubAgent(t)
 	here, _ := filepath.Abs(".")
 	a.Meta.Cwd = here

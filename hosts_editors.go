@@ -9,11 +9,11 @@ import (
 	"github.com/nullentropy/caution"
 )
 
-func input(value string) *caution.Node {
+func input(value string) *caution.TextFieldNode {
 	return caution.TextField(value).OnInput(func(string) {})
 }
 
-func removeButton(onClick func()) *caution.Node {
+func removeButton(onClick func()) *caution.ButtonNode {
 	return caution.IconButton(caution.IconTrash, "Remove").Color("$stFail").OnClick(onClick)
 }
 
@@ -23,22 +23,25 @@ var agentFolders = []struct{ label, key string }{
 	{"Gemini folder", "GEMINI_CLI_HOME"},
 }
 
-type varRow struct{ key, val, node *caution.Node }
-
-type accountRow struct {
-	name    *caution.Node
-	folders []*caution.Node
-	vars    []*varRow
-	varBox  *caution.Node
-	node    *caution.Node
+type varRow struct {
+	key, val *caution.TextFieldNode
+	node     *caution.StackNode
 }
 
-func accountsEditor(list []Account, on string) (node *caution.Node, read func() ([]Account, error)) {
+type accountRow struct {
+	name    *caution.TextFieldNode
+	folders []*caution.TextFieldNode
+	vars    []*varRow
+	varBox  *caution.StackNode
+	node    *caution.StackNode
+}
+
+func accountsEditor(list []Account, on string) (node *caution.StackNode, read func() ([]Account, error)) {
 	rowBox := caution.VStack().Gap(14).Align("stretch")
 	var rows []*accountRow
 	addVar := func(r *accountRow, k, val string) {
 		vr := &varRow{key: input(k).Placeholder("NAME"), val: input(val).Placeholder("Value")}
-		vr.node = caution.HStack().Gap(8).Align("center").Kids(vr.key.W(150), vr.val.Fill(1),
+		vr.node = caution.HStack().Gap(8).Align("center").Kids(vr.key.Width(150), vr.val.Grow(1),
 			removeButton(func() {
 				r.vars = slices.DeleteFunc(r.vars, func(x *varRow) bool { return x == vr })
 				vr.node.Remove()
@@ -48,7 +51,7 @@ func accountsEditor(list []Account, on string) (node *caution.Node, read func() 
 	}
 	add := func(a Account) {
 		r := &accountRow{name: input(a.Name).Placeholder("Account name, such as work")}
-		grid := caution.Grid([]caution.GridCol{{Px: 110}, {Weight: 1, Align: "stretch"}}).ColGap(8).RowGap(6)
+		grid := caution.Grid([]caution.GridCol{{Fixed: 110}, {Grow: 1, Align: "stretch"}}).ColGap(8).RowGap(6)
 		for _, f := range agentFolders {
 			field := input(a.Env[f.key]).Placeholder("Default")
 			r.folders = append(r.folders, field)
@@ -61,7 +64,7 @@ func accountsEditor(list []Account, on string) (node *caution.Node, read func() 
 			}
 		}
 		r.node = caution.VStack().Gap(6).Align("stretch").Kids(
-			caution.HStack().Gap(8).Align("center").Kids(r.name.Fill(1), removeButton(func() {
+			caution.HStack().Gap(8).Align("center").Kids(r.name.Grow(1), removeButton(func() {
 				rows = slices.DeleteFunc(rows, func(x *accountRow) bool { return x == r })
 				r.node.Remove()
 			})),
@@ -121,15 +124,18 @@ func accountsEditor(list []Account, on string) (node *caution.Node, read func() 
 	return box, read
 }
 
-type repoRow struct{ local, remote, node *caution.Node }
+type repoRow struct {
+	local, remote *caution.TextFieldNode
+	node          *caution.StackNode
+}
 
-func reposEditor(list []RepoMap) (node *caution.Node, read func() ([]RepoMap, error)) {
+func reposEditor(list []RepoMap) (node *caution.StackNode, read func() ([]RepoMap, error)) {
 	box := caution.VStack().Gap(6).Align("stretch")
 	rowBox := caution.VStack().Gap(6).Align("stretch")
 	var rows []*repoRow
 	add := func(r RepoMap) {
 		row := &repoRow{local: input(r.Local).Placeholder("Folder on " + here), remote: input(r.Remote).Placeholder("Folder on the host")}
-		row.node = caution.HStack().Gap(8).Align("center").Kids(row.local.Fill(1), row.remote.Fill(1),
+		row.node = caution.HStack().Gap(8).Align("center").Kids(row.local.Grow(1), row.remote.Grow(1),
 			removeButton(func() {
 				rows = slices.DeleteFunc(rows, func(x *repoRow) bool { return x == row })
 				row.node.Remove()
@@ -161,14 +167,14 @@ func reposEditor(list []RepoMap) (node *caution.Node, read func() ([]RepoMap, er
 	return box, read
 }
 
-func listEditor(values []string, placeholder, addLabel string, changed func()) (node *caution.Node, read func() []string) {
+func listEditor(values []string, placeholder, addLabel string, changed func()) (node *caution.StackNode, read func() []string) {
 	rowBox := caution.VStack().Gap(6).Align("stretch")
-	var fields []*caution.Node
+	var fields []*caution.TextFieldNode
 	add := func(v string) {
 		f := caution.TextField(v).Placeholder(placeholder).OnInput(func(string) { changed() })
-		var row *caution.Node
-		row = caution.HStack().Gap(8).Align("center").Kids(f.Fill(1), removeButton(func() {
-			fields = slices.DeleteFunc(fields, func(x *caution.Node) bool { return x == f })
+		var row *caution.StackNode
+		row = caution.HStack().Gap(8).Align("center").Kids(f.Grow(1), removeButton(func() {
+			fields = slices.DeleteFunc(fields, func(x *caution.TextFieldNode) bool { return x == f })
 			row.Remove()
 			changed()
 		}))

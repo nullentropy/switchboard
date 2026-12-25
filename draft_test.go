@@ -1,6 +1,7 @@
 package main
 
 import (
+	"switchboard/attach"
 	"testing"
 	"time"
 
@@ -18,7 +19,7 @@ func draftView(t *testing.T, path string) (*View, *Agent, *Agent) {
 
 func wallView(h *Hub) *View {
 	v := &View{hub: h, tiles: map[*Agent]*tile{}, set: h.Settings(), body: caution.Panel(),
-		header: caution.Panel(), statsRow: caution.Panel(), compact: caution.Panel(), headBrand: caution.HStack()}
+		header: caution.Panel(), statsRow: caution.HStack(), compact: caution.RichText(), headBrand: caution.HStack()}
 	v.header.Kids(v.headBrand, v.statsRow)
 	v.console = v.buildConsole()
 	v.cmdTray = newTray(v, "$titlebar")
@@ -26,9 +27,9 @@ func wallView(h *Hub) *View {
 	return v
 }
 
-func typeInto(n *caution.Node, text string) { n.SetValue(text) }
+func typeInto(n *caution.TextAreaNode, text string) { n.SetValue(text) }
 
-func TestASessionKeepsItsDraftWhenYouSwitchAwayAndBack(t *testing.T) {
+func TestDraftKeptOnSwitchBack(t *testing.T) {
 	v, a, b := draftView(t, "")
 	v.showFocus(a)
 	typeInto(v.focus.composer, "Don't panic")
@@ -42,11 +43,11 @@ func TestASessionKeepsItsDraftWhenYouSwitchAwayAndBack(t *testing.T) {
 	}
 }
 
-func TestADraftSurvivesGoingBackToTheWall(t *testing.T) {
+func TestDraftSurvivesWallTrip(t *testing.T) {
 	v, a, _ := draftView(t, "")
 	v.showFocus(a)
 	typeInto(v.focus.composer, "towel")
-	v.focus.tray.imgs = []Image{{ID: "babel"}}
+	v.focus.tray.imgs = []attach.Image{{ID: "babel"}}
 	v.closeFocus()
 	v.showFocus(a)
 	if got := valueOf(v.focus.composer); got != "towel" {
@@ -57,12 +58,12 @@ func TestADraftSurvivesGoingBackToTheWall(t *testing.T) {
 	}
 }
 
-func TestRemovingAnImageChipDoesNotChangeTheKeptDraft(t *testing.T) {
+func TestImageChipRemovalKeepsDraft(t *testing.T) {
 	v, a, _ := draftView(t, "")
 	v.showFocus(a)
-	v.focus.tray.imgs = []Image{{ID: "one"}, {ID: "two"}}
+	v.focus.tray.imgs = []attach.Image{{ID: "one"}, {ID: "two"}}
 	v.focus.keepDraft()
-	v.focus.tray.imgs = append(v.focus.tray.imgs[:0], Image{ID: "three"})
+	v.focus.tray.imgs = append(v.focus.tray.imgs[:0], attach.Image{ID: "three"})
 	if got := v.hub.Draft(a).Images; len(got) != 2 || got[0].ID != "one" || got[1].ID != "two" {
 		t.Fatalf("kept images changed with the tray: %v", got)
 	}
@@ -72,7 +73,7 @@ func TestSendingClearsTheSessionDraft(t *testing.T) {
 	v, a, _ := draftView(t, "")
 	v.showFocus(a)
 	typeInto(v.focus.composer, "42")
-	v.focus.tray.imgs = []Image{{ID: "babel"}}
+	v.focus.tray.imgs = []attach.Image{{ID: "babel"}}
 	v.focus.keepDraft()
 	v.focus.send("42")
 	if d := v.hub.Draft(a); d.Text != "" || len(d.Images) != 0 {
@@ -85,7 +86,7 @@ func TestSendingClearsTheSessionDraft(t *testing.T) {
 	}
 }
 
-func TestRemovingASessionDropsItsDraft(t *testing.T) {
+func TestRemovingSessionDropsDraft(t *testing.T) {
 	v, a, _ := draftView(t, "")
 	v.hub.SetDraft(a, Draft{Text: "so long"})
 	v.hub.Remove(a, false)
@@ -95,11 +96,11 @@ func TestRemovingASessionDropsItsDraft(t *testing.T) {
 	}
 }
 
-func TestTheDispatcherBarKeepsItsDraftAcrossASession(t *testing.T) {
+func TestBarDraftAcrossSessions(t *testing.T) {
 	v, a, _ := draftView(t, "")
 	typeInto(v.cmd, "start three sessions")
 	v.keepBarDraft()
-	v.cmdTray.imgs = []Image{{ID: "map"}}
+	v.cmdTray.imgs = []attach.Image{{ID: "map"}}
 	v.cmdTray.draw()
 	v.showFocus(a)
 	v.closeFocus()
@@ -112,7 +113,7 @@ func TestTheDispatcherBarKeepsItsDraftAcrossASession(t *testing.T) {
 	}
 }
 
-func TestSendingFromTheDispatcherBarClearsItsDraft(t *testing.T) {
+func TestBarSendClearsDraft(t *testing.T) {
 	v, _, _ := draftView(t, "")
 	typeInto(v.cmd, "status?")
 	v.keepBarDraft()
@@ -122,10 +123,10 @@ func TestSendingFromTheDispatcherBarClearsItsDraft(t *testing.T) {
 	}
 }
 
-func TestDraftTextSurvivesARestartButImagesDoNot(t *testing.T) {
+func TestDraftTextSurvivesRestart(t *testing.T) {
 	path := t.TempDir() + "/state.json"
 	v, a, b := draftView(t, path)
-	v.hub.SetDraft(a, Draft{Text: "mostly harmless", Images: []Image{{ID: "earth"}}})
+	v.hub.SetDraft(a, Draft{Text: "mostly harmless", Images: []attach.Image{{ID: "earth"}}})
 	v.hub.SetDraft(b, Draft{Text: "   "})
 	v.hub.SetBarDraft(Draft{Text: "find the question"})
 	v.hub.save()

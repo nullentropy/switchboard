@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,10 +25,62 @@ func TestMain(m *testing.M) {
 		fakeGemini()
 	default:
 		galleryURL = "http://127.0.0.1:1/index.json"
-		reportWindow, reportGap = 0, 0
-		os.Exit(m.Run())
+		reportWindow, reportGap, saveGap, frameGap = 0, 0, 0, 0
+		home := sandboxEnv()
+		code := m.Run()
+		_ = os.RemoveAll(home)
+		os.Exit(code)
 	}
 	os.Exit(0)
+}
+
+func sandboxEnv() string {
+	home, err := os.MkdirTemp("", "sbhome-")
+	if err != nil {
+		panic(err)
+	}
+	for _, k := range []string{"HOME", "USERPROFILE"} {
+		os.Setenv(k, home)
+	}
+	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME"} {
+		os.Unsetenv(k)
+	}
+	if runtime.GOOS == "windows" {
+		os.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+		os.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
+	}
+	var kept []string
+	for i, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if dir = withoutAgents(dir, filepath.Join(home, "path", strconv.Itoa(i))); dir != "" {
+			kept = append(kept, dir)
+		}
+	}
+	os.Setenv("PATH", strings.Join(kept, string(os.PathListSeparator)))
+	return home
+}
+
+func agentBinary(name string) bool {
+	name = strings.TrimSuffix(name, filepath.Ext(name))
+	return name == "claude" || name == "codex" || name == "gemini"
+}
+
+func withoutAgents(dir, mirror string) string {
+	entries, err := os.ReadDir(dir)
+	if err != nil || !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return agentBinary(e.Name()) }) {
+		return dir
+	}
+	if os.MkdirAll(mirror, 0o755) != nil {
+		return ""
+	}
+	for _, e := range entries {
+		if agentBinary(e.Name()) {
+			continue
+		}
+		if os.Symlink(filepath.Join(dir, e.Name()), filepath.Join(mirror, e.Name())) != nil {
+			return ""
+		}
+	}
+	return mirror
 }
 
 type fakeIO struct {
@@ -54,9 +109,10 @@ func (f *fakeIO) write(v any) {
 	f.out.Flush()
 }
 
-func (f *fakeIO) until(method string) map[string]any {
+func (f *fakeIO) until(methods ...string) map[string]any {
 	for {
-		if m := f.read(); m["method"] == method {
+		m := f.read()
+		if name, _ := m["method"].(string); slices.Contains(methods, name) {
 			return m
 		}
 	}
@@ -149,7 +205,7 @@ func fakeCodex() {
 	reply := func(m map[string]any, result any) { f.write(map[string]any{"id": m["id"], "result": result}) }
 	reply(f.until("initialize"), map[string]any{"userAgent": "fake"})
 	reply(f.until("account/read"), map[string]any{"account": map[string]any{"type": "chatgpt"}, "requiresOpenaiAuth": true})
-	start := f.until("thread/start")
+	start := f.until("thread/start", "thread/resume")
 	params, _ := start["params"].(map[string]any)
 	config, _ := params["config"].(map[string]any)
 	effort, _ := config["model_reasoning_effort"].(string)
@@ -157,7 +213,13 @@ func fakeCodex() {
 	if effort == "" {
 		effort = "medium"
 	}
-	reply(start, map[string]any{"thread": map[string]any{"id": "th1"}, "reasoningEffort": effort})
+	thread := map[string]any{"id": "th1"}
+	if start["method"] == "thread/resume" {
+		thread["turns"] = []any{map[string]any{"items": []any{
+			map[string]any{"type": "userMessage", "id": "u0", "content": []any{map[string]any{"type": "text", "text": "Don't panic"}}},
+			map[string]any{"type": "agentMessage", "id": "m0", "text": "I am not panicking."}}}}
+	}
+	reply(start, map[string]any{"thread": thread, "reasoningEffort": effort})
 	for {
 		m := f.until("turn/start")
 		params, _ := m["params"].(map[string]any)
@@ -191,12 +253,17 @@ func fakeGemini() {
 		f.write(map[string]any{"jsonrpc": "2.0", "id": m["id"], "result": result})
 	}
 	reply(f.until("initialize"), map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": true}})
-	reply(f.until("session/new"), map[string]any{"sessionId": "s1"})
+	update := func(u map[string]any) {
+		f.write(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "s1", "update": u}})
+	}
+	open := f.until("session/new", "session/load")
+	if open["method"] == "session/load" {
+		update(map[string]any{"sessionUpdate": "user_message_chunk", "content": map[string]any{"type": "text", "text": "Don't panic"}})
+		update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "I am not panicking."}})
+	}
+	reply(open, map[string]any{"sessionId": "s1"})
 	for {
 		m := f.until("session/prompt")
-		update := func(u map[string]any) {
-			f.write(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "s1", "update": u}})
-		}
 		update(map[string]any{"sessionUpdate": "agent_thought_chunk", "content": map[string]any{"type": "text", "text": "**Plan**"}})
 		call := map[string]any{"toolCallId": "x1", "status": "pending", "title": "go test ./...", "kind": "execute"}
 		update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "x1", "status": "pending", "title": "go test ./...", "kind": "execute"})
@@ -230,7 +297,41 @@ func waitFor(t *testing.T, a *Agent, what string, ok func(Snapshot) bool) Snapsh
 	return s
 }
 
-func TestEveryProviderAsksBeforeACommandAndCarriesTheAnswerBack(t *testing.T) {
+func TestRebuiltEntriesReset(t *testing.T) {
+	for _, provider := range []string{"codex", "gemini"} {
+		t.Run(provider, func(t *testing.T) {
+			t.Setenv("SWITCHBOARD_FAKE", provider)
+			self, _ := os.Executable()
+			h := newHub(map[string]string{"codex": self, "gemini": self}, "")
+			a, _ := h.New(Meta{Provider: provider, Cwd: t.TempDir(), Mode: "default", Thread: "th1"}, false)
+			defer a.Stop()
+			was := a.Status().Cleared
+			go a.Send("Where is my towel?")
+			s := waitFor(t, a, "the earlier turn", func(s Snapshot) bool {
+				return len(s.Entries) >= 3 && s.Entries[0].Text == "Don't panic" && s.Entries[2].Text == "Where is my towel?"
+			})
+			if s.Cleared == was {
+				t.Fatal("the earlier turn went in front of the new message and readers were not told to start over")
+			}
+		})
+	}
+	t.Run("cloud", func(t *testing.T) {
+		h := newHub(nil, "")
+		a := wallSession(t, h, Meta{Title: "Deep Thought", Cwd: t.TempDir(),
+			Cloud: &CloudRef{Kind: "claude", ID: "session_1", URL: "https://claude.ai/code/session_1", Status: "pending"}})
+		a.mu.Lock()
+		a.addEntry(Entry{Kind: EntryUser, Text: "Where is my towel?"})
+		a.mu.Unlock()
+		was := a.Status().Cleared
+		h.applyCloudRead(a, cloudRead{session: &cloudSession{Status: "running", LastEventAt: "1"}, fresh: true,
+			entries: []map[string]any{cloudEntry("u1", "assistant", []any{map[string]any{"type": "text", "text": "Looking in the hold."}})}})
+		if a.Status().Cleared == was {
+			t.Fatal("the cloud transcript replaced the local one and readers were not told to start over")
+		}
+	})
+}
+
+func TestProvidersAskBeforeCommand(t *testing.T) {
 	for _, tc := range []struct{ provider, decision string }{
 		{"claude", "decision allow"},
 		{"codex", "decision accept"},
@@ -271,7 +372,7 @@ func TestEveryProviderAsksBeforeACommandAndCarriesTheAnswerBack(t *testing.T) {
 	}
 }
 
-func TestAMessageSentOverAPendingApprovalDeniesItWithThatMessageAndCarriesOn(t *testing.T) {
+func TestMessageOverApprovalDenies(t *testing.T) {
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
 	self, _ := os.Executable()
 	h := newHub(map[string]string{"claude": self}, "")
@@ -294,7 +395,7 @@ func TestAMessageSentOverAPendingApprovalDeniesItWithThatMessageAndCarriesOn(t *
 	waitFor(t, a, "the new message reaching the agent", func(s Snapshot) bool { return s.State == NeedsYou && len(s.Pending) == 1 })
 }
 
-func TestTheClaudeModelPickerListsTheModelsTheCLIOffers(t *testing.T) {
+func TestClaudeModelPickerFromCLI(t *testing.T) {
 	self, _ := os.Executable()
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
 	h := newHub(map[string]string{"claude": self}, "")
@@ -305,7 +406,7 @@ func TestTheClaudeModelPickerListsTheModelsTheCLIOffers(t *testing.T) {
 	}
 }
 
-func TestAClaudeThatExitsWithoutAnsweringFallsBackToTheBuiltInModelsAndNoCommands(t *testing.T) {
+func TestClaudeExitUsesBuiltins(t *testing.T) {
 	marvin := t.TempDir() + "/marvin"
 	os.WriteFile(marvin, []byte("#!/bin/sh\nexit 0\n"), 0o755)
 	h := newHub(map[string]string{"claude": marvin}, "")
@@ -318,7 +419,7 @@ func TestAClaudeThatExitsWithoutAnsweringFallsBackToTheBuiltInModelsAndNoCommand
 	}
 }
 
-func TestTypingASlashListsTheSessionsSkillsAndPluginCommands(t *testing.T) {
+func TestSlashListsSkillsAndPlugins(t *testing.T) {
 	self, _ := os.Executable()
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
 	h := newHub(map[string]string{"claude": self}, "")
@@ -355,7 +456,7 @@ func TestTypingASlashListsTheSessionsSkillsAndPluginCommands(t *testing.T) {
 	}
 }
 
-func TestASessionWithoutClaudeFailsWithTheInstallCommand(t *testing.T) {
+func TestMissingClaudeShowsInstall(t *testing.T) {
 	h := newHub(map[string]string{"claude": "/nonexistent/zaphod/claude"}, "")
 	a, err := h.New(Meta{Title: "Ford Prefect", Cwd: t.TempDir(), Mode: "default"}, false)
 	if err != nil {
@@ -368,7 +469,7 @@ func TestASessionWithoutClaudeFailsWithTheInstallCommand(t *testing.T) {
 	}
 }
 
-func TestClaudeIsFoundInTheLocalBinWhenPathForgetsIt(t *testing.T) {
+func TestClaudeFoundInLocalBin(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the native installer writes claude.exe on Windows")
 	}
@@ -390,4 +491,23 @@ func TestClaudeIsFoundInTheLocalBinWhenPathForgetsIt(t *testing.T) {
 	if got := h.bin("codex"); got != "codex" {
 		t.Fatalf("codex resolves to %q, want the bare name", got)
 	}
+}
+
+func TestSandboxHidesAgents(t *testing.T) {
+	for _, name := range []string{"claude", "codex", "gemini"} {
+		if p, err := exec.LookPath(name); err == nil {
+			t.Fatalf("the suite can reach a real %s at %s", name, p)
+		}
+	}
+	home, _ := os.UserHomeDir()
+	if !strings.Contains(filepath.Base(home), "sbhome-") {
+		t.Fatalf("the suite runs in the real home folder %s", home)
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Fatalf("the sandbox lost git: %v", err)
+	}
+}
+
+func claudeProjectDir(cwd string) string {
+	return claudeProjectDirIn(claudeConfigDir(nil, Meta{}), realPath(cwd))
 }

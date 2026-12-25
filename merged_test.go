@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestASquashMergedWorktreeBranchReadsAsMerged(t *testing.T) {
+func TestSquashMergedReadsMerged(t *testing.T) {
 	dir := testRepo(t)
 	cwd, branch, err := addWorktree("", dir, settledDir(t), "Trillian")
 	if err != nil {
@@ -43,7 +43,7 @@ func TestASquashMergedWorktreeBranchReadsAsMerged(t *testing.T) {
 	}
 }
 
-func TestShellEditsInTheMainCheckoutCountUnlessAnotherSessionTouchedThem(t *testing.T) {
+func TestShellEditsCountUnlessShared(t *testing.T) {
 	dir := testRepo(t)
 	h := newHub(nil, "")
 	a, err := h.New(Meta{Title: "Deep Thought", Cwd: dir, Mode: "default"}, false)

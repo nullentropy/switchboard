@@ -1,19 +1,22 @@
 package main
 
-import "testing"
+import (
+	"switchboard/driver"
+	"testing"
+)
 
 func TestStaleAsk(t *testing.T) {
 	h := newHub(nil, "")
-	towel := []Question{{Question: "Bring a towel?", Options: []Option{{Label: "Yes"}, {Label: "No"}}}}
+	towel := []driver.Question{{Question: "Bring a towel?", Options: []driver.Option{{Label: "Yes"}, {Label: "No"}}}}
 	marvin := newAgent(h, Meta{ID: "marvin", Title: "Paranoid Android"})
-	asked := &Pending{ReqID: "m1", Questions: towel, decide: func(bool) {}}
+	asked := &Pending{Ask: driver.Ask{ReqID: "m1", Questions: towel}, decide: func(bool) {}}
 	marvin.Pending = []*Pending{asked}
 	marvin.State = NeedsYou
 	h.agents = append(h.agents, marvin)
 
 	var dismissed []bool
 	ask := func(id, q string) *Pending {
-		p := &Pending{ReqID: id, Questions: []Question{{Question: q}}, decide: func(allow bool) { dismissed = append(dismissed, allow) }}
+		p := &Pending{Ask: driver.Ask{ReqID: id, Questions: []driver.Question{{Question: q}}}, decide: func(allow bool) { dismissed = append(dismissed, allow) }}
 		h.Dispatcher.Pending = append(h.Dispatcher.Pending, p)
 		h.linkDispatcherAsk(p)
 		return p

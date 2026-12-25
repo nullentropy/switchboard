@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,7 +20,7 @@ func lines(added string, removed ...string) *Lines {
 	return l
 }
 
-func TestAHunkGoesToTheSessionWhoseEditsWroteItsLines(t *testing.T) {
+func TestHunkGoesToEditingSession(t *testing.T) {
 	me := lines("x := compute()")
 	me.Added[""] = true
 	other := map[string]*Lines{"Trillian": lines("y := other()")}
@@ -50,7 +51,7 @@ func TestAHunkGoesToTheSessionWhoseEditsWroteItsLines(t *testing.T) {
 	}
 }
 
-func TestStagingASessionLeavesAnotherSessionsHunkInTheSameFileUnstaged(t *testing.T) {
+func TestStagingLeavesOtherHunks(t *testing.T) {
 	dir := t.TempDir()
 	sh := func(script string) string {
 		t.Helper()
@@ -116,5 +117,47 @@ func TestStagingASessionLeavesAnotherSessionsHunkInTheSameFileUnstaged(t *testin
 	}
 	if staged := sh("git diff --cached"); staged != "" {
 		t.Fatalf("a refusal staged:\n%s", staged)
+	}
+}
+
+func TestChangesKnownTree(t *testing.T) {
+	dir := t.TempDir()
+	sh := func(script string) string {
+		t.Helper()
+		out, err := host.Output(context.Background(), &host.Local{}, host.Cmd{Dir: dir, Argv: []string{"sh", "-c", script}})
+		if err != nil {
+			t.Fatal(script, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	sh("git init -q -b main . && git config user.email t@t && git config user.name t && echo one > f.txt && git add f.txt && git commit -qm init")
+	base := []string{sh("git rev-parse HEAD")}
+	sh("echo two > f.txt")
+	d := Direct{H: &host.Local{}}
+	diff := func(k Known) (Patch, string) {
+		t.Helper()
+		text := ""
+		p, err := d.ChangesStream(dir, base, k, func(r io.Reader) {
+			b, _ := io.ReadAll(r)
+			text = string(b)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p, text
+	}
+	first, text := diff(Known{})
+	if !strings.Contains(text, "+two") {
+		t.Fatalf("the first diff: %q", text)
+	}
+	if p, text := diff(Known{From: first.From, Have: first.Tree}); !p.Same || text != "" {
+		t.Fatalf("an unchanged tree was diffed again: same %v, %q", p.Same, text)
+	}
+	sh("echo three > f.txt")
+	if p, text := diff(Known{Tree: first.Tree}); p.Tree != first.Tree || !strings.Contains(text, "+two") || strings.Contains(text, "+three") {
+		t.Fatalf("the given tree was not the one diffed: %q", text)
+	}
+	if p, text := diff(Known{From: first.From, Have: first.Tree}); p.Same || !strings.Contains(text, "+three") {
+		t.Fatalf("a changed tree was not diffed: same %v, %q", p.Same, text)
 	}
 }

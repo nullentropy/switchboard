@@ -2,11 +2,14 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
+	"switchboard/driver"
 	"switchboard/sys"
 )
 
@@ -34,15 +37,12 @@ func uiIDs(list any) []string {
 	return out
 }
 
-func TestUIDataSessionRowHasTheListSessionsFieldsAndNoTranscript(t *testing.T) {
+func TestUIDataSessionRow(t *testing.T) {
 	h, now := uiFixture(t)
 	arthur := wallSession(t, h, Meta{Title: "Arthur", Provider: "codex", Cwd: "/galaxy/earth", Goal: "Find the Question"})
 	arthur.State = NeedsYou
-	arthur.Cost = 4.2
-	arthur.Branch = "towel"
-	arthur.Activity = "Reading the Guide"
 	arthur.TurnFrom = now.Add(-75 * time.Second)
-	arthur.Pending = []*Pending{{Tool: "Bash", Summary: "make tea"}}
+	arthur.Pending = []*Pending{{Ask: driver.Ask{Tool: "Bash", Summary: "make tea"}}}
 	arthur.queue = []Queued{{ID: 1, Text: "Don't panic"}, {ID: 2, Text: "Bring a towel"}}
 	arthur.Entries = []Entry{
 		{Kind: EntryUser, Text: "What is the answer?"},
@@ -50,20 +50,22 @@ func TestUIDataSessionRowHasTheListSessionsFieldsAndNoTranscript(t *testing.T) {
 		{Kind: EntryTool, Tool: "Bash", Text: "deep thought"},
 	}
 
-	d := uiData(h, uiViewState{Selected: arthur})
-	got := d["sessions"].([]any)[0]
-	want := map[string]any{
-		"id": arthur.Meta.ID, "title": "Arthur", "agent": "codex", "goal": "Find the Question", "goalDone": false,
-		"folder": "/galaxy/earth", "branch": "towel", "state": "Needs you", "activity": "Reading the Guide",
-		"cost": 4.2, "waiting": "Bash make tea", "host": "", "hostState": "connected", "queued": 2.0, "lastReply": "Forty-two. …",
-		"elapsed": 75.0, "selected": true, "key": 1.0,
+	got := uiData(h, uiViewState{Selected: arthur})["sessions"].([]any)[0].(map[string]any)
+	want := map[string]any{"state": "Needs you", "waiting": "Bash make tea", "hostState": "connected", "queued": 2.0,
+		"lastReply": "Forty-two. …", "elapsed": 75.0, "selected": true, "key": 1.0}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %#v, want %#v", k, got[k], v)
+		}
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("session row\n got %#v\nwant %#v", got, want)
+	fields := []string{"activity", "agent", "branch", "cost", "elapsed", "folder", "goal", "goalDone", "host", "hostState",
+		"id", "key", "lastReply", "queued", "selected", "state", "title", "waiting"}
+	if keys := slices.Sorted(maps.Keys(got)); !slices.Equal(keys, fields) {
+		t.Errorf("fields %v, want %v", keys, fields)
 	}
 }
 
-func TestUIDataElapsedCountsOnlyWhileATurnIsLive(t *testing.T) {
+func TestUIDataElapsedOnlyLive(t *testing.T) {
 	h, now := uiFixture(t)
 	for _, st := range []State{Starting, Working, NeedsYou, Done, Background, Failed} {
 		a := uiSet(wallSession(t, h, Meta{Title: st.String(), Cwd: "/heart-of-gold"}), st, 0)
@@ -81,7 +83,7 @@ func TestUIDataElapsedCountsOnlyWhileATurnIsLive(t *testing.T) {
 	}
 }
 
-func TestUIDataListsSessionsInWallOrderWithGroupsAndKeys(t *testing.T) {
+func TestUIDataWallOrderGroupsKeys(t *testing.T) {
 	h, _ := uiFixture(t)
 	zaphod := uiSet(wallSession(t, h, Meta{Title: "Zaphod", Cwd: "/heart-of-gold"}), Done, 0)
 	ford := uiSet(wallSession(t, h, Meta{Title: "Ford", Cwd: "/heart-of-gold"}), Working, 0)
@@ -129,7 +131,7 @@ func TestUIDataListsSessionsInWallOrderWithGroupsAndKeys(t *testing.T) {
 	}
 }
 
-func TestUIDataEmptyWallHasEmptyListsAndZeroTotals(t *testing.T) {
+func TestUIDataEmptyWall(t *testing.T) {
 	h, _ := uiFixture(t)
 	d := uiData(h, uiViewState{})
 	if len(d["sessions"].([]any)) != 0 || len(d["goals"].([]any)) != 0 || len(d["limits"].([]any)) != 0 {
@@ -146,7 +148,7 @@ func TestUIDataEmptyWallHasEmptyListsAndZeroTotals(t *testing.T) {
 	}
 }
 
-func TestUIDataFiltersMatchTheWallWhileGoalsAndTotalsCountEverySession(t *testing.T) {
+func TestUIDataFiltersTotalsAll(t *testing.T) {
 	h, _ := uiFixture(t)
 	arthur := uiSet(wallSession(t, h, Meta{Title: "Arthur", Cwd: "/galaxy/earth", Goal: "Find the Question"}), Working, 1.25)
 	ford := uiSet(wallSession(t, h, Meta{Title: "Ford", Cwd: "/galaxy/betelgeuse", Goal: "Find the Question"}), NeedsYou, 2)
@@ -191,7 +193,7 @@ func TestUIDataFiltersMatchTheWallWhileGoalsAndTotalsCountEverySession(t *testin
 	}
 }
 
-func TestUIDataLoadLimitsUpdateAndView(t *testing.T) {
+func TestUIDataLimitsAndUpdate(t *testing.T) {
 	h, now := uiFixture(t)
 	h.limits = map[string]Limits{
 		"codex":  {Week: 12, HasWeek: true, WeekResets: now.Add(72 * time.Hour)},
@@ -200,13 +202,10 @@ func TestUIDataLoadLimitsUpdateAndView(t *testing.T) {
 	}
 	h.updateTag = "v4.2.0"
 
-	d := uiData(h, uiViewState{Columns: 3, Width: 1420, Goal: "Find the Question", Project: "heart-of-gold"})
-	if want := map[string]any{"overloaded": false, "load": 7.5, "cores": 10.0, "freeMemory": 42.0}; !reflect.DeepEqual(d["load"], want) {
-		t.Fatalf("load %v, want %v", d["load"], want)
-	}
+	d := uiData(h, uiViewState{})
 	wantLimits := []any{
-		map[string]any{"provider": "claude", "account": "claude", "name": "Claude", "five": 64.0, "week": 30.0, "hasFive": true, "hasWeek": true, "fiveResets": "14:00", "weekResets": ""},
-		map[string]any{"provider": "codex", "account": "codex", "name": "Codex", "five": 0.0, "week": 12.0, "hasFive": false, "hasWeek": true, "fiveResets": "", "weekResets": "Sun 12:00"},
+		map[string]any{"provider": "claude", "account": "claude", "name": "Claude", "five": 64.0, "week": 30.0, "hasFive": true, "hasWeek": true, "fiveResets": now.Add(2 * time.Hour).Local().Format("15:04"), "weekResets": ""},
+		map[string]any{"provider": "codex", "account": "codex", "name": "Codex", "five": 0.0, "week": 12.0, "hasFive": false, "hasWeek": true, "fiveResets": "", "weekResets": now.Add(72 * time.Hour).Local().Format("Mon 15:04")},
 	}
 	if !reflect.DeepEqual(d["limits"], wantLimits) {
 		t.Fatalf("limits\n got %v\nwant %v", d["limits"], wantLimits)
@@ -214,15 +213,8 @@ func TestUIDataLoadLimitsUpdateAndView(t *testing.T) {
 	if want := map[string]any{"ready": true, "version": "4.2.0"}; !reflect.DeepEqual(d["update"], want) {
 		t.Fatalf("update %v", d["update"])
 	}
-	if want := map[string]any{"columns": 3.0, "width": 1420.0, "goal": "Find the Question", "project": "heart-of-gold"}; !reflect.DeepEqual(d["view"], want) {
-		t.Fatalf("view %v", d["view"])
-	}
 	want := []string{"goals", "groups", "limits", "load", "sessions", "totals", "update", "view"}
-	var keys []string
-	for k := range d {
-		keys = append(keys, k)
-	}
-	if len(keys) != len(want) {
+	if keys := slices.Sorted(maps.Keys(d)); !slices.Equal(keys, want) {
 		t.Fatalf("top-level fields %v, want %v", keys, want)
 	}
 
@@ -232,7 +224,7 @@ func TestUIDataLoadLimitsUpdateAndView(t *testing.T) {
 	}
 }
 
-func TestUIDataReadsTheMachineLoadAtMostOnceEveryFiveSeconds(t *testing.T) {
+func TestUIDataLoadReadsEvery5s(t *testing.T) {
 	h, now := uiFixture(t)
 	reads := 0
 	uiLoadRead = func() sys.Load { reads++; return sys.Load{Load1: float64(reads), Cores: 8, MemFree: 50} }

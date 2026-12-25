@@ -8,6 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"switchboard/attach"
+	"switchboard/driver"
+	"switchboard/repo"
 	"time"
 )
 
@@ -41,7 +44,6 @@ var demoExtra = []demoPlan{
 	{"retry-queue", "milliways", "retry-queue", "", ""},
 }
 
-// demoJob is one pretend session's task: what it was asked, what it reads and edits, and what its commands print.
 type demoJob struct {
 	prompt, plan, done string
 	grep, hits         string
@@ -51,7 +53,7 @@ type demoJob struct {
 	old, new           string
 	test, ok, fail     string
 	helper             string
-	ask                Question
+	ask                driver.Question
 }
 
 func (j demoJob) editTool() string {
@@ -75,14 +77,14 @@ func (j demoJob) lines(station string) []string {
 	return []string{"Bash git status", "Bash git diff --stat"}
 }
 
-func (j demoJob) diff(path string) []fileDiff {
+func (j demoJob) diff(path string) []repo.FileDiff {
 	switch {
 	case j.new == "":
 		return nil
 	case j.old == "":
-		return claudeEditDiff("Write", map[string]any{"file_path": path, "content": j.new})
+		return driver.ClaudeEditDiff("Write", map[string]any{"file_path": path, "content": j.new})
 	}
-	return claudeEditDiff("Edit", map[string]any{"file_path": path, "old_string": j.old, "new_string": j.new})
+	return driver.ClaudeEditDiff("Edit", map[string]any{"file_path": path, "old_string": j.old, "new_string": j.new})
 }
 
 func (j demoJob) edits(provider, cwd string) []Entry {
@@ -96,11 +98,11 @@ func (j demoJob) edits(provider, cwd string) []Entry {
 			kind, diff = "add", j.new
 		}
 		e.Tool = "Edit"
-		e.Diff = codexChangeDiffs([]any{map[string]any{"path": path, "kind": map[string]any{"type": kind}, "diff": diff}})
+		e.Diff = driver.CodexChangeDiffs([]any{map[string]any{"path": path, "kind": map[string]any{"type": kind}, "diff": diff}})
 	case provider == "gemini":
-		e.Diff = geminiDiffs(map[string]any{"content": []any{map[string]any{"type": "diff", "path": path, "oldText": j.old, "newText": j.new}}})
+		e.Diff = driver.GeminiDiffs(map[string]any{"content": []any{map[string]any{"type": "diff", "path": path, "oldText": j.old, "newText": j.new}}})
 	default:
-		e.Text = shortPath(path)
+		e.Text = driver.ShortPath(path)
 		e.Diff = j.diff(path)
 	}
 	return []Entry{e}
@@ -165,7 +167,7 @@ var demoJobs = map[string]demoJob{
 		fail:   "--- FAIL: TestSafeRedirect (0.00s)\n    redirect_test.go:8: SafeRedirect(\"//evil.example\") = \"//evil.example\", want \"/\"\nFAIL",
 		done:   "Fixed. Only same-host paths are allowed now, and `TestSafeRedirect` covers `//evil.example` and `https://evil.example`. The login form sends a path, docs/login.md states the rule, and I removed allowlist.go, which nothing called.",
 		helper: "Find the callers of SafeRedirect",
-		ask: Question{Header: "Redirects", Question: "Should next= also accept full URLs on our own domain, like https://app.example.com/settings, or only paths?", Options: []Option{
+		ask: driver.Question{Header: "Redirects", Question: "Should next= also accept full URLs on our own domain, like https://app.example.com/settings, or only paths?", Options: []driver.Option{
 			{Label: "Only paths", Description: "Anything with a scheme or host goes to /."},
 			{Label: "Our domain too", Description: "Full URLs pass if the host is app.example.com."},
 		}},
@@ -182,7 +184,7 @@ var demoJobs = map[string]demoJob{
 		fail:   "--- FAIL: TestSAMLCallback (0.01s)\n    sso_test.go:31: status = 404, want 302\nFAIL",
 		done:   "The callback is at /auth/saml/callback and only runs for orgs with SAML set up. `TestSAMLCallback` covers both cases.",
 		helper: "Find the auth routes",
-		ask: Question{Header: "No SAML", Question: "What should /auth/saml/callback do for an org that hasn't set up SAML?", Options: []Option{
+		ask: driver.Question{Header: "No SAML", Question: "What should /auth/saml/callback do for an org that hasn't set up SAML?", Options: []driver.Option{
 			{Label: "Redirect to login", Description: "Send them to /auth/login with a note that SSO isn't set up for their org."},
 			{Label: "Return 404", Description: "Treat the route as if it doesn't exist for that org."},
 		}},
@@ -201,7 +203,7 @@ var demoJobs = map[string]demoJob{
 		fail:   "--- FAIL: TestWebhookSignature (0.02s)\n    webhook_test.go:41: signature mismatch\nFAIL",
 		done:   "Webhooks are verified now, and invoice.paid marks the invoice paid. `TestWebhookSignature` covers a good and a forged signature.",
 		helper: "Find where invoices are marked paid",
-		ask: Question{Header: "Secret", Question: "Where should the webhook signing secret live?", Options: []Option{
+		ask: driver.Question{Header: "Secret", Question: "Where should the webhook signing secret live?", Options: []driver.Option{
 			{Label: "Secrets manager", Description: "Read it at startup, like the payments API key."},
 			{Label: "Env var", Description: "PAYMENTS_WEBHOOK_SECRET in the service's environment."},
 		}},
@@ -220,7 +222,7 @@ var demoJobs = map[string]demoJob{
 		fail:   "--- FAIL: TestInvoicePDF (0.12s)\n    pdf_test.go:27: total = \"118.00\", want \"118.80\"\nFAIL",
 		done:   "GET /v1/invoices/{id}.pdf returns the invoice as a PDF, and `TestInvoicePDF` checks the totals.",
 		helper: "Find where invoices are rendered",
-		ask: Question{Header: "Layout", Question: "Should the PDF match the HTML invoice, or use a plainer print layout?", Options: []Option{
+		ask: driver.Question{Header: "Layout", Question: "Should the PDF match the HTML invoice, or use a plainer print layout?", Options: []driver.Option{
 			{Label: "Match the HTML", Description: "Render the same template, so the two never drift apart."},
 			{Label: "Print layout", Description: "A4, black and white, no navigation."},
 		}},
@@ -239,7 +241,7 @@ var demoJobs = map[string]demoJob{
 		fail:   "docs/sso.md:9: broken link /security#saml\n1 broken link",
 		done:   "The guide is in docs/sso.md: connect the identity provider, map the email attribute, then test a sign-in. The security page links to it.",
 		helper: "Find pages that mention SSO",
-		ask: Question{Header: "Providers", Question: "Should the guide give each identity provider its own section, or keep to generic steps?", Options: []Option{
+		ask: driver.Question{Header: "Providers", Question: "Should the guide give each identity provider its own section, or keep to generic steps?", Options: []driver.Option{
 			{Label: "One section each", Description: "Longer, but admins can follow it click by click."},
 			{Label: "Generic steps", Description: "Shorter, and it doesn't go stale when a provider moves a menu."},
 		}},
@@ -271,7 +273,7 @@ var demoJobs = map[string]demoJob{
 		fail:   demoCILint.fail,
 		done:   "The test job reruns failed tests once, and the job summary lists any test that passed only on the rerun.",
 		helper: "Find the CI test steps",
-		ask: Question{Header: "Flakes", Question: "If a test only passes on the rerun, should the build still pass?", Options: []Option{
+		ask: driver.Question{Header: "Flakes", Question: "If a test only passes on the rerun, should the build still pass?", Options: []driver.Option{
 			{Label: "Pass and list it", Description: "The job summary names the flaky test."},
 			{Label: "Fail the build", Description: "A flake has to be fixed before merging."},
 		}},
@@ -337,7 +339,7 @@ func (h *Hub) runDemo(n int) {
 			p.provider = []string{"", "codex", "gemini"}[i%3]
 		}
 		j := demoJobs[p.title]
-		a := newAgent(h, Meta{ID: newID(), Provider: p.provider, Title: p.title,
+		a := newAgent(h, Meta{ID: driver.NewID(), Provider: p.provider, Title: p.title,
 			Cwd: filepath.Join(home, "code", p.folder), Mode: "default", Created: time.Now()})
 		a.State = Done
 		a.Branch = p.branch
@@ -417,7 +419,7 @@ func (h *Hub) runDemo(n int) {
 		return
 	}
 	nj := demoJobs["release-notes"]
-	notes := newAgent(h, Meta{ID: newID(), Title: "release-notes", Goal: "Release 42",
+	notes := newAgent(h, Meta{ID: driver.NewID(), Title: "release-notes", Goal: "Release 42",
 		Cwd: filepath.Join(home, "code", "heart-of-gold"), Mode: "default", Created: now.Add(-40 * time.Minute)})
 	notes.State = Done
 	notes.Branch = "release-42"
@@ -470,7 +472,7 @@ func demoStamp(es []Entry, from time.Time) {
 }
 
 func (j demoJob) question() *Pending {
-	return &Pending{ReqID: newID(), Tool: "AskUserQuestion", Questions: []Question{j.ask}}
+	return &Pending{Ask: driver.Ask{ReqID: driver.NewID(), Tool: "AskUserQuestion", Questions: []driver.Question{j.ask}}}
 }
 
 func (j demoJob) okOut() string {
@@ -537,7 +539,7 @@ const demoInterface = `{"name": "Focus", "slots": {
 func (a *Agent) demoLoop(rng *rand.Rand) {
 	sleep := func(lo, hi int) { time.Sleep(time.Duration(lo+rng.Intn(hi-lo)) * time.Millisecond) }
 	sleep(200, 3000)
-	for len(a.Snapshot().Pending) > 0 {
+	for len(a.Status().Pending) > 0 {
 		time.Sleep(500 * time.Millisecond)
 	}
 	for {
@@ -554,7 +556,7 @@ func (a *Agent) demoLoop(rng *rand.Rand) {
 
 func (a *Agent) demoTurn(rng *rand.Rand) {
 	sleep := func(lo, hi int) { time.Sleep(time.Duration(lo+rng.Intn(hi-lo)) * time.Millisecond) }
-	j, ok := demoJobs[a.Snapshot().Meta.Title]
+	j, ok := demoJobs[a.meta().Title]
 	if !ok {
 		j = demoSmall("", "TODO", "README.md", "make test")
 	}
@@ -578,8 +580,8 @@ func (a *Agent) demoTurn(rng *rand.Rand) {
 			a.Entries = append(a.Entries, e)
 		}
 		if st == "Read" && rng.Intn(3) == 0 && len(a.subs) == 0 {
-			id := newID()
-			a.subs = map[string]*Sub{id: {ID: id, Desc: j.helper, Kind: "agent", Activity: "Grep \"" + j.grep + "\"", Start: time.Now()}}
+			id := driver.NewID()
+			a.subs = map[string]*driver.Sub{id: {ID: id, Desc: j.helper, Kind: "agent", Activity: "Grep \"" + j.grep + "\"", Start: time.Now()}}
 			a.subOrder = []string{id}
 		}
 		a.Cost += 0.01 + rng.Float64()*0.03
@@ -623,7 +625,7 @@ func demoRedirectEdits(j demoJob, cwd string) []Entry {
 	}
 	tool := func(name, path string, in map[string]any) Entry {
 		in["file_path"] = path
-		return Entry{Kind: EntryTool, Tool: name, Text: shortPath(path), Rev: 1, Detail: "ok", Diff: claudeEditDiff(name, in)}
+		return Entry{Kind: EntryTool, Tool: name, Text: driver.ShortPath(path), Rev: 1, Detail: "ok", Diff: driver.ClaudeEditDiff(name, in)}
 	}
 	return append(j.edits("", cwd),
 		tool("MultiEdit", filepath.Join(cwd, demoCasesPath), map[string]any{"edits": edits}),
@@ -633,25 +635,26 @@ func demoRedirectEdits(j demoJob, cwd string) []Entry {
 
 type demoDriver struct{}
 
-func (demoDriver) launch(*Agent) (*proc, error) { return nil, nil }
+func (demoDriver) Launch(driver.Session) (*driver.Proc, error) { return nil, nil }
 
-func (demoDriver) send(a *Agent, text string, _ []Image) error {
+func (demoDriver) Send(s driver.Session, text string, _ []attach.Image) error {
+	a := s.(*Agent)
 	switch {
 	case a == a.hub.Dispatcher:
 		go a.demoSwarm()
-	case a.Snapshot().Meta.About != nil:
+	case a.meta().About != nil:
 		go a.demoTalk()
 	default:
-		go a.demoTurn(rand.New(rand.NewSource(int64(len(text) + len(a.Snapshot().Meta.Title)))))
+		go a.demoTurn(rand.New(rand.NewSource(int64(len(text) + len(a.meta().Title)))))
 	}
 	return nil
 }
 
-func (demoDriver) interrupt(*Agent)                                               {}
-func (demoDriver) answer(*Agent, *Pending, bool, bool, map[string]string, string) {}
-func (demoDriver) setMode(*Agent, string)                                         {}
-func (demoDriver) setEffort(*Agent, string)                                       {}
-func (demoDriver) history(*Agent)                                                 {}
+func (demoDriver) Interrupt(driver.Session)                                                  {}
+func (demoDriver) Answer(driver.Session, *driver.Ask, bool, bool, map[string]string, string) {}
+func (demoDriver) SetMode(driver.Session, string)                                            {}
+func (demoDriver) SetEffort(driver.Session, string)                                          {}
+func (demoDriver) History(driver.Session)                                                    {}
 
 func (a *Agent) demoSay(pause time.Duration, activity string, e Entry) {
 	time.Sleep(pause)
@@ -700,7 +703,7 @@ func (a *Agent) demoSwarm() {
 }
 
 func (a *Agent) demoTalk() {
-	about := a.Snapshot().Meta.About
+	about := a.meta().About
 	if !strings.HasSuffix(about.Path, demoRedirectPath) {
 		a.demoSay(1500*time.Millisecond, "Read "+about.Path, Entry{Kind: EntryTool, Tool: "Read", Text: about.Path, Detail: "ok"})
 		time.Sleep(1500 * time.Millisecond)
@@ -713,7 +716,7 @@ func (a *Agent) demoTalk() {
 	a.demoDone("The fix is right, and the note's reason holds: `//evil.example` is rejected now. One gap: some browsers treat `/\\evil.example` as `//evil.example`, and it parses as a plain path. Reject a `next` that starts with `/\\` too, and add both cases to `TestSafeRedirect`.")
 }
 
-func demoSubTranscript(s Sub) string {
+func demoSubTranscript(s driver.Sub) string {
 	grep, _ := strings.CutPrefix(s.Activity, "Grep ")
 	grep = strings.Trim(grep, "\"")
 	hits, read, line := "internal/auth/login.go:58\ninternal/auth/callback.go:31\ninternal/auth/redirect_test.go:7", "internal/auth/callback.go", "31\thttp.Redirect(w, r, SafeRedirect(state.Next), http.StatusFound)"

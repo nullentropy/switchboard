@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"switchboard/driver"
 	"time"
 )
 
@@ -62,7 +63,7 @@ func (m *mcpServer) handOff(src *Agent, args map[string]any) error {
 		}
 	}
 	transcript := ""
-	if _, ok := src.drv.(claudeDriver); ok && s.Meta.Cloud == nil {
+	if _, ok := src.drv.(driver.Claude); ok && s.Meta.Cloud == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		transcript = claudeTranscriptFile(ctx, m.hub, s.Meta)
 		cancel()
@@ -146,15 +147,6 @@ func handoffBrief(s Snapshot, w sessionWork, instruction string, split bool, tra
 	return b.String()
 }
 
-func openingPrompt(s Snapshot) string {
-	for _, e := range s.Entries {
-		if e.Kind == EntryUser {
-			return userLine(e)
-		}
-	}
-	return s.Meta.Brief
-}
-
 type handoffTurn struct {
 	user, reply, err string
 	replies          []string
@@ -221,7 +213,7 @@ func trimReplies(turns []*handoffTurn) bool {
 func lastTurnStatus(t *handoffTurn, working bool) string {
 	switch {
 	case t.err != "":
-		return "It stopped on an error before finishing its answer to that message: " + clipRunes(oneLine(t.err), 300)
+		return "It stopped on an error before finishing its answer to that message: " + clipRunes(driver.OneLine(t.err), 300)
 	case working && t.reply == "":
 		return "It had not answered that message yet and was still working on it when this was handed off."
 	case working:

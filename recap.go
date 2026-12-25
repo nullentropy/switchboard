@@ -29,7 +29,7 @@ func (h *Hub) recapGoal(goal string, list []*Agent) goalRecap {
 	}
 	bases := map[string]base{}
 	for _, a := range list {
-		s := a.Snapshot()
+		s := a.Status()
 		r.cost.add(s)
 		top := cmp.Or(s.Meta.Worktree, s.Meta.Repo)
 		for p := range a.changedFiles() {
@@ -66,7 +66,7 @@ func (h *Hub) recaps() []goalRecap {
 		if a == h.Dispatcher {
 			continue
 		}
-		s := a.Snapshot()
+		s := a.Status()
 		if g := s.Meta.Goal; g != "" && !h.GoalDone(g) {
 			byGoal[g] = append(byGoal[g], a)
 			done[g] = (len(byGoal[g]) == 1 || done[g]) && finished(s.State)
@@ -83,9 +83,9 @@ func (h *Hub) recaps() []goalRecap {
 }
 
 func (v *View) recapFor(goal string) *goalRecap {
-	for i := range v.recapList {
-		if v.recapList[i].goal == goal {
-			return &v.recapList[i]
+	for i := range v.recap.list {
+		if v.recap.list[i].goal == goal {
+			return &v.recap.list[i]
 		}
 	}
 	return nil
@@ -98,28 +98,28 @@ func (v *View) checkRecaps() {
 			fmt.Fprintf(&key, "%s\x00%s\x00%d\x00%v\x00", t.snap.Meta.ID, t.snap.Meta.Goal, t.state, v.hub.GoalDone(t.snap.Meta.Goal))
 		}
 	}
-	if v.recapping || key.String() == v.recapKey {
+	if v.recap.running || key.String() == v.recap.key {
 		return
 	}
-	v.recapKey, v.recapping = key.String(), true
+	v.recap.key, v.recap.running = key.String(), true
 	go func() {
 		list := v.hub.recaps()
 		v.s.Update(func() {
-			v.recapping = false
-			if v.recapSeen != nil && v.native && !slices.Contains(v.set.NotifyOff, "goal") {
+			v.recap.running = false
+			if v.recap.seen != nil && v.native && !slices.Contains(v.set.NotifyOff, "goal") {
 				for _, r := range list {
-					if !v.recapSeen[r.goal] {
+					if !v.recap.seen[r.goal] {
 						go v.hub.postOS(r.goal, "Every session has finished.")
 					}
 				}
 			}
-			v.recapSeen = map[string]bool{}
+			v.recap.seen = map[string]bool{}
 			for _, r := range list {
-				v.recapSeen[r.goal] = true
+				v.recap.seen[r.goal] = true
 			}
-			v.recapList = list
-			if v.recapPop != nil {
-				v.openRecap(v.recapGoal, v.recapChip)
+			v.recap.list = list
+			if v.recap.pop != nil {
+				v.openRecap(v.recap.goal, v.recap.chip)
 			}
 			v.layoutWall()
 			v.checkRecaps()
@@ -129,22 +129,22 @@ func (v *View) checkRecaps() {
 
 const recapW = 460
 
-func (v *View) openRecap(goal string, chip *caution.Node) {
+func (v *View) openRecap(goal string, chip caution.Node) {
 	v.closeRecap()
 	r := v.recapFor(goal)
 	if r == nil {
 		return
 	}
-	box := v.recapCard(*r).W(recapW)
-	v.recapPop, v.recapGoal, v.recapChip = caution.Panel().Anchor(fill()).Kids(
-		caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { v.closeRecap() }),
+	box := v.recapCard(*r).Width(recapW)
+	v.recap.pop, v.recap.goal, v.recap.chip = caution.Panel().Anchor(fill()).Kids(
+		caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { v.closeRecap() }),
 		box,
 	), goal, chip
-	pop := v.recapPop
+	pop := v.recap.pop
 	var body, at [4]float64
 	left := 2
 	place := func() {
-		if left--; left > 0 || v.recapPop != pop {
+		if left--; left > 0 || v.recap.pop != pop {
 			return
 		}
 		x := min(at[0]-body[0], body[2]-recapW-12)
@@ -156,13 +156,13 @@ func (v *View) openRecap(goal string, chip *caution.Node) {
 }
 
 func (v *View) closeRecap() {
-	if v.recapPop != nil {
-		v.recapPop.Remove()
-		v.recapPop, v.recapGoal, v.recapChip = nil, "", nil
+	if v.recap.pop != nil {
+		v.recap.pop.Remove()
+		v.recap.pop, v.recap.goal, v.recap.chip = nil, "", nil
 	}
 }
 
-func (v *View) recapCard(r goalRecap) *caution.Node {
+func (v *View) recapCard(r goalRecap) *caution.PanelNode {
 	stats := []string{plural(r.sessions, "session"), plural(r.files, "file") + " changed", plural(r.commits, "commit")}
 	if !r.cost.unknown() {
 		stats = append([]string{r.cost.String()}, stats...)
@@ -178,7 +178,7 @@ func (v *View) recapCard(r goalRecap) *caution.Node {
 				color = "$stFail"
 			}
 			body.Add(caution.HStack().Gap(6).Align("center").Kids(
-				caution.Panel().W(6).H(6).Radius(3).Bg(color),
+				caution.Panel().Width(6).Height(6).Radius(3).Bg(color),
 				caution.Label(clip(o, 64)).FontSize(12).Color("$ink")))
 		}
 	}
@@ -192,7 +192,7 @@ func (v *View) recapCard(r goalRecap) *caution.Node {
 		show = "Show all goals"
 	}
 	h := 14 + 20 + 10 + 18 + 10 + float64(lines)*18 + float64(lines-1)*4 + 10 + 30 + 14
-	return caution.Panel().H(h).Bg("$panel").Radius(12).Border("$edgeSoft", 1).Shadow(18, 0, 6, "#00000040").Kids(caution.VStack().Gap(10).Pad(14).Align("stretch").Anchor(fill()).Kids(
+	return caution.Panel().Height(h).Bg("$panel").Radius(12).Border("$edgeSoft", 1).Shadow(18, 0, 6, "#00000040").Kids(caution.VStack().Gap(10).Pad(14).Align("stretch").Anchor(fill()).Kids(
 		caution.HStack().Gap(8).Align("center").Kids(
 			icon(icCheck, 15, "$stReady"),
 			caution.Label("Every session of "+clip(name, 32)+" has finished").FontSize(14).Weight(620),
@@ -201,7 +201,7 @@ func (v *View) recapCard(r goalRecap) *caution.Node {
 		body,
 		caution.HStack().Gap(8).Align("center").Kids(
 			caution.Button(show).OnClick(func() { v.closeRecap(); v.filterGoal(name) }),
-			caution.Panel().Fill(1),
+			caution.Panel().Grow(1),
 			caution.Button("Remove…").OnClick(func() { v.closeRecap(); v.confirmRemoveGoal(name) }),
 			caution.Button("Goal done").Primary().OnClick(func() { v.closeRecap(); v.markGoalDone(name) }),
 		),

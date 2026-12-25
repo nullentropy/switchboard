@@ -43,7 +43,7 @@ type uiRenderer struct {
 	nodes int
 }
 
-func renderUI(v *View, act uiActor, root *uiscript.Node, data map[string]any, session any) (out *caution.Node, err error) {
+func renderUI(v *View, act uiActor, root *uiscript.Node, data map[string]any, session any) (out caution.Node, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			out, err = nil, fmt.Errorf("the interface failed while rendering: %v", p)
@@ -66,7 +66,7 @@ func renderUI(v *View, act uiActor, root *uiscript.Node, data map[string]any, se
 	case 0:
 		return caution.Panel().NoFade(), nil
 	case 1:
-		return nodes[0].NoFade(), nil
+		return nodes[0].Base().NoFade(), nil
 	}
 	return caution.VStack().Gap(0).Align("stretch").Kids(nodes...).NoFade(), nil
 }
@@ -139,11 +139,11 @@ func (r *uiRenderer) add(k int) error {
 	return nil
 }
 
-func (r *uiRenderer) count(n *caution.Node) error {
+func (r *uiRenderer) count(n caution.Node) error {
 	if err := r.add(1); err != nil {
 		return err
 	}
-	for _, k := range n.Children() {
+	for _, k := range kidsOf(n) {
 		if err := r.count(k); err != nil {
 			return err
 		}
@@ -151,7 +151,7 @@ func (r *uiRenderer) count(n *caution.Node) error {
 	return nil
 }
 
-func (r *uiRenderer) expand(n *uiscript.Node, sc *uiscript.Scope) ([]*caution.Node, error) {
+func (r *uiRenderer) expand(n *uiscript.Node, sc *uiscript.Scope) ([]caution.Node, error) {
 	if n == nil {
 		return nil, fmt.Errorf("null node")
 	}
@@ -160,13 +160,13 @@ func (r *uiRenderer) expand(n *uiscript.Node, sc *uiscript.Scope) ([]*caution.No
 		if err != nil {
 			return nil, err
 		}
-		return []*caution.Node{node}, nil
+		return []caution.Node{node}, nil
 	}
 	scopes, err := sc.Expand(n)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %v", n.Type, err)
 	}
-	var out []*caution.Node
+	var out []caution.Node
 	for _, s := range scopes {
 		node, err := r.node(n, s)
 		if err != nil {
@@ -177,7 +177,7 @@ func (r *uiRenderer) expand(n *uiscript.Node, sc *uiscript.Scope) ([]*caution.No
 	return out, nil
 }
 
-func (r *uiRenderer) node(n *uiscript.Node, sc *uiscript.Scope) (*caution.Node, error) {
+func (r *uiRenderer) node(n *uiscript.Node, sc *uiscript.Scope) (caution.Node, error) {
 	if uiscript.Components[n.Type] {
 		node, err := r.component(n, sc)
 		if err != nil {
@@ -201,7 +201,8 @@ func (r *uiRenderer) node(n *uiscript.Node, sc *uiscript.Scope) (*caution.Node, 
 	if err != nil {
 		return nil, fmt.Errorf("%s text: %v", n.Type, err)
 	}
-	var node, holder *caution.Node
+	var node caution.Node
+	var holder *caution.StackNode
 	switch n.Type {
 	case "panel":
 		node = caution.Panel()
@@ -225,7 +226,7 @@ func (r *uiRenderer) node(n *uiscript.Node, sc *uiscript.Scope) (*caution.Node, 
 	case "label":
 		node = caution.Label(text)
 	case "richtext":
-		node = caution.RichText(caution.Span{Text: text}).Wrap()
+		node = caution.RichText(caution.Span{Text: text})
 	case "button":
 		node = caution.Button(text)
 	case "progress":
@@ -255,7 +256,7 @@ func (r *uiRenderer) node(n *uiscript.Node, sc *uiscript.Scope) (*caution.Node, 
 	if err := r.props(node, holder, n, sc); err != nil {
 		return nil, fmt.Errorf("%s: %v", n.Type, err)
 	}
-	parent := node
+	parent, _ := node.(nodeHolder)
 	if holder != nil {
 		parent = holder
 	}
@@ -273,12 +274,12 @@ func (r *uiRenderer) node(n *uiscript.Node, sc *uiscript.Scope) (*caution.Node, 
 		if err != nil {
 			return nil, fmt.Errorf("%s onClick: %v", n.Type, err)
 		}
-		return r.clickable(node, n.Type, a)
+		return r.clickable(node, n, sc, a)
 	}
 	return node, nil
 }
 
-func (r *uiRenderer) table(n *uiscript.Node, sc *uiscript.Scope) (*caution.Node, error) {
+func (r *uiRenderer) table(n *uiscript.Node, sc *uiscript.Scope) (*caution.PanelNode, error) {
 	cols, err := uiscript.Columns(n.Props["columns"])
 	if err != nil {
 		return nil, fmt.Errorf("table: %v", err)
@@ -325,14 +326,14 @@ func (r *uiRenderer) table(n *uiscript.Node, sc *uiscript.Scope) (*caution.Node,
 		if !uiscript.Aligns[a] {
 			return nil, fmt.Errorf("table column %d align %q is not start, center, end or stretch", i+1, a)
 		}
-		specs[i] = caution.GridCol{Px: c.Width, Weight: c.Weight, Align: caution.Align(a)}
+		specs[i] = caution.GridCol{Fixed: c.Width, Grow: c.Weight, Align: caution.Align(a)}
 		if c.Width <= 0 && c.Weight <= 0 {
-			specs[i].Weight = 1
+			specs[i].Grow = 1
 		}
-		natural += specs[i].Px + specs[i].Weight*uiTableWeight
+		natural += specs[i].Fixed + specs[i].Grow*uiTableWeight
 	}
 	box := caution.VStack().Gap(0).Align("stretch").Anchor(fill())
-	frame := caution.Panel().W(natural).Kids(box)
+	frame := caution.Panel().Width(natural).Kids(box)
 	if n.Props["width"] == nil {
 		frame.Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
 	}
@@ -343,7 +344,7 @@ func (r *uiRenderer) table(n *uiscript.Node, sc *uiscript.Scope) (*caution.Node,
 		return nil, fmt.Errorf("table: %v", err)
 	}
 	inset := caution.A{Left: px(8), Right: px(8), CenterY: px(0)}
-	line := func() *caution.Node { return caution.Panel().H(1).Bg("$edgeSoft") }
+	line := func() caution.Node { return caution.Panel().Height(1).Bg("$edgeSoft") }
 	if head {
 		grid := caution.Grid(specs).ColGap(gap)
 		for i, c := range cols {
@@ -353,7 +354,7 @@ func (r *uiRenderer) table(n *uiscript.Node, sc *uiscript.Scope) (*caution.Node,
 			}
 			grid.Add(caution.Label(title).FontSize(11).Weight(650).Color("$inkDim").Clips())
 		}
-		box.Add(caution.Panel().H(28).Kids(grid.Anchor(inset)))
+		box.Add(caution.Panel().Height(28).Kids(grid.Anchor(inset)))
 		box.Add(line())
 		if err := r.add(3 + len(cols)); err != nil {
 			return nil, err
@@ -379,14 +380,14 @@ func (r *uiRenderer) table(n *uiscript.Node, sc *uiscript.Scope) (*caution.Node,
 				grid.Add(caution.HStack().Gap(6).Align("center").Kids(cells...))
 			}
 		}
-		row := caution.Panel().H(math.Max(rowH, uiNaturalH(grid)+8)).Clips()
+		row := caution.Panel().Height(math.Max(rowH, uiNaturalH(grid)+8)).Clips()
 		if n.OnClick != nil {
 			a, err := rs.Action(n.OnClick)
 			if err != nil {
 				return nil, fmt.Errorf("table onClick: %v", err)
 			}
 			h, act := r.v.hub, r.act
-			row.Add(caution.Glass().HoverFill("$hover").Radius(6).Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { uiDo(act, h, a) }))
+			row.Add(caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { uiDo(act, h, a) }))
 		}
 		if i > 0 {
 			box.Add(line())
@@ -398,50 +399,53 @@ func (r *uiRenderer) table(n *uiscript.Node, sc *uiscript.Scope) (*caution.Node,
 		}
 	}
 	if n.Props["height"] == nil {
-		frame.H(uiNaturalH(box))
+		frame.Height(uiNaturalH(box))
 	}
 	return frame, nil
 }
 
-func (r *uiRenderer) clickable(node *caution.Node, typ string, a uiscript.Action) (*caution.Node, error) {
+func (r *uiRenderer) clickable(node caution.Node, n *uiscript.Node, sc *uiscript.Scope, a uiscript.Action) (caution.Node, error) {
 	h := r.v.hub
 	act := r.act
 	run := func() { uiDo(act, h, a) }
-	pick := func(_, _ float64, _ *caution.Node) { run() }
-	switch typ {
-	case "button":
-		return node.OnClick(run), nil
-	case "glass":
-		return node.OnPick(pick), nil
+	pick := func(_, _ float64, _ caution.Node) { run() }
+	switch t := node.(type) {
+	case *caution.ButtonNode:
+		return t.OnClick(run), nil
+	case *caution.GlassNode:
+		return t.OnPick(pick), nil
 	}
 	glass := caution.Glass().Anchor(fill()).OnPick(pick)
-	if typ == "panel" {
-		kids := node.Children()
-		node.Clear()
-		return node.Kids(append([]*caution.Node{glass}, kids...)...), r.add(1)
+	if p, ok := node.(*caution.PanelNode); ok {
+		p.Insert(0, glass)
+		return p, r.add(1)
 	}
-	wrap := caution.Panel().H(uiNaturalH(node))
-	for _, k := range []string{"width", "stack", "anchors"} {
-		if v := node.Prop(k); v != nil {
-			wrap.SetProp(k, v)
-		}
+	wrap := caution.Panel().Height(uiNaturalH(node))
+	if err := r.sizeProps(wrap, n, sc); err != nil {
+		return nil, err
 	}
-	return wrap.Kids(glass, node.Anchor(fill())), r.add(2)
+	return wrap.Kids(glass, node.Base().Anchor(fill())), r.add(2)
 }
 
-func uiNaturalH(n *caution.Node) float64 {
+func uiNaturalH(n caution.Node) float64 {
 	if h, ok := n.Prop("height").(float64); ok {
 		return h
 	}
-	pad, _ := n.Prop("padding").(float64)
-	gap, ok := n.Prop("spacing").(float64)
+	pad, _ := n.Prop("pad").(float64)
+	gap, ok := n.Prop("gap").(float64)
 	if !ok {
 		gap = 8
 	}
-	kids := n.Children()
+	kids := kidsOf(n)
 	switch n.Type() {
+	case wire.Panel:
+		h := 0.0
+		for _, k := range kids {
+			h = math.Max(h, uiBottomIn(k))
+		}
+		return h
 	case wire.Label, wire.RichText:
-		size, ok := n.Prop("size").(float64)
+		size, ok := n.Prop("fontSize").(float64)
 		if !ok {
 			size = 13
 		}
@@ -485,6 +489,24 @@ func uiNaturalH(n *caution.Node) float64 {
 		}
 	}
 	return 0
+}
+
+func uiBottomIn(n caution.Node) float64 {
+	if f, ok := n.Prop("frame").([]float64); ok {
+		return f[1] + f[3]
+	}
+	h := uiNaturalH(n)
+	a, _ := n.Prop("anchor").(map[string]any)
+	for k, v := range a {
+		f, _ := v.(float64)
+		switch k {
+		case "top", "bottom":
+			h += math.Max(0, f)
+		case "centerY":
+			h += 2 * math.Abs(f)
+		}
+	}
+	return h
 }
 
 func (r *uiRenderer) value(sc *uiscript.Scope, v any) (any, error) {
@@ -537,7 +559,7 @@ func uiAnchorOf(s string) (caution.A, bool) {
 	return caution.A{}, false
 }
 
-func (r *uiRenderer) sizeProps(node *caution.Node, n *uiscript.Node, sc *uiscript.Scope) error {
+func (r *uiRenderer) sizeProps(node caution.Node, n *uiscript.Node, sc *uiscript.Scope) error {
 	for _, k := range []string{"width", "height", "fill"} {
 		v, ok, err := r.num(sc, n.Props[k])
 		if err != nil {
@@ -548,11 +570,11 @@ func (r *uiRenderer) sizeProps(node *caution.Node, n *uiscript.Node, sc *uiscrip
 		}
 		switch k {
 		case "width":
-			node.W(v)
+			node.Base().Width(v)
 		case "height":
-			node.H(v)
+			node.Base().Height(v)
 		case "fill":
-			node.Fill(v)
+			node.Base().Grow(v)
 		}
 	}
 	if s, err := r.str(sc, n.Props["anchor"]); err != nil {
@@ -562,18 +584,18 @@ func (r *uiRenderer) sizeProps(node *caution.Node, n *uiscript.Node, sc *uiscrip
 		if !ok {
 			return fmt.Errorf("anchor %q is not fill, center, top, bottom, left or right", s)
 		}
-		node.Anchor(a)
+		node.Base().Anchor(a)
 	}
 	return nil
 }
 
-func (r *uiRenderer) props(node, holder *caution.Node, n *uiscript.Node, sc *uiscript.Scope) error {
+func (r *uiRenderer) props(node caution.Node, holder *caution.StackNode, n *uiscript.Node, sc *uiscript.Scope) error {
 	if err := r.sizeProps(node, n, sc); err != nil {
 		return err
 	}
-	inner := node
+	stack, _ := node.(*caution.StackNode)
 	if holder != nil {
-		inner = holder
+		stack = holder
 	}
 	for _, k := range []string{"pad", "gap", "borderWidth", "radius", "fontSize", "weight"} {
 		v, ok, err := r.num(sc, n.Props[k])
@@ -583,23 +605,42 @@ func (r *uiRenderer) props(node, holder *caution.Node, n *uiscript.Node, sc *uis
 		if !ok {
 			continue
 		}
-		switch k {
-		case "pad":
-			inner.Pad(v)
-		case "gap":
-			switch n.Type {
-			case "grid":
-				node.ColGap(v).RowGap(v)
-			case "table":
-			default:
-				inner.Gap(v)
+		switch t := node.(type) {
+		case *caution.GridNode:
+			if k == "gap" {
+				t.ColGap(v).RowGap(v)
 			}
-		case "radius":
-			node.Radius(v)
-		case "fontSize":
-			node.FontSize(v)
-		case "weight":
-			node.Weight(int(v))
+		case *caution.PanelNode:
+			if k == "radius" {
+				t.Radius(v)
+			}
+		case *caution.ButtonNode:
+			if k == "radius" {
+				t.Radius(v)
+			}
+		case *caution.ImageNode:
+			if k == "radius" {
+				t.Radius(v)
+			}
+		case *caution.LabelNode:
+			switch k {
+			case "fontSize":
+				t.FontSize(v)
+			case "weight":
+				t.Weight(int(v))
+			}
+		case *caution.RichTextNode:
+			if k == "fontSize" {
+				t.FontSize(v)
+			}
+		}
+		if stack != nil {
+			switch {
+			case k == "pad":
+				stack.Pad(v)
+			case k == "gap" && n.Type != "table":
+				stack.Gap(v)
+			}
 		}
 	}
 	strs := map[string]string{}
@@ -614,8 +655,8 @@ func (r *uiRenderer) props(node, holder *caution.Node, n *uiscript.Node, sc *uis
 		if !uiscript.Aligns[s] {
 			return fmt.Errorf("align %q is not start, center, end or stretch", s)
 		}
-		if n.Type != "table" {
-			inner.Align(caution.Align(s))
+		if stack != nil && n.Type != "table" {
+			stack.Align(caution.Align(s))
 		}
 	}
 	for _, k := range []string{"bg", "color", "border"} {
@@ -623,29 +664,40 @@ func (r *uiRenderer) props(node, holder *caution.Node, n *uiscript.Node, sc *uis
 			return fmt.Errorf("%s %q is not a theme token or #rrggbb", k, s)
 		}
 	}
-	if s := strs["bg"]; s != "" {
-		node.Bg(s)
-	}
 	if s := strs["color"]; s != "" {
-		node.Color(s)
+		switch t := node.(type) {
+		case *caution.LabelNode:
+			t.Color(s)
+		case *caution.RichTextNode:
+			t.Color(s)
+		case *caution.ButtonNode:
+			t.Color(s)
+		}
 	}
-	bw, hasBW, _ := r.num(sc, n.Props["borderWidth"])
-	if s := strs["border"]; s != "" || hasBW {
-		if s == "" {
-			s = "$edge"
+	if p, ok := node.(*caution.PanelNode); ok {
+		if s := strs["bg"]; s != "" {
+			p.Bg(s)
 		}
-		if !hasBW {
-			bw = 1
+		bw, hasBW, _ := r.num(sc, n.Props["borderWidth"])
+		if s := strs["border"]; s != "" || hasBW {
+			if s == "" {
+				s = "$edge"
+			}
+			if !hasBW {
+				bw = 1
+			}
+			p.Border(s, bw)
 		}
-		node.Border(s, bw)
 	}
 	if s := strs["tip"]; s != "" {
-		node.Tip(s)
+		node.Base().Tip(s)
 	}
 	if v, err := r.value(sc, n.Props["mono"]); err != nil {
 		return fmt.Errorf("mono: %v", err)
 	} else if b, _ := v.(bool); b {
-		node.Mono()
+		if l, ok := node.(*caution.LabelNode); ok {
+			l.Mono()
+		}
 	}
 	return nil
 }
@@ -666,7 +718,7 @@ func (r *uiRenderer) agent(n *uiscript.Node, sc *uiscript.Scope) (*Agent, error)
 	return nil, fmt.Errorf("no session %q", id)
 }
 
-func (r *uiRenderer) component(n *uiscript.Node, sc *uiscript.Scope) (*caution.Node, error) {
+func (r *uiRenderer) component(n *uiscript.Node, sc *uiscript.Scope) (caution.Node, error) {
 	switch n.Type {
 	case "sb.inbox":
 		return r.inbox(sc)
@@ -679,7 +731,7 @@ func (r *uiRenderer) component(n *uiscript.Node, sc *uiscript.Scope) (*caution.N
 	if err != nil {
 		return nil, err
 	}
-	s := a.Snapshot()
+	s := a.Status()
 	switch n.Type {
 	case "sb.tile":
 		t := newTile(r.v, a)
@@ -695,18 +747,18 @@ func (r *uiRenderer) component(n *uiscript.Node, sc *uiscript.Scope) (*caution.N
 	return nil, fmt.Errorf("unknown component")
 }
 
-func (r *uiRenderer) sprite(a *Agent, s Snapshot) *caution.Node {
+func (r *uiRenderer) sprite(a *Agent, s Status) caution.Node {
 	if s.State != Working && s.State != Starting {
-		return caution.Panel().W(busyW).H(busyH)
+		return caution.Panel().Width(busyW).Height(busyH)
 	}
 	set := r.v.set
-	p := pickSprite(a, s.TurnFrom, set)
+	p := r.v.hub.pickSprite(a, s.TurnFrom, set)
 	sp, _ := spriteNamed(set, p.name)
 	frame := sp.still
 	if !p.still {
 		frame = max(0, int(clock().Sub(s.TurnFrom)/busyFrame)%max(1, sp.frames))
 	}
-	img := caution.Image(spriteFrame(set, p.name, frame)).W(busyW).H(busyH)
+	img := caution.Image(spriteFrame(set, p.name, frame)).Width(busyW).Height(busyH)
 	if sess := r.v.s; sess != nil && !p.still {
 		urls := make([]string, sp.frames)
 		for i := range urls {
@@ -721,7 +773,7 @@ func (r *uiRenderer) sprite(a *Agent, s Snapshot) *caution.Node {
 
 type uiSpriteAnim struct {
 	s      *caution.Session
-	img    *caution.Node
+	img    *caution.ImageNode
 	set    Settings
 	name   string
 	frames int
@@ -750,15 +802,15 @@ func (an *uiSpriteAnim) step() {
 	an.after(nextBeat(time.Now()))
 }
 
-func (r *uiRenderer) activity(a *Agent, s Snapshot) *caution.Node {
+func (r *uiRenderer) activity(a *Agent, s Status) *caution.StackNode {
 	status, color := statusSpans(s)
 	for i := range status {
 		status[i].Mono = true
 	}
-	label := previewText(status, r.v.openLink).FontSize(12).Color(color).Fill(1)
-	fx := glint{n: label}
+	label := previewText(status, r.v.openLink).FontSize(12).Color(color).Grow(1)
+	fx := thinkingLabel{n: label}
 	fx.set(r.v.set, spanText(status), 12, true, thinking(s))
-	row := caution.HStack().Gap(busyPad).Align("center").H(30).Clips()
+	row := caution.HStack().Gap(busyPad).Align("center").Height(30).Clips()
 	if s.State == Working || s.State == Starting {
 		row.Add(r.sprite(a, s))
 	}
@@ -766,7 +818,7 @@ func (r *uiRenderer) activity(a *Agent, s Snapshot) *caution.Node {
 	return row
 }
 
-func (r *uiRenderer) inbox(sc *uiscript.Scope) (*caution.Node, error) {
+func (r *uiRenderer) inbox(sc *uiscript.Scope) (*caution.StackNode, error) {
 	list, _, _ := sc.Lookup("groups.need")
 	rows, _ := uiscript.Items(list)
 	byID := map[string]*Agent{}
@@ -791,7 +843,7 @@ func (r *uiRenderer) inbox(sc *uiscript.Scope) (*caution.Node, error) {
 			continue
 		}
 		t := newTile(r.v, a)
-		t.update(a.Snapshot())
+		t.update(a.Status())
 		switch {
 		case len(rows) > 3 && t.row != nil:
 			body.Add(t.row)
@@ -803,8 +855,8 @@ func (r *uiRenderer) inbox(sc *uiscript.Scope) (*caution.Node, error) {
 	}
 	if shown > 5 {
 		act := r.act
-		body.Add(caution.Panel().H(40).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Kids(
-			caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { act.uiNextWaiting() }),
+		body.Add(caution.Panel().Height(40).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Kids(
+			caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { act.uiNextWaiting() }),
 			caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(16), CenterY: px(0)}).Kids(
 				caution.Label(fmt.Sprintf("%d more waiting", shown-5)).FontSize(13).Color("$inkDim"), kbd(platform.ModLabel+"J")),
 		))
@@ -812,13 +864,13 @@ func (r *uiRenderer) inbox(sc *uiscript.Scope) (*caution.Node, error) {
 	head := caution.HStack().Gap(8).Align("center").Kids(
 		caution.Label(strings.ToUpper(stateWords["need"])).FontSize(11).Weight(650).Color("$inkDim"),
 		caution.Label(fmt.Sprint(shown)).FontSize(11).Weight(600).Color("$inkFaint"),
-		caution.Panel().Fill(1),
+		caution.Panel().Grow(1),
 		hints([][2]string{{"A  " + platform.ModLabel + "Y", "allow"}, {"D  " + platform.ShiftLabel + platform.ModLabel + "D", "deny"}, {platform.ShiftLabel + "A  " + platform.ShiftLabel + platform.ModLabel + "Y", "always"}, {platform.ModLabel + "J", "next"}, {"Enter", "open"}}),
 	)
 	return box.Kids(head, body), nil
 }
 
-func (r *uiRenderer) goals() *caution.Node {
+func (r *uiRenderer) goals() *caution.StackNode {
 	box := caution.VStack().Align("start")
 	if r.v.goals != nil {
 		box.Add(r.v.goals)
@@ -827,7 +879,7 @@ func (r *uiRenderer) goals() *caution.Node {
 	return box
 }
 
-func (r *uiRenderer) limits() *caution.Node {
+func (r *uiRenderer) limits() *caution.StackNode {
 	box := caution.HStack().Gap(24).Align("center")
 	all := r.v.hub.Limits()
 	for _, p := range limitKeys(all) {

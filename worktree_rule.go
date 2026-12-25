@@ -33,7 +33,7 @@ func (s Settings) worktreeRule() string {
 }
 
 func (h *Hub) repoWorktreeRule(on, root string) (string, error) {
-	p, err := readPolicy(on, root)
+	p, err := h.readPolicy(on, root)
 	if err != nil {
 		return "", err
 	}
@@ -62,7 +62,7 @@ func (h *Hub) worktreeNote() string {
 	note := "New sessions use a worktree: " + worktreeRuleLabel(h.Settings().worktreeRule())
 	var repos []repoAt
 	for _, a := range append(h.Agents(), h.Archived()...) {
-		m := a.Snapshot().Meta
+		m := a.meta()
 		r := repoAt{m.Host, m.Repo}
 		if m.Repo == "" || slices.Contains(repos, r) || m.Host != "" && hostState(m.Host) != host.Connected {
 			continue

@@ -28,7 +28,7 @@ var memoryToolDef = map[string]any{
 
 func (a *Agent) Memory(args map[string]any) (string, error) {
 	str := func(k string) string { s, _ := args[k].(string); return strings.TrimSpace(s) }
-	r, ok := a.hub.operatorRunFor(a.Snapshot().Meta)
+	r, ok := a.hub.operatorRunFor(a.meta())
 	if !ok {
 		return "", errors.New("this session no longer runs as an operator")
 	}

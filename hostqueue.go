@@ -14,7 +14,7 @@ import (
 
 func (h *Hub) queueOnHost(name string, fn func()) {
 	h.mu.Lock()
-	h.hostQueue[name] = append(h.hostQueue[name], fn)
+	h.remote.queue[name] = append(h.remote.queue[name], fn)
 	h.mu.Unlock()
 	if hostState(name) == host.Connected {
 		h.flushHostQueue(name)
@@ -29,8 +29,8 @@ func (h *Hub) retryOnHost(name string, fn func()) {
 
 func (h *Hub) flushHostQueue(name string) {
 	h.mu.Lock()
-	list := h.hostQueue[name]
-	delete(h.hostQueue, name)
+	list := h.remote.queue[name]
+	delete(h.remote.queue, name)
 	h.mu.Unlock()
 	for _, fn := range list {
 		go fn()
@@ -77,7 +77,7 @@ func (h *Hub) queueCleanupLoaded(c pendingCleanup) {
 		if errors.Is(err, errNoHelper) {
 			log.Printf("clean up %s on %s: %v; kept until it does", c.Meta.Title, c.Meta.Host, err)
 			h.mu.Lock()
-			h.hostQueue[c.Meta.Host] = append(h.hostQueue[c.Meta.Host], run)
+			h.remote.queue[c.Meta.Host] = append(h.remote.queue[c.Meta.Host], run)
 			h.mu.Unlock()
 			return
 		}

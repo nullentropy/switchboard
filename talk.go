@@ -6,6 +6,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"switchboard/repo"
 )
 
 var talkRoles = []string{"Explain", "Critique", "Ask"}
@@ -16,9 +17,7 @@ var talkAsks = map[string]string{
 	"Ask":      "Answer the user's question about this change.",
 }
 
-const talkBlocked = "Bash,Edit,MultiEdit,Write,NotebookEdit,ExitPlanMode"
-
-func (h *Hub) StartTalk(orig *Agent, role, text, file string, lines []diffLine) (*Agent, error) {
+func (h *Hub) StartTalk(orig *Agent, role, text, file string, lines []repo.DiffLine) (*Agent, error) {
 	ask, ok := talkAsks[role]
 	if !ok {
 		return nil, fmt.Errorf("unknown role %q", role)
@@ -33,8 +32,8 @@ func (h *Hub) StartTalk(orig *Agent, role, text, file string, lines []diffLine) 
 	about.Rows, about.Pos = talkRows(lines), addedPos(lines)
 	if c, ok := h.changesOf(orig); ok {
 		if fd, ok := c.find([]string{file}, "new"); ok {
-			if from, to, ok := locateTalk(about, fd.lines); ok {
-				about.Pos = addedPos(fd.lines[from : to+1])
+			if from, to, ok := locateTalk(about, fd.Lines); ok {
+				about.Pos = addedPos(fd.Lines[from : to+1])
 			}
 		}
 	}
@@ -47,7 +46,7 @@ func (h *Hub) StartTalk(orig *Agent, role, text, file string, lines []diffLine) 
 	return a, nil
 }
 
-func spans(lines []diffLine) (newSpan, oldSpan [2]int) {
+func spans(lines []repo.DiffLine) (newSpan, oldSpan [2]int) {
 	grow := func(sp *[2]int, n int) {
 		if n <= 0 {
 			return
@@ -59,14 +58,14 @@ func spans(lines []diffLine) (newSpan, oldSpan [2]int) {
 	}
 	for _, only := range []bool{true, false} {
 		for _, l := range lines {
-			if only && l.kind != '+' && l.kind != '-' {
+			if only && l.Kind != '+' && l.Kind != '-' {
 				continue
 			}
-			if l.kind != '-' {
-				grow(&newSpan, l.new)
+			if l.Kind != '-' {
+				grow(&newSpan, l.New)
 			}
-			if l.kind != '+' {
-				grow(&oldSpan, l.old)
+			if l.Kind != '+' {
+				grow(&oldSpan, l.Old)
 			}
 		}
 		if newSpan[0] > 0 || oldSpan[0] > 0 {
@@ -76,33 +75,33 @@ func spans(lines []diffLine) (newSpan, oldSpan [2]int) {
 	return newSpan, oldSpan
 }
 
-func rowFilter(changedOnly bool) func(diffLine) bool {
-	return func(l diffLine) bool {
-		return l.kind == '+' || l.kind == '-' || !changedOnly && l.kind == ' '
+func rowFilter(changedOnly bool) func(repo.DiffLine) bool {
+	return func(l repo.DiffLine) bool {
+		return l.Kind == '+' || l.Kind == '-' || !changedOnly && l.Kind == ' '
 	}
 }
 
-func addedPos(lines []diffLine) int {
+func addedPos(lines []repo.DiffLine) int {
 	for _, l := range lines {
-		if l.kind == '+' {
-			return l.new
+		if l.Kind == '+' {
+			return l.New
 		}
 	}
 	return 0
 }
 
-func talkRows(lines []diffLine) []string {
+func talkRows(lines []repo.DiffLine) []string {
 	keep := rowFilter(slices.ContainsFunc(lines, rowFilter(true)))
 	var rows []string
 	for _, l := range lines {
 		if keep(l) {
-			rows = append(rows, string(l.kind)+l.text)
+			rows = append(rows, string(l.Kind)+l.Text)
 		}
 	}
 	return rows
 }
 
-func talkMatches(a *About, lines []diffLine) [][2]int {
+func talkMatches(a *About, lines []repo.DiffLine) [][2]int {
 	if len(a.Rows) == 0 {
 		return nil
 	}
@@ -118,7 +117,7 @@ func talkMatches(a *About, lines []diffLine) [][2]int {
 		ok := true
 		for k, r := range a.Rows {
 			l := lines[idx[i+k]]
-			if l.kind != r[0] || squash(l.text) != squash(r[1:]) {
+			if l.Kind != r[0] || squash(l.Text) != squash(r[1:]) {
 				ok = false
 				break
 			}
@@ -130,7 +129,7 @@ func talkMatches(a *About, lines []diffLine) [][2]int {
 	return out
 }
 
-func locateTalk(a *About, lines []diffLine) (int, int, bool) {
+func locateTalk(a *About, lines []repo.DiffLine) (int, int, bool) {
 	ms := talkMatches(a, lines)
 	if len(ms) == 0 {
 		return 0, 0, false
@@ -144,18 +143,18 @@ func locateTalk(a *About, lines []diffLine) (int, int, bool) {
 	return best[0], best[1], true
 }
 
-func shiftLine(p int, changed []diffLine) int {
-	if !slices.ContainsFunc(changed, func(l diffLine) bool { return l.old > 0 || l.new > 0 }) {
+func shiftLine(p int, changed []repo.DiffLine) int {
+	if !slices.ContainsFunc(changed, func(l repo.DiffLine) bool { return l.Old > 0 || l.New > 0 }) {
 		return p
 	}
 	delta := 0
 	for _, l := range changed {
 		switch {
-		case l.kind == '-' && l.old == p:
+		case l.Kind == '-' && l.Old == p:
 			return 0
-		case l.kind == '-' && l.old < p:
+		case l.Kind == '-' && l.Old < p:
 			delta--
-		case l.kind == '+' && l.new <= p+delta:
+		case l.Kind == '+' && l.New <= p+delta:
 			delta++
 		}
 	}
@@ -176,7 +175,7 @@ func aboutSpan(a *About) string {
 	return fmt.Sprintf(" lines %d-%d", sp[0], sp[1])
 }
 
-func talkPrompt(ask, text string, o Snapshot, about *About, lines []diffLine) string {
+func talkPrompt(ask, text string, o Snapshot, about *About, lines []repo.DiffLine) string {
 	var b strings.Builder
 	b.WriteString(ask + "\n\n")
 	if text != "" {
@@ -197,11 +196,11 @@ func talkPrompt(ask, text string, o Snapshot, about *About, lines []diffLine) st
 	}
 	b.WriteString("\n```diff\n")
 	for _, l := range lines {
-		switch l.kind {
+		switch l.Kind {
 		case '+', '-', ' ':
-			b.WriteString(string(l.kind) + l.text + "\n")
+			b.WriteString(string(l.Kind) + l.Text + "\n")
 		case '@':
-			b.WriteString(l.text + "\n")
+			b.WriteString(l.Text + "\n")
 		}
 	}
 	b.WriteString("```\n\nRead the code around the change as you need. Do not edit files: this conversation is read-only.")
@@ -211,17 +210,17 @@ func talkPrompt(ask, text string, o Snapshot, about *About, lines []diffLine) st
 func mapThrough(es []Entry, k int, file string, p int) int {
 	for _, later := range es[k+1:] {
 		for _, d := range later.Diff {
-			if p > 0 && samePath(d.path, file) {
-				p = shiftLine(p, d.changed)
+			if p > 0 && samePath(d.Path, file) {
+				p = shiftLine(p, d.Changed)
 			}
 		}
 	}
 	return p
 }
 
-func madeHere(a *About, es []Entry, k int, d fileDiff) bool {
-	for _, m := range talkMatches(a, d.changed) {
-		if mapThrough(es, k, a.Path, addedPos(d.changed[m[0]:m[1]+1])) == a.Pos {
+func madeHere(a *About, es []Entry, k int, d repo.FileDiff) bool {
+	for _, m := range talkMatches(a, d.Changed) {
+		if mapThrough(es, k, a.Path, addedPos(d.Changed[m[0]:m[1]+1])) == a.Pos {
 			return true
 		}
 	}
@@ -235,7 +234,7 @@ func requestFor(es []Entry, about *About) string {
 			last = e.Text
 		}
 		for _, d := range e.Diff {
-			if samePath(d.path, about.Path) && madeHere(about, es, k, d) {
+			if samePath(d.Path, about.Path) && madeHere(about, es, k, d) {
 				found = last
 			}
 		}
@@ -245,7 +244,7 @@ func requestFor(es []Entry, about *About) string {
 
 func (h *Hub) agentByID(id string) *Agent {
 	for _, a := range h.Agents() {
-		if a.Snapshot().Meta.ID == id {
+		if a.meta().ID == id {
 			return a
 		}
 	}
@@ -275,11 +274,11 @@ func (h *Hub) SendToOriginal(talk *Agent) error {
 	return nil
 }
 
-func talksOn(h *Hub, orig *Agent, file string, all []diffLine, lo, hi int) []*Agent {
-	id := orig.Snapshot().Meta.ID
+func talksOn(h *Hub, orig *Agent, file string, all []repo.DiffLine, lo, hi int) []*Agent {
+	id := orig.meta().ID
 	var out []*Agent
 	for _, a := range h.Agents() {
-		ab := a.Snapshot().Meta.About
+		ab := a.meta().About
 		if ab == nil || ab.Session != id || !samePath(file, ab.Path) && !samePath(ab.Path, file) {
 			continue
 		}
@@ -290,12 +289,12 @@ func talksOn(h *Hub, orig *Agent, file string, all []diffLine, lo, hi int) []*Ag
 	return out
 }
 
-func talksOnEdit(h *Hub, orig *Agent, es []Entry, k int, d fileDiff) []*Agent {
-	id := orig.Snapshot().Meta.ID
+func talksOnEdit(h *Hub, orig *Agent, es []Entry, k int, d repo.FileDiff) []*Agent {
+	id := orig.meta().ID
 	var out []*Agent
 	for _, a := range h.Agents() {
-		ab := a.Snapshot().Meta.About
-		if ab != nil && ab.Session == id && (samePath(d.path, ab.Path) || samePath(ab.Path, d.path)) && madeHere(ab, es, k, d) {
+		ab := a.meta().About
+		if ab != nil && ab.Session == id && (samePath(d.Path, ab.Path) || samePath(ab.Path, d.Path)) && madeHere(ab, es, k, d) {
 			out = append(out, a)
 		}
 	}
@@ -306,9 +305,9 @@ func (h *Hub) settleTalks(orig *Agent, c changes) {
 	if c.noGit || c.err != "" {
 		return
 	}
-	id, moved := orig.Snapshot().Meta.ID, false
+	id, moved := orig.meta().ID, false
 	for _, t := range h.Agents() {
-		ab := t.Snapshot().Meta.About
+		ab := t.meta().About
 		if ab == nil || ab.Session != id {
 			continue
 		}
@@ -316,11 +315,11 @@ func (h *Hub) settleTalks(orig *Agent, c changes) {
 		if !ok {
 			continue
 		}
-		from, to, ok := locateTalk(ab, fd.lines)
+		from, to, ok := locateTalk(ab, fd.Lines)
 		if !ok {
 			continue
 		}
-		if pos := addedPos(fd.lines[from : to+1]); pos != ab.Pos {
+		if pos := addedPos(fd.Lines[from : to+1]); pos != ab.Pos {
 			next := *ab
 			next.Pos = pos
 			t.mu.Lock()

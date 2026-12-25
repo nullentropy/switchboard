@@ -9,11 +9,12 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	caution "github.com/nullentropy/caution"
-	"github.com/nullentropy/caution/terminal/gfx"
 
 	"switchboard/platform"
 )
@@ -22,10 +23,10 @@ var px = caution.Px
 
 func fill() caution.A { return caution.A{Left: px(0), Right: px(0), Top: px(0), Bottom: px(0)} }
 
-const wallParkH = 100000
+const wallHiddenH = 100000
 
-func park(in *caution.Node) *caution.Node {
-	return caution.Panel().Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).H(0).Clips().
+func keepHidden(in *caution.PanelNode) *caution.PanelNode {
+	return caution.Panel().Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).Height(0).Clips().
 		Kids(in.Anchor(caution.A{Left: px(0), Right: px(0)}))
 }
 
@@ -53,132 +54,190 @@ type View struct {
 	s   *caution.Session
 	hub *Hub
 
-	root, body, wall, empty    *caution.Node
-	prOpen                     *prDialog
-	prSeen                     map[*Agent]*prDraft
-	area, field                *caution.Node
-	wallStack, wallPark        *caution.Node
-	goals, uiGoals             *caution.Node
-	goalChips                  map[string]*goalChip
-	goalLines                  []*caution.Node
-	briefs                     *caution.Node
-	briefKey                   string
-	filterSlot, notesSlot      wallSlot
-	goalsSlot                  wallSlot
-	sections                   []*section
-	stats                      map[string]*caution.Node
-	console                    *caution.Node
-	dDot, dLine, dActions, cmd *caution.Node
-	dMsg, dPick                *caution.Node
-	dText                      string
-	dSpans                     []caution.Span
-	dWidth, dMsgH              float64
-	barH                       float64
-	cmdTray                    *tray
-	tiles                      map[*Agent]*tile
-	order, shown               []*Agent
-	sel                        *Agent
-	native                     bool
-	header, statsRow, compact  *caution.Node
-	spentStat                  *caution.Node
-	goal                       string
-	doneFilter                 bool
-	doneScreen, doneList       *caution.Node
-	archScreen, archList       *caution.Node
-	archLeft                   map[*Agent]string
-	archChecked                map[*Agent]bool
-	archRows                   map[*Agent]*archRow
-	archEmpty                  *caution.Node
-	archField                  *caution.Node
-	archQuery                  string
-	emptyArch                  *caution.Node
-	emptyArchLabel             string
-	focus                      *focusView
-	shell, holder, railList    *caution.Node
-	project                    string
-	hostOnly                   string
-	projNames                  []string
-	railFilt, wallFilt         filterSlot
-	opOnly, opKey              string
-	opMenus                    bool
-	barPick                    *barPicker
-	limitsBox                  *caution.Node
-	updateBox                  *caution.Node
-	updateBtn, updatePick      *caution.Node
-	headMark                   *caution.Node
-	upd                        updateRun
-	rows                       map[*Agent]*railRow
-	railPieces                 map[string]*caution.Node
-	dialog                     *caution.Node
-	bar                        *newBar
-	blurred                    []*caution.Node
-	barBodyW, barBodyH         float64
-	settings                   *settingsView
-	askSend                    func()
-	barKey                     string
-	cols                       int
-	set                        Settings
-	dPend                      string
-	dState0                    State
-	lastPick                   time.Time
-	lastPickX, lastPickY       float64
-	ui                         *uiMount
-	uiCur                      map[string]any
-	uiLimits                   map[string]Limits
-	uiBar, uiPark, rule        *caution.Node
-	uiNote                     *caution.Node
-	scriptKeys                 []func()
-	scriptAsked                string
-	headBrand, headRight       *caution.Node
-	emptyGo                    *caution.Node
-	emptyAgents                *caution.Node
-	emptyBody, emptyTop        *caution.Node
-	emptyIcon                  *caution.Node
-	emptyWide                  []*caution.Node
-	emptyCards                 [][2]*caution.Node
-	emptyIconOn                bool
-	uiHeadOn                   bool
-	uiHead                     *caution.Node
-	fullscreen                 bool
-	slim                       bool
-	terms                      map[*Agent]*sessionTerm
-	termSize                   float64
-	termLook                   string
-	termMenu                   bool
-	winTitle                   string
-	headTitle, newBtn          *caution.Node
-	cleanBtn, cleanPick        *caution.Node
-	toastBox                   *caution.Node
-	cleanIcon                  *stateMark
-	cleanable, cleanBusy       bool
-	look                       themeLook
-	lookSet                    Settings
-	backdrop, overlay          *caution.Node
-	recapping                  bool
-	recapKey                   string
-	recapList                  []goalRecap
-	recapPop                   *caution.Node
-	recapGoal                  string
-	recapChip                  *caution.Node
-	updateLabel, updateTip     string
-	limitCols, limitColNodes   []*caution.Node
-	limitDrawn                 map[string]*limitGroup
-	chipW                      float64
-	chip                       *caution.Node
-	chipKey                    chipKey
-	limitsW                    float64
-	spentW, compactW           float64
-	idle                       idleFX
-	recapSeen                  map[string]bool
-	sample                     bool
-	top                        *caution.Node
-	tour                       *tour
-	newsChecked                bool
+	root                  *caution.DockNode
+	body                  *caution.PanelNode
+	wall                  *caution.ScrollNode
+	prOpen                *prDialog
+	prSeen                map[*Agent]*prDraft
+	area                  *caution.DockNode
+	field                 *caution.PanelNode
+	wallStack             *caution.StackNode
+	wallHidden            *caution.PanelNode
+	goals, uiGoals        *caution.StackNode
+	goalChips             map[string]*goalChip
+	goalLines             []caution.Node
+	briefs                *caution.StackNode
+	briefKey              string
+	filterSlot, notesSlot wallSlot
+	goalsSlot             wallSlot
+	sections              []*section
+	stats                 map[string]*caution.LabelNode
+	console               *caution.PanelNode
+	cmd                   *caution.TextAreaNode
+	barH                  float64
+	cmdTray               *tray
+	tiles                 map[*Agent]*tile
+	order, shown          []*Agent
+	sel                   *Agent
+	native                bool
+	header                *caution.PanelNode
+	statsRow              *caution.StackNode
+	compact               *caution.RichTextNode
+	spentStat             *caution.PanelNode
+	goal                  string
+	doneFilter            bool
+	doneScreen            *caution.PanelNode
+	doneList              *caution.StackNode
+	focus                 *focusView
+	shell, holder         *caution.PanelNode
+	railList              *caution.StackNode
+	project               string
+	hostOnly              string
+	projNames             []string
+	railFilt, wallFilt    filterSlot
+	opOnly, opKey         string
+	opMenus               bool
+	barPick               *barPicker
+	headMark              *caution.PanelNode
+	rows                  map[*Agent]*railRow
+	railPieces            map[string]caution.Node
+	dialog                *caution.DialogNode
+	bar                   *newBar
+	blurred               []caution.Node
+	barBodyW, barBodyH    float64
+	settings              *settingsView
+	askSend               func()
+	barKey                string
+	cols                  int
+	set                   Settings
+	lastPick              time.Time
+	lastPickX, lastPickY  float64
+	ui                    *uiMount
+	uiCur                 map[string]any
+	uiLimits              map[string]Limits
+	uiBar, uiHidden, rule *caution.PanelNode
+	uiNote                *caution.PanelNode
+	scriptKeys            []func()
+	scriptAsked           string
+	headBrand, headRight  *caution.StackNode
+	uiHeadOn              bool
+	uiHead                caution.Node
+	fullscreen            bool
+	slim                  bool
+	winTitle              string
+	showMu                sync.Mutex
+	compactSent           sentSpans
+	headAt                headerPlace
+	headTitle             *caution.LabelNode
+	newBtn                *caution.PanelNode
+	toastBox              *caution.StackNode
+	look                  themeLook
+	lookSet               Settings
+	backdrop, overlay     *caution.PanelNode
+	spentW, compactW      float64
+	idle                  idleFX
+	sample                bool
+	top                   *caution.PanelNode
+	tour                  *tour
+	newsChecked           bool
+	arch                  archiveScreen
+	start                 startPanel
+	recap                 goalRecaps
+	limits                usageHeader
+	update                updateButton
+	clean                 cleanButton
+	disp                  dispatcherLine
+	term                  sessionTerms
+	frame                 changeFrame
 }
 
-func mountView(hub *Hub, native bool) func(s *caution.Session) *caution.Node {
-	return func(s *caution.Session) *caution.Node {
-		v := &View{s: s, hub: hub, tiles: map[*Agent]*tile{}, set: hub.Settings(), dState0: -1, native: native}
+type archiveScreen struct {
+	screen      *caution.PanelNode
+	list, empty *caution.StackNode
+	search      *caution.TextFieldNode
+	left        map[*Agent]string
+	checked     map[*Agent]bool
+	rows        map[*Agent]*archRow
+	query       string
+}
+
+type startPanel struct {
+	shown, built  caution.Node
+	agents, body  *caution.StackNode
+	top           *caution.PanelNode
+	icon          *caution.LabelNode
+	wide          []caution.Node
+	cards         [][2]caution.Node
+	iconOn        bool
+	archived      *caution.StackNode
+	archivedLabel string
+}
+
+type goalRecaps struct {
+	running   bool
+	key, goal string
+	list      []goalRecap
+	pop       *caution.PanelNode
+	chip      caution.Node
+	seen      map[string]bool
+}
+
+type usageHeader struct {
+	box          *caution.StackNode
+	chip         *caution.PanelNode
+	dialog       *caution.DialogNode
+	cols         []caution.Node
+	colNodes     []*caution.GridNode
+	drawn        map[string]*limitGroup
+	chipW, width float64
+	chipKey      chipKey
+}
+
+type updateButton struct {
+	box        *caution.StackNode
+	btn        *caution.PanelNode
+	pick       *caution.GlassNode
+	run        updateRun
+	label, tip string
+}
+
+type cleanButton struct {
+	btn         *caution.PanelNode
+	pick        *caution.GlassNode
+	icon        *stateMark
+	ready, busy bool
+}
+
+type dispatcherLine struct {
+	stateMark, msg *caution.PanelNode
+	line           *caution.RichTextNode
+	actions        *caution.StackNode
+	pick           *caution.GlassNode
+	text           string
+	spans          []caution.Span
+	width, msgH    float64
+	pendKey        string
+	lastState      State
+	lineSent       sentSpans
+}
+
+type sessionTerms struct {
+	open map[*Agent]*sessionTerm
+	size float64
+	look string
+	menu bool
+}
+
+type changeFrame struct {
+	mu     sync.Mutex
+	agents []*Agent
+	due    bool
+	at     time.Time
+}
+
+func mountView(hub *Hub, native bool) func(s *caution.Session) caution.Node {
+	return func(s *caution.Session) caution.Node {
+		v := &View{s: s, hub: hub, tiles: map[*Agent]*tile{}, set: hub.Settings(), disp: dispatcherLine{lastState: -1}, native: native}
 		if native {
 			platform.SetDockIcon(appIcon)
 		}
@@ -195,6 +254,9 @@ func mountView(hub *Hub, native bool) func(s *caution.Session) *caution.Node {
 		}
 		if msg := hub.takeLaunchUpdateFailure(); msg != "" {
 			v.updateDialog("Could not update", msg+".")
+		}
+		if msg := hub.takeStateNote(); msg != "" {
+			v.updateDialog("Could not read saved sessions", msg+".")
 		}
 		go func() {
 			t := time.NewTicker(time.Second)
@@ -223,7 +285,7 @@ func (v *View) later() func(time.Duration, func()) {
 	return func(d time.Duration, fn func()) { time.AfterFunc(d, func() { v.s.Update(fn) }) }
 }
 
-func (v *View) stat(key, label string) *caution.Node {
+func (v *View) stat(key, label string) *caution.PanelNode {
 	n := caution.Label("0").FontSize(22).Weight(650)
 	v.stats[key] = n
 	pick := func() {
@@ -237,9 +299,9 @@ func (v *View) stat(key, label string) *caution.Node {
 			v.nextWaiting()
 		}
 	}
-	return caution.Panel().W(statW).H(46).Kids(
+	return caution.Panel().Width(statW).Height(46).Kids(
 		caution.VStack().Gap(0).Anchor(caution.A{Left: px(0), CenterY: px(0)}).Kids(n, caution.Label(label).FontSize(11).Color("$inkFaint")),
-		caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { pick() }),
+		caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { pick() }),
 	)
 }
 
@@ -250,19 +312,19 @@ func (v *View) menus() []caution.Menu {
 	return []caution.Menu{
 		{Title: "Switchboard", App: true, Items: []caution.MenuItem{
 			{Title: "Check for Updates…", OnPick: v.unlessTour(v.checkForUpdates)},
-			{Title: "Settings…", Key: platform.ModKey + "+,", OnPick: v.unlessTour(v.openSettings)},
+			{Title: "Settings…", Shortcut: platform.ModKey + "+,", OnPick: v.unlessTour(v.openSettings)},
 		}},
 		{Title: "File", Items: []caution.MenuItem{
-			{Title: "New Session…", Key: platform.ModKey + "+n", OnPick: v.unlessTour(v.openNew)},
+			{Title: "New Session…", Shortcut: platform.ModKey + "+n", OnPick: v.unlessTour(v.openNew)},
 		}},
 		{Title: "Session", Items: []caution.MenuItem{
-			{Title: "Write a Message", Key: platform.ModKey + "+l", OnPick: v.unlessTour(v.focusInput)},
-			{Title: "Next Session That Needs You", Key: platform.ModKey + "+j", OnPick: v.unlessTour(v.nextWaiting)},
-			{Title: "Interrupt the Turn", Key: platform.ModKey + "+.", OnPick: v.unlessTour(v.interruptTarget)},
+			{Title: "Write a Message", Shortcut: platform.ModKey + "+l", OnPick: v.unlessTour(v.focusInput)},
+			{Title: "Next Session That Needs You", Shortcut: platform.ModKey + "+j", OnPick: v.unlessTour(v.nextWaiting)},
+			{Title: "Interrupt the Turn", Shortcut: platform.ModKey + "+.", OnPick: v.unlessTour(v.interruptTarget)},
 		}},
 		{Title: "View", Items: []caution.MenuItem{
-			{Title: "Commands…", Key: platform.ModKey + "+k", OnPick: v.unlessTour(v.openPalette)},
-			{Title: "All Sessions", Key: platform.ModKey + "+0", OnPick: v.unlessTour(v.closeFocus)},
+			{Title: "Commands…", Shortcut: platform.ModKey + "+k", OnPick: v.unlessTour(v.openPalette)},
+			{Title: "All Sessions", Shortcut: platform.ModKey + "+0", OnPick: v.unlessTour(v.closeFocus)},
 		}},
 		{Title: "Help", Items: []caution.MenuItem{
 			{Title: "Keyboard Shortcuts", OnPick: v.unlessTour(v.openShortcuts)},
@@ -279,7 +341,7 @@ func (v *View) unlessTour(fn func()) func() {
 	}
 }
 
-func (v *View) build() *caution.Node {
+func (v *View) build() *caution.PanelNode {
 	s := v.s
 	v.winTitle = "Switchboard"
 	if !v.sample {
@@ -296,10 +358,10 @@ func (v *View) build() *caution.Node {
 		v.bindScriptKeys()
 	}
 
-	v.stats = map[string]*caution.Node{}
+	v.stats = map[string]*caution.LabelNode{}
 	v.opMenus = len(v.set.Operators) > 0
-	v.limitsBox = caution.HStack().Gap(limitsGap).Align("center")
-	v.updateBox = caution.HStack().Align("center")
+	v.limits.box = caution.HStack().Gap(limitsGap).Align("center")
+	v.update.box = caution.HStack().Align("center")
 	v.buildUpdateButton()
 	v.drawUpdate()
 	v.drawLimits()
@@ -317,20 +379,20 @@ func (v *View) build() *caution.Node {
 	if !v.sample {
 		s.OnFullscreen(v.setFullscreen)
 	}
-	v.uiPark = caution.Panel()
-	v.header = caution.Panel().Dock("top").H(v.headerH(false)).Bg("$titlebar").WindowDrag().Kids(park(v.uiPark), v.headBrand, v.headRight)
+	v.uiHidden = caution.Panel()
+	v.header = caution.Panel().Dock("top").Height(v.headerH(false)).Bg("$titlebar").WindowDrag().Kids(keepHidden(v.uiHidden), v.headBrand, v.headRight)
 	v.fitHeader()
-	v.rule = caution.Panel().Dock("top").H(1).Bg("$edgeSoft")
-	v.uiBar = caution.Panel().Dock("top").H(0).Bg("$bg")
+	v.rule = caution.Panel().Dock("top").Height(1).Bg("$edgeSoft")
+	v.uiBar = caution.Panel().Dock("top").Height(0).Bg("$bg")
 	v.loadUI()
 	v.drawBar()
 
 	v.cols = colsFor(s.Viewport())
-	v.wall = caution.Scroll().Anchor(fill()).Kids(v.buildWall(), park(v.wallPark))
-	v.emptyGo = v.buildEmpty()
-	v.empty = v.emptyGo
+	v.wall = caution.Scroll().Anchor(fill()).Kids(v.buildWall(), keepHidden(v.wallHidden))
+	v.start.built = v.buildEmpty()
+	v.start.shown = v.start.built
 
-	floor := caution.Glass().Anchor(fill()).OnPick(func(x, y float64, _ *caution.Node) {
+	floor := caution.Glass().Anchor(fill()).OnPick(func(x, y float64, _ caution.Node) {
 		now := time.Now()
 		near := abs(x-v.lastPickX) < 8 && abs(y-v.lastPickY) < 8
 		if near && now.Sub(v.lastPick) < 450*time.Millisecond {
@@ -345,7 +407,7 @@ func (v *View) build() *caution.Node {
 	v.console = v.buildConsole()
 	v.cmdTray = newTray(v, "$titlebar")
 	v.restoreBarDraft()
-	v.area = caution.DockPanel().Anchor(fill()).Kids(v.console, v.barPick.panel, v.cmdTray.box, v.dMsg, v.field)
+	v.area = caution.Dock().Anchor(fill()).Kids(v.console, v.barPick.panel, v.cmdTray.box, v.disp.msg, v.field)
 	if !v.sample {
 		s.OnFileDrop(v.dropFiles)
 	}
@@ -360,7 +422,7 @@ func (v *View) build() *caution.Node {
 	v.layoutWall()
 	v.syncEmpty()
 	v.refreshSummary()
-	v.updateDispatcher(v.hub.Dispatcher.Snapshot())
+	v.updateDispatcher(v.hub.Dispatcher.Status())
 
 	if !v.sample {
 		s.OnResize(func(w, h float64) {
@@ -371,7 +433,7 @@ func (v *View) build() *caution.Node {
 		})
 	}
 
-	v.root = caution.DockPanel().Anchor(fill()).Kids(v.header, v.uiBar, v.rule, v.body)
+	v.root = caution.Dock().Anchor(fill()).Kids(v.header, v.uiBar, v.rule, v.body)
 	v.refreshUI()
 	v.s.OnFocus(func(on bool) {
 		if v.focus == nil {
@@ -404,7 +466,7 @@ func (v *View) resized(w, h float64) {
 		v.settings.fit()
 	}
 	v.fitConsole(w, h)
-	if len(v.goals.Children()) > 0 {
+	if v.goals.NumKids() > 0 {
 		v.layoutGoals()
 	}
 	if c := colsFor(w, h); c != v.cols {
@@ -413,9 +475,9 @@ func (v *View) resized(w, h float64) {
 			switch {
 			case sec.inbox:
 			case miniGroup(sec.key):
-				sec.body.SetProp("columns", caution.Grid(gridCols(c+1)).Prop("columns"))
+				sec.body.(*caution.GridNode).SetColumns(gridCols(c + 1))
 			default:
-				sec.body.SetProp("columns", caution.Grid(gridCols(c)).Prop("columns"))
+				sec.body.(*caution.GridNode).SetColumns(gridCols(c))
 			}
 		}
 	}
@@ -433,20 +495,31 @@ func (v *View) setFullscreen(on bool) {
 	v.fitHeader()
 }
 
+type headerPlace struct {
+	inset, statsX float64
+	uiHead        caution.Node
+	placed        bool
+}
+
 func (v *View) placeHeader() {
 	inset := v.titleInset()
 	statsX := inset + statsLeft
 	if v.headTitle != nil && v.headTitle.Parent() == nil {
 		statsX = inset + headerPadL + brandIconW + headerGap
-		if v.updateBtn != nil && v.updateBtn.Parent() != nil {
+		if v.update.btn != nil && v.update.btn.Parent() != nil {
 			statsX += brandGap + cleanIconW
 		}
 	}
+	at := headerPlace{inset, statsX, v.uiHead, true}
+	if at == v.headAt {
+		return
+	}
+	v.headAt = at
 	v.headBrand.Anchor(caution.A{Left: px(headerPadL + inset), CenterY: px(0)})
-	v.statsRow.Anchor(caution.A{Left: px(statsX), CenterY: px(0)})
-	v.compact.Anchor(caution.A{Left: px(statsX), CenterY: px(0)})
+	v.statsRow.Base().Anchor(caution.A{Left: px(statsX), CenterY: px(0)})
+	v.compact.Base().Anchor(caution.A{Left: px(statsX), CenterY: px(0)})
 	if v.uiHead != nil {
-		v.uiHead.Anchor(caution.A{Left: px(inset), Right: px(0), Top: px(0), Bottom: px(0)})
+		v.uiHead.Base().Anchor(caution.A{Left: px(inset), Right: px(0), Top: px(0), Bottom: px(0)})
 	}
 }
 
@@ -475,23 +548,23 @@ func abs(x float64) float64 {
 	return x
 }
 
-func (v *View) buildConsole() *caution.Node {
+func (v *View) buildConsole() *caution.PanelNode {
 	d := v.hub.Dispatcher
-	v.dDot = caution.Panel().W(8).H(8).Radius(4).Anchor(caution.A{Left: px(20), Top: px(dMsgPad + (dMsgLine-8)/2)})
-	v.dLine = linkText(nil, v.openLink).ClickThrough().FontSize(12).Color("$inkDim").Anchor(caution.A{Left: px(dMsgLeft), Right: px(16), Top: px(dMsgPad)})
-	v.dPick = caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Open the dispatcher conversation").OnPick(func(_, _ float64, _ *caution.Node) { v.openFocus(d) })
-	v.dMsg = caution.Panel().Dock("bottom").H(0).Bg("$titlebar").Clips().Kids(
-		caution.Panel().H(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}),
-		v.dDot, v.dPick, v.dLine)
-	v.dActions = caution.HStack().Gap(6).Align("center")
+	v.disp.stateMark = caution.Panel().Width(8).Height(8).Radius(4).Anchor(caution.A{Left: px(20), Top: px(dMsgPad + (dMsgLine-8)/2)})
+	v.disp.line = linkText(nil, v.openLink).ClickThrough().FontSize(12).Color("$inkDim").Anchor(caution.A{Left: px(dMsgLeft), Right: px(16), Top: px(dMsgPad)})
+	v.disp.pick = caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Open the dispatcher conversation").OnPick(func(_, _ float64, _ caution.Node) { v.openFocus(d) })
+	v.disp.msg = caution.Panel().Dock("bottom").Height(0).Bg("$titlebar").Clips().Kids(
+		caution.Panel().Height(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}),
+		v.disp.stateMark, v.disp.pick, v.disp.line)
+	v.disp.actions = caution.HStack().Gap(6).Align("center")
 	if v.s != nil {
 		v.fitConsole(v.s.Viewport())
 	}
-	v.cmd = caution.Textarea("").Rows(2).MaxRows(4).EnterSends().Placeholder("Ask the dispatcher to start, steer or report on sessions, or to run a goal as a swarm")
+	v.cmd = caution.TextArea("").Rows(2).MaxRows(4).EnterSends().Placeholder("Ask the dispatcher to start, steer or report on sessions, or to run a goal as a swarm")
 	v.barH = consoleH
 	v.cmd.OnHeight(func(h float64) {
 		v.barH = h + barPad
-		v.console.H(v.barH)
+		v.console.Height(v.barH)
 	})
 	v.cmd.OnInput(func(s string) {
 		v.barPick.input(s)
@@ -500,23 +573,23 @@ func (v *View) buildConsole() *caution.Node {
 	v.cmd.OnSubmit(v.submitBar)
 	v.cmd.OnLargePaste(v.largePaste(d))
 	v.barPick = newBarPicker(v)
-	return caution.Panel().Dock("bottom").H(v.barH).Bg("$titlebar").Clips().Kids(
-		caution.Panel().H(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}),
+	return caution.Panel().Dock("bottom").Height(v.barH).Bg("$titlebar").Clips().Kids(
+		caution.Panel().Height(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}),
 		caution.HStack().Gap(10).Align("center").Anchor(caution.A{Left: px(16), Right: px(16), CenterY: px(0)}).Kids(
-			icon(icSparkles, 16, "$accent"), v.cmd.Fill(1), kbd(platform.ModLabel+"L"), v.dActions,
+			icon(icSparkles, 16, "$accent"), v.cmd.Base().Grow(1), kbd(platform.ModLabel+"L"), v.disp.actions,
 			caution.Button("Send").Primary().OnClick(func() {
 				v.submitBar(valueOf(v.cmd))
-				v.cmd.Focus()
+				v.cmd.Base().Focus()
 			})),
 	)
 }
 
-func shortcutsHint(open func()) *caution.Node {
-	return caution.Panel().W(textW("Shortcuts", 11, false)+kbdW("?")+22).H(24).Radius(6).Kids(
+func shortcutsHint(open func()) *caution.PanelNode {
+	return caution.Panel().Width(textW("Shortcuts", 11, false)+kbdW("?")+22).Height(24).Radius(6).Kids(
 		caution.HStack().Gap(5).Align("center").Anchor(caution.A{Left: px(6), CenterY: px(0)}).Kids(
 			kbd("?"), caution.Label("Shortcuts").FontSize(11).Color("$inkFaint")),
 		caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Every keyboard shortcut").
-			OnPick(func(_, _ float64, _ *caution.Node) { open() }),
+			OnPick(func(_, _ float64, _ caution.Node) { open() }),
 	)
 }
 
@@ -549,7 +622,7 @@ func (v *View) keepBarDraft() {
 	v.hub.SetBarDraft(Draft{Text: valueOf(v.cmd), Images: v.cmdTray.imgs})
 }
 
-func caretToEnd(n *caution.Node) {
+func caretToEnd(n *caution.TextAreaNode) {
 	if t := valueOf(n); t != "" {
 		n.SetValueNow(t)
 	}
@@ -564,15 +637,15 @@ func (v *View) restoreBarDraft() {
 }
 
 func (v *View) fitConsole(w, _ float64) {
-	v.dWidth = w - dMsgLeft - 16
+	v.disp.width = w - dMsgLeft - 16
 	v.drawDispatcherLine()
 }
 
 func (v *View) drawDispatcherLine() {
-	lines := dispatcherLines(v.dText, v.dWidth)
-	v.dMsgH = 2*dMsgPad + float64(len(lines))*dMsgLine
-	v.dLine.SetSpans(reflowSpans(v.dSpans, strings.Join(lines, "\n"))...)
-	v.dMsg.H(v.dMsgH)
+	lines := dispatcherLines(v.disp.text, v.disp.width)
+	v.disp.msgH = 2*dMsgPad + float64(len(lines))*dMsgLine
+	v.disp.lineSent.set(v.disp.line, reflowSpans(v.disp.spans, strings.Join(lines, "\n")))
+	v.disp.msg.Height(v.disp.msgH)
 }
 
 func dispatcherLines(text string, width float64) []string {
@@ -604,30 +677,22 @@ func (v *View) focusCommand() {
 	}
 	v.closeFocus()
 	v.closeDialog()
-	v.cmd.Focus()
+	v.cmd.Base().Focus()
 }
 
-func (v *View) updateDispatcher(s Snapshot) {
+func (v *View) updateDispatcher(s Status) {
 	tok := "$" + stateToken(s.State)
-	v.dDot.Bg(tok)
+	v.disp.stateMark.Bg(tok)
 	line, color := "Dispatcher is idle", "$inkFaint"
 	var reply []caution.Span
-	for i := len(s.Entries) - 1; i >= 0; i-- {
-		e := s.Entries[i]
-		if e.Kind == EntryAssistant {
-			reply = markdownSpans(e.Text)
-			line, color = spanText(reply), "$inkDim"
-			break
-		}
-		if e.Kind == EntryWidget {
-			line, color = "Dispatcher shows a "+e.Widget.Kind, "$inkDim"
-			if e.Widget.Title != "" {
-				line += ": " + e.Widget.Title
-			}
-			break
-		}
-		if e.Kind == EntryUser {
-			break
+	switch out := s.Latest; out.Kind {
+	case EntryAssistant:
+		reply = markdownSpans(out.Text)
+		line, color = spanText(reply), "$inkDim"
+	case EntryWidget:
+		line, color = "Dispatcher shows a "+out.Text, "$inkDim"
+		if out.Title != "" {
+			line += ": " + out.Title
 		}
 	}
 	if s.State == Working || s.State == Starting {
@@ -645,35 +710,35 @@ func (v *View) updateDispatcher(s Snapshot) {
 	if n := len(s.Queued); n > 0 {
 		reply = append(plainSpans(fmt.Sprintf("%d pending  ·  ", n)), reply...)
 	}
-	v.dSpans = collapseSpans(reply)
-	v.dText = spanText(v.dSpans)
-	v.dLine.SetColor(color)
+	v.disp.spans = collapseSpans(reply)
+	v.disp.text = spanText(v.disp.spans)
+	v.disp.line.Color(color)
 	v.drawDispatcherLine()
 
 	key := ""
 	if len(s.Pending) > 0 {
 		key = s.Pending[0].ReqID
 	}
-	if key != v.dPend || s.State != v.dState0 {
-		v.dPend, v.dState0 = key, s.State
-		v.dActions.Clear()
+	if key != v.disp.pendKey || s.State != v.disp.lastState {
+		v.disp.pendKey, v.disp.lastState = key, s.State
+		v.disp.actions.Clear()
 		d := v.hub.Dispatcher
 		if key != "" {
 			p := s.Pending[0]
 			code, isScript := p.Input["script"].(string)
 			isScript = isScript && p.Tool == "save_script"
 			if isScript {
-				v.dActions.Add(caution.Button("Show script").OnClick(func() { v.showScriptAsk(d, p, code) }))
+				v.disp.actions.Add(caution.Button("Show script").OnClick(func() { v.showScriptAsk(d, p, code) }))
 			}
-			v.dActions.Add(caution.Button("Deny").OnClick(func() { d.Answer(p.ReqID, false, false, nil) }))
-			v.dActions.Add(caution.Button("Allow").Primary().OnClick(func() { d.Answer(p.ReqID, true, false, nil) }))
+			v.disp.actions.Add(caution.Button("Deny").OnClick(func() { d.Answer(p.ReqID, false, false, nil) }))
+			v.disp.actions.Add(caution.Button("Allow").Primary().OnClick(func() { d.Answer(p.ReqID, true, false, nil) }))
 			if isScript && v.scriptAsked != p.ReqID {
 				v.scriptAsked = p.ReqID
 				v.showScriptAsk(d, p, code)
 			}
 		}
 		if s.State == Working || s.State == Starting {
-			v.dActions.Add(caution.Button("Interrupt").Tip("Interrupt the dispatcher").OnClick(d.Interrupt))
+			v.disp.actions.Add(caution.Button("Interrupt").Tip("Interrupt the dispatcher").OnClick(d.Interrupt))
 		}
 	}
 }
@@ -692,20 +757,20 @@ func colsFor(w, _ float64) int {
 func gridCols(n int) []caution.GridCol {
 	cols := make([]caution.GridCol, n)
 	for i := range cols {
-		cols[i] = caution.GridCol{Weight: 1, Align: "stretch"}
+		cols[i] = caution.GridCol{Grow: 1, Align: "stretch"}
 	}
 	return cols
 }
 
 func (v *View) syncEmpty() {
-	if len(v.order) == 0 && v.empty.Parent() == nil {
+	if len(v.order) == 0 && v.start.shown.Parent() == nil {
 		v.wall.Remove()
-		v.field.Insert(1, v.empty)
+		v.field.Insert(1, v.start.shown)
 		if later := v.later(); later != nil {
 			later(0, v.fitEmpty)
 		}
-	} else if len(v.order) > 0 && v.empty.Parent() != nil {
-		v.empty.Remove()
+	} else if len(v.order) > 0 && v.start.shown.Parent() != nil {
+		v.start.shown.Remove()
 		v.field.Insert(1, v.wall)
 	}
 }
@@ -714,7 +779,7 @@ func (v *View) addTile(a *Agent) {
 	t := newTile(v, a)
 	v.tiles[a] = t
 	v.order = append(v.order, a)
-	t.update(a.Snapshot())
+	t.update(a.Status())
 }
 
 func (v *View) agentAdded(a *Agent) {
@@ -732,6 +797,10 @@ func (v *View) agentAdded(a *Agent) {
 func (v *View) agentRemoved(a *Agent) {
 	v.s.Update(func() {
 		v.dropTerm(a)
+		delete(v.rows, a)
+		delete(v.prSeen, a)
+		delete(v.arch.left, a)
+		delete(v.arch.checked, a)
 		if v.removeTile(a) {
 			v.syncEmpty()
 			v.refreshSummary()
@@ -766,19 +835,40 @@ func (v *View) removeTile(a *Agent) bool {
 	return true
 }
 
+var frameGap = 16 * time.Millisecond
+
 func (v *View) agentChanged(a *Agent) {
-	snap := a.Snapshot()
+	v.frame.mu.Lock()
+	if !slices.Contains(v.frame.agents, a) {
+		v.frame.agents = append(v.frame.agents, a)
+	}
+	due := v.frame.due
+	v.frame.due = true
+	wait := frameGap - time.Since(v.frame.at)
+	v.frame.mu.Unlock()
+	switch {
+	case due:
+	case frameGap <= 0:
+		v.showChanged()
+	default:
+		time.AfterFunc(max(0, wait), v.showChanged)
+	}
+}
+
+func (v *View) showChanged() {
+	v.showMu.Lock()
+	defer v.showMu.Unlock()
+	v.frame.mu.Lock()
+	list := v.frame.agents
+	v.frame.agents, v.frame.due, v.frame.at = nil, false, time.Now()
+	v.frame.mu.Unlock()
+	snaps := make([]Status, len(list))
+	for i, a := range list {
+		snaps[i] = a.Status()
+	}
 	v.s.Update(func() {
-		if a == v.hub.Dispatcher {
-			v.updateDispatcher(snap)
-		}
-		v.updateTile(a, snap)
-		v.finishChanged(a, snap)
-		if v.focus != nil {
-			v.updateRow(a, snap)
-			if v.focus.a == a {
-				v.focus.update(snap)
-			}
+		for i, a := range list {
+			v.showAgent(a, snaps[i])
 		}
 		v.refreshSummary()
 		v.refreshUI()
@@ -786,7 +876,21 @@ func (v *View) agentChanged(a *Agent) {
 	})
 }
 
-func (v *View) updateTile(a *Agent, snap Snapshot) {
+func (v *View) showAgent(a *Agent, snap Status) {
+	if a == v.hub.Dispatcher {
+		v.updateDispatcher(snap)
+	}
+	v.updateTile(a, snap)
+	v.finishChanged(a, snap)
+	if v.focus != nil {
+		v.updateRow(a, snap)
+		if v.focus.a == a {
+			v.focus.update(a.Snapshot())
+		}
+	}
+}
+
+func (v *View) updateTile(a *Agent, snap Status) {
 	t := v.tiles[a]
 	if t == nil {
 		return
@@ -842,21 +946,21 @@ func (v *View) applyTheme(set Settings) {
 	for _, t := range v.tiles {
 		t.restyle()
 		t.needLook()
-		t.statusFX.retint(set)
+		t.statusThinking.retint(set)
 		t.icon.retint(set)
 		t.miniIcon.retint(set)
 	}
 	for _, r := range v.rows {
-		r.lineFX.retint(set)
+		r.lineThinking.retint(set)
 		r.icon.retint(set)
 	}
-	if v.cleanIcon != nil {
-		v.cleanIcon.retint(set)
+	if v.clean.icon != nil {
+		v.clean.icon.retint(set)
 	}
 	if f := v.focus; f != nil {
 		f.restyle()
-		f.activityFX.retint(set)
-		f.icon.retint(set)
+		f.activityThinking.retint(set)
+		f.head.icon.retint(set)
 		for _, sh := range f.shown {
 			if sh.mark != nil {
 				sh.mark.retint(set)
@@ -871,8 +975,10 @@ func (v *View) refreshSummary() {
 	v.checkCleanup()
 	v.checkRecaps()
 	if !v.sample {
-		v.winTitle = windowTitle(count["need"])
-		v.s.SetTitle(v.winTitle)
+		if title := windowTitle(count["need"]); title != v.winTitle {
+			v.winTitle = title
+			v.s.SetTitle(title)
+		}
 		v.syncMenuBar()
 	}
 	v.syncProjects()
@@ -919,12 +1025,12 @@ func (v *View) showTotals() map[string]int {
 		} else if k == "need" {
 			c = "$stNeed"
 		}
-		v.stats[k].SetText(fmt.Sprint(count[k])).SetColor(c)
+		v.stats[k].SetText(fmt.Sprint(count[k])).Color(c)
 	}
 	spent := cost.String()
-	v.spentW = math.Ceil(drawnW(spent, 22, gfx.FontOpts{Weight: 650}))
-	v.stats["spent"].SetText(spent).SetColor(map[bool]string{true: "$ink", false: "$inkFaint"}[cost.known > 0])
-	v.spentStat.W(max(statW, v.spentW))
+	v.spentW = math.Ceil(drawnW(spent, 22, caution.TextOpts{Weight: 650}))
+	v.stats["spent"].SetText(spent).Color(map[bool]string{true: "$ink", false: "$inkFaint"}[cost.known > 0])
+	v.spentStat.Width(max(statW, v.spentW))
 	setKid(v.statsRow, v.spentStat, !cost.unknown())
 	spans := compactCounts(count)
 	if !cost.unknown() {
@@ -937,14 +1043,16 @@ func (v *View) showTotals() map[string]int {
 	for _, sp := range spans {
 		v.compactW += spacedTextW(sp.Text, 12)
 	}
-	v.compact.SetSpans(spans...)
+	v.compactSent.set(v.compact, spans)
 	return count
 }
 
 func (v *View) tick() {
 	v.checkNews()
 	for _, t := range v.tiles {
-		t.tickClock()
+		if t.state == Working || t.state == Starting || t.state == NeedsYou {
+			t.tickClock()
+		}
 	}
 	if v.focus != nil {
 		v.focus.tickClock()
@@ -967,14 +1075,36 @@ func (v *View) closeDialog() {
 	v.syncIdle()
 }
 
-func (v *View) showDialog(d *caution.Node) {
+func (v *View) showDialog(d *caution.DialogNode) {
 	if v.dialog != nil {
 		d.NoFade()
 	}
 	v.closeDialog()
 	v.dialog = d.OnDismiss(v.closeDialog)
 	v.body.Add(d)
+	v.fitDialog()
 	v.syncIdle()
+}
+
+func (v *View) fitDialog() {
+	switch {
+	case v.dialog == nil:
+	case v.bar != nil && v.bar.open():
+		v.bar.size()
+	default:
+		v.dialog.Anchor(caution.A{Left: px(0), Right: px(0), Top: px(v.bodyTop()), Bottom: px(0)})
+	}
+}
+
+func (v *View) bodyTop() float64 {
+	top := 0.0
+	for _, n := range []*caution.PanelNode{v.header, v.uiBar, v.rule} {
+		if n != nil && n.Parent() != nil {
+			h, _ := n.Prop("height").(float64)
+			top += h
+		}
+	}
+	return top
 }
 
 var (
@@ -1001,7 +1131,7 @@ func indexOf(xs []string, x string) int {
 }
 
 func (v *View) openRename(a *Agent) {
-	field := caution.TextField(a.Snapshot().Meta.Title)
+	field := caution.TextField(a.meta().Title)
 	save := func(s string) {
 		if s = strings.TrimSpace(s); s != "" {
 			v.hub.Rename(a, s)
@@ -1021,7 +1151,7 @@ func (v *View) openRename(a *Agent) {
 	field.Focus()
 }
 
-func valueOf(n *caution.Node) string {
+func valueOf(n caution.Node) string {
 	s, _ := n.Prop("value").(string)
 	return s
 }
@@ -1044,17 +1174,17 @@ func (v *View) updateChanged() {
 }
 
 func (v *View) drawUpdate() {
-	v.updateBox.Clear()
-	v.updateLabel, v.updateTip = "", ""
+	v.update.box.Clear()
+	v.update.label, v.update.tip = "", ""
 	if v.hub.restarting.Load() {
-		v.updateLabel = "Restarting…"
-		v.updateBox.Add(caution.Button(v.updateLabel).SetDisabled(true))
+		v.update.label = "Restarting…"
+		v.update.box.Add(caution.Button(v.update.label).Disabled(true))
 	} else if tag := v.hub.UpdateReady(); tag != "" && v.hub.idleRestart.Load() {
-		v.updateLabel = "Restarts when idle"
-		v.updateBox.Add(caution.Button(v.updateLabel).Tip("Restarts into " + strings.TrimPrefix(tag, "v") + " once every session is idle").OnClick(v.restartToUpdate))
+		v.update.label = "Restarts when idle"
+		v.update.box.Add(caution.Button(v.update.label).Tip("Restarts into " + strings.TrimPrefix(tag, "v") + " once every session is idle").OnClick(v.restartToUpdate))
 	} else if tag != "" {
-		v.updateTip = "Update " + strings.TrimPrefix(tag, "v") + " is ready"
-		v.updatePick.Tip(v.updateTip)
+		v.update.tip = "Update " + strings.TrimPrefix(tag, "v") + " is ready"
+		v.update.pick.Tip(v.update.tip)
 	}
 	if v.header != nil {
 		v.fitHeader()
@@ -1068,9 +1198,12 @@ type updateRun struct {
 	tag                    string
 	ready                  bool
 	err                    error
-	dlg, bar, pctLabel     *caution.Node
-	box, ctl               *caution.Node
-	readyDlg, restartBtn   *caution.Node
+	dlg                    *caution.DialogNode
+	bar                    *caution.ProgressNode
+	pctLabel               *caution.LabelNode
+	box, ctl               *caution.StackNode
+	readyDlg               *caution.DialogNode
+	restartBtn             *caution.ButtonNode
 }
 
 func (v *View) checkForUpdates()       { v.runUpdate(false, false) }
@@ -1079,7 +1212,7 @@ func (v *View) downloadUpdate()        { v.runUpdate(false, true) }
 func (v *View) downloadUpdateInline()  { v.runUpdate(true, true) }
 
 func (v *View) runUpdate(inline, download bool) {
-	u := &v.upd
+	u := &v.update.run
 	u.inline = inline
 	if !u.busy {
 		u.busy, u.download, u.pct, u.tag, u.ready, u.err = true, download, -1, "", false, nil
@@ -1111,7 +1244,7 @@ func (v *View) runUpdate(inline, download bool) {
 
 func (v *View) updateProgress(tag string, got, total int64) {
 	v.s.Update(func() {
-		u := &v.upd
+		u := &v.update.run
 		if !u.busy {
 			return
 		}
@@ -1130,7 +1263,7 @@ func (v *View) updateProgress(tag string, got, total int64) {
 			u.title = title
 			v.showUpdateDialog()
 		case u.bar != nil:
-			u.bar.SetProp("value", u.pct)
+			u.bar.SetValue(u.pct)
 			u.pctLabel.SetText(percent(u.pct))
 		}
 	})
@@ -1139,7 +1272,7 @@ func (v *View) updateProgress(tag string, got, total int64) {
 func percent(f float64) string { return fmt.Sprintf("%d%%", int(f*100)) }
 
 func (v *View) showUpdateDialog() {
-	u := &v.upd
+	u := &v.update.run
 	u.bar, u.pctLabel = nil, nil
 	d := caution.Dialog(u.title).CardSize(460, 130)
 	if u.pct >= 0 {
@@ -1154,7 +1287,7 @@ func (v *View) showUpdateDialog() {
 }
 
 func (v *View) finishUpdate(tag string, ready bool, err error) {
-	u := &v.upd
+	u := &v.update.run
 	u.busy, u.tag, u.ready, u.err = false, tag, ready, err
 	if u.inline {
 		v.drawUpdateInline()
@@ -1185,7 +1318,7 @@ func (v *View) finishUpdate(tag string, ready bool, err error) {
 }
 
 func (v *View) updateInlineText() string {
-	u := &v.upd
+	u := &v.update.run
 	next := strings.TrimPrefix(u.tag, "v")
 	switch {
 	case u.busy && u.pct >= 0:
@@ -1207,7 +1340,7 @@ func (v *View) updateInlineText() string {
 }
 
 func (v *View) drawUpdateInline() {
-	u := &v.upd
+	u := &v.update.run
 	if u.box == nil || u.ctl == nil {
 		return
 	}
@@ -1221,7 +1354,7 @@ func (v *View) drawUpdateInline() {
 		u.box.Add(caution.Label(s).FontSize(12).Color("$inkDim").Wrap())
 	}
 	if u.busy && u.pct >= 0 {
-		u.box.Add(caution.Progress(u.pct).W(160))
+		u.box.Add(caution.Progress(u.pct).Width(160))
 	}
 	switch {
 	case u.busy || u.err != nil || u.tag == "":
@@ -1233,23 +1366,23 @@ func (v *View) drawUpdateInline() {
 	u.ctl.Add(caution.Button("Check now").OnClick(v.checkForUpdatesInline))
 }
 
-func (v *View) restartButton(tag string) *caution.Node {
+func (v *View) restartButton(tag string) *caution.ButtonNode {
 	b := caution.Button("Restart").Primary().OnClick(func() { v.confirmRestart(tag) })
 	if v.hub.restarting.Load() {
-		b.SetLabel("Restarting…").SetDisabled(true)
+		b.SetLabel("Restarting…").Disabled(true)
 	}
 	return b
 }
 
 func (v *View) syncUpdateRestart() {
-	u := &v.upd
+	u := &v.update.run
 	if u.restartBtn == nil || v.dialog == nil || v.dialog != u.readyDlg {
 		return
 	}
 	if v.hub.restarting.Load() {
-		u.restartBtn.SetLabel("Restarting…").SetDisabled(true)
+		u.restartBtn.SetLabel("Restarting…").Disabled(true)
 	} else {
-		u.restartBtn.SetLabel("Restart").SetDisabled(false)
+		u.restartBtn.SetLabel("Restart").Disabled(false)
 	}
 }
 
@@ -1273,9 +1406,9 @@ func sentence(err error) string {
 	return strings.ToUpper(s[:1]) + s[1:] + "."
 }
 
-func (v *View) updateDialog(title, body string, buttons ...*caution.Node) {
+func (v *View) updateDialog(title, body string, buttons ...caution.Node) {
 	if len(buttons) == 0 && body != "" {
-		buttons = []*caution.Node{caution.Button("OK").Primary().OnClick(v.closeDialog)}
+		buttons = []caution.Node{caution.Button("OK").Primary().OnClick(v.closeDialog)}
 	}
 	h := 110.0
 	if body != "" {
@@ -1300,7 +1433,7 @@ func (v *View) confirmRestart(tag string) {
 	}
 	names := v.hub.midTurn()
 	if len(names) == 0 && !v.hub.restartBusy() {
-		if v.dialog == nil || v.dialog != v.upd.readyDlg {
+		if v.dialog == nil || v.dialog != v.update.run.readyDlg {
 			v.closeDialog()
 		}
 		go v.restartNow()

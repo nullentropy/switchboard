@@ -48,7 +48,7 @@ func dispatcherTurn(t *testing.T, d *Agent, text string) {
 	waitFor(t, d, "dispatcher turn end", func(s Snapshot) bool { return s.State == Done })
 }
 
-func TestTheDispatcherModelSurvivesARestart(t *testing.T) {
+func TestDispatcherModelPersists(t *testing.T) {
 	path := filepath.Join(settledDir(t), "state.json")
 	h := newHub(nil, path)
 	h.SetDispatcherModel("heart-of-gold")
@@ -61,7 +61,7 @@ func TestTheDispatcherModelSurvivesARestart(t *testing.T) {
 	}
 }
 
-func TestSettingsOffersDefaultAndTheClaudeModelsForTheDispatcher(t *testing.T) {
+func TestSettingsOffersClaudeModels(t *testing.T) {
 	h := newHub(nil, "")
 	h.claudeModels = []string{"deep-thought", "heart-of-gold"}
 	h.settings.Provider = "codex"
@@ -83,7 +83,7 @@ func TestSettingsOffersDefaultAndTheClaudeModelsForTheDispatcher(t *testing.T) {
 	}
 }
 
-func TestTheDispatcherUsesANewModelFromItsNextTurnAndKeepsItsConversation(t *testing.T) {
+func TestNewModelFromNextTurn(t *testing.T) {
 	h, launches := fakeDispatcherHub(t)
 	d := h.Dispatcher
 	dispatcherTurn(t, d, "what is the answer")
@@ -106,7 +106,7 @@ func TestTheDispatcherUsesANewModelFromItsNextTurnAndKeepsItsConversation(t *tes
 	}
 }
 
-func TestChangingTheDispatcherModelMidTurnWaitsForTheTurnToEnd(t *testing.T) {
+func TestModelChangeWaitsForTurn(t *testing.T) {
 	h, launches := fakeDispatcherHub(t)
 	d := h.Dispatcher
 	go d.Send("build the hyperspace bypass")

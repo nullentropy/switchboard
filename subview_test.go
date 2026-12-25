@@ -50,7 +50,7 @@ func TestSubTail(t *testing.T) {
 	}
 }
 
-func TestSubViewReplaysASidechainTranscript(t *testing.T) {
+func TestSubViewSidechainReplay(t *testing.T) {
 	sv := &subView{shadow: &Agent{hub: &Hub{}, toolIdx: map[string]int{}}}
 	sv.apply([][]byte{
 		[]byte(`{"isSidechain":true,"type":"user","message":{"role":"user","content":"Find the answer"}}`),

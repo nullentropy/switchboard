@@ -1,16 +1,18 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"switchboard/driver"
 	"testing"
 )
 
 func wallSession(t *testing.T, h *Hub, m Meta) *Agent {
 	t.Helper()
-	m.ID = newID()
+	m.ID = driver.NewID()
 	a := newAgent(h, m)
 	h.mu.Lock()
 	h.agents = append(h.agents, a)
@@ -27,7 +29,7 @@ func onWall(h *Hub, a *Agent) bool {
 	return false
 }
 
-func TestTheDispatcherRemovesAStoppedSessionAndRefusesOthers(t *testing.T) {
+func TestDispatcherRemovesStopped(t *testing.T) {
 	path := filepath.Join(settledDir(t), "state.json")
 	h := newHub(map[string]string{}, path)
 	m := &mcpServer{hub: h}
@@ -57,7 +59,7 @@ func TestTheDispatcherRemovesAStoppedSessionAndRefusesOthers(t *testing.T) {
 	}
 }
 
-func TestRemovingAWorktreeSessionDropsACleanWorktreeAndRefusesOneWithWork(t *testing.T) {
+func TestRemoveWorktreeSessionRules(t *testing.T) {
 	dir := testRepo(t)
 	home := t.TempDir()
 	h := newHub(map[string]string{}, filepath.Join(settledDir(t), "state.json"))
@@ -132,7 +134,7 @@ func TestBatchRemove(t *testing.T) {
 	}
 }
 
-func TestTheDispatcherAloneListsAndCallsTheInterfaceTools(t *testing.T) {
+func TestOnlyDispatcherCallsUITools(t *testing.T) {
 	w, m := uiToolsFixture(t)
 	m.base, m.disp, m.tokens, m.byAgent = "http://x/mcp/", "disp", map[string]*Agent{}, map[*Agent]string{}
 	w.h.mcp = m
@@ -177,4 +179,20 @@ func TestTheDispatcherAloneListsAndCallsTheInterfaceTools(t *testing.T) {
 	if len(w.h.Settings().Interfaces) != 0 {
 		t.Fatal("a session's call saved an interface")
 	}
+}
+
+func (m *mcpServer) sessionURL(a *Agent) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	tok, ok := m.byAgent[a]
+	if !ok {
+		tok = newToken()
+		m.byAgent[a] = tok
+		m.tokens[tok] = a
+	}
+	return m.base + tok
+}
+
+func (m *mcpServer) call(name string, args map[string]any) (string, error) {
+	return m.callCtx(context.Background(), name, args)
 }

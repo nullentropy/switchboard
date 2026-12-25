@@ -32,14 +32,13 @@ func (v *View) toast(text string) {
 	for _, l := range lines {
 		w = max(w, min(toastMaxW, textW(l.text, 13, false)*1.05+2*toastPadX+toastHang))
 	}
-	var n *caution.Node
+	var n *caution.PanelNode
 	gone := func() {
 		if n.Parent() == v.toastBox {
 			n.Remove()
 		}
 	}
-	// one label per measured line so the box height matches what is drawn
-	var kids []*caution.Node
+	var kids []caution.Node
 	for i, l := range lines {
 		x := toastPadX
 		if l.hang {
@@ -47,8 +46,8 @@ func (v *View) toast(text string) {
 		}
 		kids = append(kids, caution.Label(l.text).FontSize(13).Color("$ink").Anchor(caution.A{Left: px(x), Top: px(10 + float64(i)*toastLineH)}))
 	}
-	kids = append(kids, caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { gone() }))
-	n = caution.Panel().W(w).H(float64(len(lines))*toastLineH+20).Bg("$panel").Radius(8).Border("$edge", 1).
+	kids = append(kids, caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { gone() }))
+	n = caution.Panel().Width(w).Height(float64(len(lines))*toastLineH+20).Bg("$panel").Radius(8).Border("$edge", 1).
 		Shadow(18, 0, 6, "#00000040").FadeIn(150 * time.Millisecond).Kids(kids...)
 	head, _ := v.header.Prop("height").(float64)
 	bar, _ := v.uiBar.Prop("height").(float64)

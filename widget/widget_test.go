@@ -15,7 +15,7 @@ func widgetArgs(t *testing.T, js string) map[string]any {
 	return m
 }
 
-func TestShowWidgetRefusesInputOutsideTheSchemaAndLimits(t *testing.T) {
+func TestShowWidgetRefusesBadInput(t *testing.T) {
 	rows := make([]string, MaxRows+1)
 	for i := range rows {
 		rows[i] = `{"cells":["x"]}`
@@ -57,7 +57,7 @@ func TestShowWidgetRefusesInputOutsideTheSchemaAndLimits(t *testing.T) {
 	}
 }
 
-func TestShaderWidgetRefusesPreprocessorLines(t *testing.T) {
+func TestShaderRefusesPreprocessor(t *testing.T) {
 	shader := func(frag string) map[string]any {
 		return map[string]any{"kind": "shader", "shader": map[string]any{"frag": frag}}
 	}

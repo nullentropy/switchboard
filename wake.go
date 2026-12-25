@@ -10,15 +10,31 @@ import (
 	"time"
 )
 
+const wakeTick = 5 * time.Second
+
+type wakeWatch struct {
+	last  time.Time
+	addrs []string
+	known bool
+}
+
+func (w *wakeWatch) step(now time.Time, remote bool, read func() []string) bool {
+	woke := slept(w.last, now, wakeTick)
+	w.last = now
+	if !remote {
+		w.known = false
+		return false
+	}
+	cur := read()
+	moved := w.known && !slices.Equal(cur, w.addrs)
+	w.addrs, w.known = cur, true
+	return woke || moved
+}
+
 func (h *Hub) watchWake() {
-	const tick = 5 * time.Second
-	last, addrs := time.Now(), localAddrs()
-	for range time.Tick(tick) {
-		now, cur := time.Now(), localAddrs()
-		woke := slept(last, now, tick)
-		moved := !slices.Equal(cur, addrs)
-		last, addrs = now, cur
-		if woke || moved {
+	w := wakeWatch{last: time.Now()}
+	for range time.Tick(wakeTick) {
+		if w.step(time.Now(), hosts.remote(), localAddrs) {
 			h.reconnectAll()
 		}
 	}

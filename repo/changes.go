@@ -22,6 +22,12 @@ type Patch struct {
 	Text  []byte        `json:"text,omitempty"`
 	Cut   bool          `json:"cut,omitempty"`
 	Took  time.Duration `json:"took,omitempty"`
+	Same  bool          `json:"-"`
+}
+
+type Known struct {
+	Tree       string
+	From, Have string
 }
 
 func FirstCheckpoint(checkpoints []string) string {
@@ -113,7 +119,7 @@ func (d Direct) upstreamSegments(top, up, from, now string) [][2]string {
 	return append(segs, [2]string{at, now})
 }
 
-func (d Direct) prepare(dir string, checkpoints []string) (Patch, []string, error) {
+func (d Direct) prepare(dir string, checkpoints []string, k Known) (Patch, []string, error) {
 	top, err := d.Git(dir, nil, "rev-parse", "--show-toplevel")
 	if err != nil || top == "" {
 		return Patch{NoGit: true}, nil, nil
@@ -122,20 +128,27 @@ func (d Direct) prepare(dir string, checkpoints []string) (Patch, []string, erro
 	if from == "" {
 		return Patch{Top: top}, nil, nil
 	}
-	tree, err := d.snapshotTree(top)
-	if err != nil {
-		return Patch{Top: top}, nil, err
+	tree := k.Tree
+	if tree == "" {
+		if tree, err = d.snapshotTree(top); err != nil {
+			return Patch{Top: top}, nil, err
+		}
+	}
+	p := Patch{Top: top, Base: FirstCheckpoint(checkpoints), From: from, Tree: tree}
+	if k.Have != "" && k.From == from && k.Have == tree {
+		p.Same = true
+		return p, nil, nil
 	}
 	argv := []string{"git", "-C", top, "-c", "core.quotepath=off", "diff", "-M", "--no-color", "--no-ext-diff",
 		"--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", from, tree}
-	return Patch{Top: top, Base: FirstCheckpoint(checkpoints), From: from, Tree: tree}, argv, nil
+	return p, argv, nil
 }
 
 const LineClip = 4096
 
 func (d Direct) Changes(dir string, checkpoints []string, max int) (Patch, error) {
 	start := time.Now()
-	p, argv, err := d.prepare(dir, checkpoints)
+	p, argv, err := d.prepare(dir, checkpoints, Known{})
 	if err != nil || argv == nil {
 		return p, err
 	}
@@ -166,9 +179,9 @@ func clipLines(b []byte, n int) []byte {
 	return out
 }
 
-func (d Direct) ChangesStream(dir string, checkpoints []string, read func(io.Reader)) (Patch, error) {
+func (d Direct) ChangesStream(dir string, checkpoints []string, k Known, read func(io.Reader)) (Patch, error) {
 	start := time.Now()
-	p, argv, err := d.prepare(dir, checkpoints)
+	p, argv, err := d.prepare(dir, checkpoints, k)
 	if err != nil || argv == nil {
 		return p, err
 	}

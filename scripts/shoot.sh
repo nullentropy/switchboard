@@ -27,13 +27,14 @@ t0=$(ms)
 trap 'kill $pid 2>/dev/null; pkill -f "$bin/tokenproxy"; rm -rf "$bin"' EXIT
 # -addr only accepts connections carrying the token the server prints, and term can't send it, so term goes through tokenproxy.
 signin() {
-	t=""
+	t="" fp=""
 	for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-		t=$(grep -o "http://127.0.0.1:$1/?token=[0-9a-f]*" "$out/server.log" | tail -1)
-		[ -n "$t" ] && break
+		t=$(grep -o "https://127.0.0.1:$1/?token=[0-9a-f]*" "$out/server.log" | tail -1)
+		fp=$(awk -v at="https://127.0.0.1:$1/" 'index($0, at) { seen = 1; next } seen && /fingerprint/ { print $NF; exit }' "$out/server.log")
+		[ -n "$t" ] && [ -n "$fp" ] && break
 		sleep 0.2
 	done
-	"$bin/tokenproxy" -listen "127.0.0.1:$(($1 + 100))" -target "$t" 2>>"$out/server.log" &
+	"$bin/tokenproxy" -listen "127.0.0.1:$(($1 + 100))" -target "$t" -fingerprint "$fp" 2>>"$out/server.log" &
 	sleep 0.3
 	url="ws://127.0.0.1:$(($1 + 100))/ws"
 }

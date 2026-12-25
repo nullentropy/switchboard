@@ -24,17 +24,17 @@ const (
 	interSpaceEm = 0.33
 )
 
-func brandMark() *caution.Node {
+func brandMark() *caution.PanelNode {
 	const gap = 1.5
 	t := (brandIconW - gap) / 2
-	tile := func(x, y float64, bg string) *caution.Node {
-		return caution.Panel().W(t).H(t).Radius(2).Bg(bg).Anchor(caution.A{Left: px(x), Top: px(y)})
+	tile := func(x, y float64, bg string) *caution.PanelNode {
+		return caution.Panel().Width(t).Height(t).Radius(2).Bg(bg).Anchor(caution.A{Left: px(x), Top: px(y)})
 	}
 	dark := tile(t+gap, t+gap, "$edge").Kids(
-		caution.Panel().W(5).H(1).Radius(0.5).Bg("$accent").Anchor(caution.A{Left: px(1.5), Top: px(3)}),
-		caution.Panel().W(3).H(1).Radius(0.5).Bg("$inkFaint").Anchor(caution.A{Left: px(1.5), Top: px(5)}),
+		caution.Panel().Width(5).Height(1).Radius(0.5).Bg("$accent").Anchor(caution.A{Left: px(1.5), Top: px(3)}),
+		caution.Panel().Width(3).Height(1).Radius(0.5).Bg("$inkFaint").Anchor(caution.A{Left: px(1.5), Top: px(5)}),
 	)
-	return caution.Panel().W(brandIconW).H(brandIconW).Kids(
+	return caution.Panel().Width(brandIconW).Height(brandIconW).Kids(
 		tile(0, 0, "$accent"), tile(t+gap, 0, "$stNeed"), tile(0, t+gap, "$stReady"), dark)
 }
 
@@ -141,17 +141,17 @@ func (l headerLayout) rightW(s headerShow) float64 {
 
 const newBtnW = cleanIconW
 
-func newSessionButton(open func()) *caution.Node {
-	return caution.Panel().W(newBtnW).H(newBtnW).Radius(7).Bg("$accent").Kids(
+func newSessionButton(open func()) *caution.PanelNode {
+	return caution.Panel().Width(newBtnW).Height(newBtnW).Radius(7).Bg("$accent").Kids(
 		icon(icPlus, 14, "#ffffff").Anchor(caution.A{CenterX: px(0), CenterY: px(0)}),
-		caution.Glass().HoverFill("#ffffff1a").Anchor(fill()).Tip("New session "+platform.ModLabel+"N").OnPick(func(_, _ float64, _ *caution.Node) { open() }),
+		caution.Glass().HoverFill("#ffffff1a").Anchor(fill()).Tip("New session "+platform.ModLabel+"N").OnPick(func(_, _ float64, _ caution.Node) { open() }),
 	)
 }
 
 func (v *View) buildUpdateButton() {
-	v.updatePick = caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { v.restartToUpdate() })
-	v.updateBtn = caution.Panel().W(cleanIconW).H(cleanIconW).Radius(7).Bg("$panelAlt").Border("$edgeSoft", 1).Kids(
-		icon(icRocket, 14, "$accent").Anchor(caution.A{CenterX: px(0), CenterY: px(0)}), v.updatePick)
+	v.update.pick = caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { v.restartToUpdate() })
+	v.update.btn = caution.Panel().Width(cleanIconW).Height(cleanIconW).Radius(7).Bg("$panelAlt").Border("$edgeSoft", 1).Kids(
+		icon(icRocket, 14, "$accent").Anchor(caution.A{CenterX: px(0), CenterY: px(0)}), v.update.pick)
 }
 
 func buttonW(label string) float64 { return textW(label, 13, false) + 2*controlPadX }
@@ -167,15 +167,15 @@ func (v *View) headerLayout(width float64) headerLayout {
 	}
 	l := headerLayout{width: width, inset: v.titleInset(), slim: v.slim,
 		titleW: textW(appName, 15, false), bigW: bigW, compactW: v.compactW,
-		limitsW: v.limitsW}
-	if v.updateLabel != "" {
-		l.updateW = buttonW(v.updateLabel)
+		limitsW: v.limits.width}
+	if v.update.label != "" {
+		l.updateW = buttonW(v.update.label)
 	}
-	if v.updateTip != "" {
+	if v.update.tip != "" {
 		l.updateBtnW = cleanIconW
 	}
-	l.chipW = v.chipW
-	if v.cleanable || v.cleanBusy {
+	l.chipW = v.limits.chipW
+	if v.clean.ready || v.clean.busy {
 		l.cleanW = cleanIconW
 	}
 	return l
@@ -191,42 +191,43 @@ func (v *View) fitHeader() {
 	if v.focus != nil {
 		v.focus.measureHead()
 	}
+	v.fitDialog()
 }
 
 func (v *View) showHeader(s headerShow) {
 	setKid(v.header, v.headBrand, s.brand)
-	brand := []*caution.Node{v.headMark}
+	brand := []caution.Node{v.headMark}
 	if s.title {
 		brand = append(brand, v.headTitle)
 	}
-	if s.update && v.updateTip != "" {
-		brand = append(brand, v.updateBtn)
+	if s.update && v.update.tip != "" {
+		brand = append(brand, v.update.btn)
 	}
 	setKids(v.headBrand, brand)
 	setKid(v.header, v.statsRow, s.stats && s.bigStats)
 	setKid(v.header, v.compact, s.stats && !s.bigStats)
 	if s.limits {
-		setKids(v.limitsBox, v.limitCols)
+		setKids(v.limits.box, v.limits.cols)
 	} else {
-		setKids(v.limitsBox, nil)
+		setKids(v.limits.box, nil)
 	}
-	var right []*caution.Node
-	if s.update && v.updateLabel != "" {
-		right = append(right, v.updateBox)
+	var right []caution.Node
+	if s.update && v.update.label != "" {
+		right = append(right, v.update.box)
 	}
 	if s.limits {
-		right = append(right, v.limitsBox)
+		right = append(right, v.limits.box)
 	}
 	if s.chip {
 		right = append(right, v.drawChip())
 	}
 	if s.clean {
-		right = append(right, v.cleanBtn)
+		right = append(right, v.clean.btn)
 	}
 	setKids(v.headRight, append(right, v.newBtn))
 }
 
-func setKid(parent, n *caution.Node, on bool) {
+func setKid(parent nodeHolder, n caution.Node, on bool) {
 	switch {
 	case on && n.Parent() != parent:
 		parent.Add(n)

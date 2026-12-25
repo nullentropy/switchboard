@@ -8,19 +8,111 @@ import (
 	caution "github.com/nullentropy/caution"
 )
 
-var (
-	inlineRE  = regexp.MustCompile("`[^`]+`|\\*\\*[^*]+\\*\\*|" + mdLinkRE.String())
-	mdLinkRE  = regexp.MustCompile(`\[([^\]]+)\]\(((?:[^()\n]|\([^()\n]*\))+)\)`)
-	bulletRE  = regexp.MustCompile(`^(\s*)[-*+] `)
-	orderedRE = regexp.MustCompile(`^\s*\d+[.)] `)
-	ruleRE    = regexp.MustCompile(`^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$`)
-)
+var ruleRE = regexp.MustCompile(`^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$`)
+
+func leadingSpace(ln string) int {
+	i := 0
+	for i < len(ln) && (ln[i] == ' ' || ln[i] == '\t' || ln[i] == '\n' || ln[i] == '\f' || ln[i] == '\r') {
+		i++
+	}
+	return i
+}
+
+func bulletLead(ln string) (indent string, rest string, ok bool) {
+	i := leadingSpace(ln)
+	if i+1 < len(ln) && (ln[i] == '-' || ln[i] == '*' || ln[i] == '+') && ln[i+1] == ' ' {
+		return ln[:i], ln[i+2:], true
+	}
+	return "", ln, false
+}
+
+func orderedLead(ln string) bool {
+	i := leadingSpace(ln)
+	from := i
+	for i < len(ln) && ln[i] >= '0' && ln[i] <= '9' {
+		i++
+	}
+	return i > from && i+1 < len(ln) && (ln[i] == '.' || ln[i] == ')') && ln[i+1] == ' '
+}
+
+type inlineMark struct {
+	from, to     int
+	label, close int
+}
+
+func codeMark(s string, i int) (inlineMark, bool) {
+	j := strings.IndexByte(s[i+1:], '`')
+	if j < 1 {
+		return inlineMark{}, false
+	}
+	return inlineMark{from: i, to: i + j + 2}, true
+}
+
+func boldMark(s string, i int) (inlineMark, bool) {
+	if !strings.HasPrefix(s[i:], "**") {
+		return inlineMark{}, false
+	}
+	j := strings.IndexByte(s[i+2:], '*')
+	if j < 1 || !strings.HasPrefix(s[i+2+j:], "**") {
+		return inlineMark{}, false
+	}
+	return inlineMark{from: i, to: i + j + 4}, true
+}
+
+func linkMark(s string, i int) (inlineMark, bool) {
+	j := strings.IndexByte(s[i+1:], ']')
+	if j < 1 {
+		return inlineMark{}, false
+	}
+	label := i + 1 + j
+	if label+1 >= len(s) || s[label+1] != '(' {
+		return inlineMark{}, false
+	}
+	k := label + 2
+	for k < len(s) && s[k] != ')' && s[k] != '\n' {
+		if s[k] != '(' {
+			k++
+			continue
+		}
+		m := k + 1
+		for m < len(s) && s[m] != '(' && s[m] != ')' && s[m] != '\n' {
+			m++
+		}
+		if m >= len(s) || s[m] != ')' {
+			break
+		}
+		k = m + 1
+	}
+	if k == label+2 || k >= len(s) || s[k] != ')' {
+		return inlineMark{}, false
+	}
+	return inlineMark{from: i, to: k + 1, label: label, close: k}, true
+}
+
+func nextMark(s string, from int) (inlineMark, bool) {
+	for i := from; i < len(s); i++ {
+		var m inlineMark
+		ok := false
+		switch s[i] {
+		case '`':
+			m, ok = codeMark(s, i)
+		case '*':
+			m, ok = boldMark(s, i)
+		case '[':
+			m, ok = linkMark(s, i)
+		}
+		if ok {
+			return m, true
+		}
+	}
+	return inlineMark{}, false
+}
 
 func markdownSpans(md string) []caution.Span { return (*fileLinker)(nil).markdown(md) }
 
 func (fl *fileLinker) markdown(md string) []caution.Span {
-	var out []caution.Span
 	lines := strings.Split(strings.TrimRight(md, "\n"), "\n")
+	out := make([]caution.Span, 0, len(lines)+len(lines)/2)
 	inFence, inCode, inList := false, false, false
 	for i := 0; i < len(lines); i++ {
 		ln := lines[i]
@@ -36,7 +128,7 @@ func (fl *fileLinker) markdown(md string) []caution.Span {
 				inCode = true
 			}
 			if inCode {
-				out = append(out, fl.linkSpans(caution.Span{Text: unindent(ln) + nl, Mono: true, Color: "$inkDim"})...)
+				out = fl.appendLinks(out, caution.Span{Text: unindent(ln) + nl, Mono: true, Color: "$inkDim"})
 				continue
 			}
 		}
@@ -45,11 +137,12 @@ func (fl *fileLinker) markdown(md string) []caution.Span {
 			continue
 		}
 		if inFence {
-			out = append(out, fl.linkSpans(caution.Span{Text: ln + nl, Mono: true, Color: "$inkDim"})...)
+			out = fl.appendLinks(out, caution.Span{Text: ln + nl, Mono: true, Color: "$inkDim"})
 			continue
 		}
+		indent, rest, bullet := bulletLead(ln)
 		if !blank(ln) && !indented(ln) {
-			inList = bulletRE.MatchString(ln) || orderedRE.MatchString(ln)
+			inList = bullet || orderedLead(ln)
 		}
 		if isTable(lines, i) {
 			end := i + 2
@@ -64,14 +157,17 @@ func (fl *fileLinker) markdown(md string) []caution.Span {
 			continue
 		}
 		if h := strings.TrimLeft(ln, "#"); len(h) < len(ln) && strings.HasPrefix(h, " ") {
-			out = append(out, fl.linkSpans(caution.Span{Text: strings.TrimSpace(h) + nl, Bold: true})...)
+			out = fl.appendLinks(out, caution.Span{Text: strings.TrimSpace(h) + nl, Bold: true})
 			continue
 		}
-		if m := bulletRE.FindStringSubmatch(ln); m != nil {
-			out = append(out, caution.Span{Text: m[1] + "• ", Color: "$inkFaint"})
-			ln = ln[len(m[0]):]
+		if bullet {
+			out = append(out, caution.Span{Text: indent + "• ", Color: "$inkFaint"})
+			ln = rest
 		}
-		out = append(out, fl.inline(ln+nl)...)
+		out = fl.appendInline(out, ln+nl)
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	return out
 }
@@ -141,7 +237,7 @@ func (fl *fileLinker) table(head, rule string, body []string) []caution.Span {
 		row := make([][]caution.Span, n)
 		for c := range row {
 			if c < len(cs) {
-				row[c] = fl.inline(cs[c])
+				row[c] = fl.appendInline(nil, cs[c])
 			}
 		}
 		rows = append(rows, row)
@@ -199,33 +295,34 @@ func spanLen(spans []caution.Span) int {
 	return n
 }
 
-func (fl *fileLinker) inline(s string) []caution.Span {
-	var out []caution.Span
+func (fl *fileLinker) appendInline(out []caution.Span, s string) []caution.Span {
 	last := 0
-	for _, loc := range inlineRE.FindAllStringIndex(s, -1) {
-		if loc[0] > last {
-			out = append(out, fl.linkSpans(caution.Span{Text: s[last:loc[0]]})...)
+	for {
+		m, ok := nextMark(s, last)
+		if !ok {
+			break
 		}
-		tok := s[loc[0]:loc[1]]
-		switch {
-		case strings.HasPrefix(tok, "`"):
-			out = append(out, fl.linkSpans(caution.Span{Text: tok[1 : len(tok)-1], Mono: true, Bg: "$codeBg"})...)
-		case strings.HasPrefix(tok, "**"):
-			out = append(out, fl.linkSpans(caution.Span{Text: tok[2 : len(tok)-2], Bold: true})...)
+		if m.from > last {
+			out = fl.appendLinks(out, caution.Span{Text: s[last:m.from]})
+		}
+		switch s[m.from] {
+		case '`':
+			out = fl.appendLinks(out, caution.Span{Text: s[m.from+1 : m.to-1], Mono: true, Bg: "$codeBg"})
+		case '*':
+			out = fl.appendLinks(out, caution.Span{Text: s[m.from+2 : m.to-2], Bold: true})
 		default:
-			out = append(out, fl.mdLink(tok))
+			out = append(out, fl.mdLink(s[m.from+1:m.label], s[m.label+2:m.close]))
 		}
-		last = loc[1]
+		last = m.to
 	}
 	if last < len(s) {
-		out = append(out, fl.linkSpans(caution.Span{Text: s[last:]})...)
+		out = fl.appendLinks(out, caution.Span{Text: s[last:]})
 	}
 	return out
 }
 
-func (fl *fileLinker) mdLink(tok string) caution.Span {
-	m := mdLinkRE.FindStringSubmatch(tok)
-	label, target := m[1], strings.TrimSpace(m[2])
+func (fl *fileLinker) mdLink(label, target string) caution.Span {
+	target = strings.TrimSpace(target)
 	if bare, _, titled := strings.Cut(target, " "); titled {
 		target = bare
 	}
@@ -237,12 +334,4 @@ func (fl *fileLinker) mdLink(tok string) caution.Span {
 	sp := asLink(caution.Span{}, label, action)
 	sp.Tip = tip
 	return sp
-}
-
-func plain(md string) string {
-	var b strings.Builder
-	for _, s := range markdownSpans(md) {
-		b.WriteString(s.Text)
-	}
-	return b.String()
 }

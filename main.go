@@ -94,7 +94,7 @@ func main() {
 	if !*demo {
 		go hub.applyHosts()
 		go hub.readCodexLimits("")
-		go hub.watchUsage()
+		go hub.startUsage()
 	}
 	hub.flushReports()
 	if *demo {

@@ -20,7 +20,7 @@ func reported(effort string) func(Snapshot) bool {
 	return func(s Snapshot) bool { return s.ReportedEffort == effort && s.effort() == effort }
 }
 
-func TestClaudeStartsWithTheEffortFlagShowsWhatItReportsAndChangesItLive(t *testing.T) {
+func TestClaudeEffortFlagAndLive(t *testing.T) {
 	h, record := fakeAgentHub(t, "claude")
 	a, _ := h.New(Meta{Title: "Deep Thought", Cwd: t.TempDir(), Mode: "default", Effort: "xhigh"}, false)
 	defer a.Stop()
@@ -40,7 +40,7 @@ func TestClaudeStartsWithTheEffortFlagShowsWhatItReportsAndChangesItLive(t *test
 	}
 }
 
-func TestClaudeShowsItsOwnDefaultEffortWhenSwitchboardAskedForNone(t *testing.T) {
+func TestClaudeDefaultEffortShown(t *testing.T) {
 	h, record := fakeAgentHub(t, "claude")
 	a, _ := h.New(Meta{Title: "Marvin", Cwd: t.TempDir(), Mode: "default"}, false)
 	defer a.Stop()
@@ -55,7 +55,7 @@ func TestClaudeShowsItsOwnDefaultEffortWhenSwitchboardAskedForNone(t *testing.T)
 	}
 }
 
-func TestCodexGetsTheEffortAsConfigThenPerTurn(t *testing.T) {
+func TestCodexEffortConfigPerTurn(t *testing.T) {
 	h, record := fakeAgentHub(t, "codex")
 	a, _ := h.New(Meta{Provider: "codex", Title: "Heart of Gold", Cwd: t.TempDir(), Mode: "default", Effort: "high"}, false)
 	defer a.Stop()
@@ -80,7 +80,7 @@ func TestCodexGetsTheEffortAsConfigThenPerTurn(t *testing.T) {
 	}
 }
 
-func TestStartSessionTakesOnlyTheEffortsEachAgentSupports(t *testing.T) {
+func TestStartTakesSupportedEfforts(t *testing.T) {
 	h, _ := fakeAgentHub(t, "claude")
 	m := &mcpServer{hub: h}
 	codexModelsMu.Lock()

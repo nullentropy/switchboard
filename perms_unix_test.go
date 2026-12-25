@@ -17,7 +17,7 @@ func mode(t *testing.T, p string) os.FileMode {
 	return st.Mode().Perm()
 }
 
-func TestStateIsPrivateAndAnOldWorldReadableStateIsFixedOnStart(t *testing.T) {
+func TestStatePrivateAndFixed(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "switchboard")
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)

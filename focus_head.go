@@ -5,7 +5,6 @@ import (
 	"time"
 
 	caution "github.com/nullentropy/caution"
-	"github.com/nullentropy/caution/terminal/gfx"
 )
 
 const (
@@ -16,20 +15,20 @@ const (
 	headEndGap = 8.0
 )
 
-func propW(n *caution.Node) float64 {
+func propW(n caution.Node) float64 {
 	w, _ := n.Prop("width").(float64)
 	return w
 }
 
-func stackGap(n *caution.Node) float64 {
-	if g, ok := n.Prop("spacing").(float64); ok {
+func stackGap(n *caution.StackNode) float64 {
+	if g, ok := n.Prop("gap").(float64); ok {
 		return g
 	}
 	return 8
 }
 
-func stackW(n *caution.Node) float64 {
-	kids := n.Children()
+func stackW(n *caution.StackNode) float64 {
+	kids := kidsOf(n)
 	w := stackGap(n) * float64(max(0, len(kids)-1))
 	for _, k := range kids {
 		w += propW(k)
@@ -41,7 +40,7 @@ func labelW(s string, size float64, weight int) float64 {
 	if s == "" {
 		return 0
 	}
-	return math.Ceil(drawnW(s, size, gfx.FontOpts{Weight: weight})) + 1
+	return math.Ceil(drawnW(s, size, caution.TextOpts{Weight: weight})) + 1
 }
 
 func fitHeadRow(avail, lead, title, op, chip, status, trail float64) (showChip, showStatus bool, titleW float64) {
@@ -68,46 +67,49 @@ func fitHeadRow(avail, lead, title, op, chip, status, trail float64) (showChip, 
 }
 
 func (f *focusView) fitHead() {
-	if f == nil || f.row == nil || f.ends == nil {
+	if f == nil || f.head.row == nil || f.head.ends == nil {
 		return
 	}
-	clear := headEdge + stackW(f.ends) + headClear
-	f.head.Anchor(caution.A{Left: px(headLeft), Right: px(clear), CenterY: px(0)})
+	clear := headEdge + stackW(f.head.ends) + headClear
+	if clear != f.head.inset {
+		f.head.inset = clear
+		f.head.node.Anchor(caution.A{Left: px(headLeft), Right: px(clear), CenterY: px(0)})
+	}
 	avail := math.Inf(1)
-	if f.topW > 0 {
-		avail = f.topW - headLeft - clear
+	if f.head.topW > 0 {
+		avail = f.head.topW - headLeft - clear
 	}
-	setKid(f.top, f.back, f.topW <= 0 || f.topW-clear >= headEdge+propW(f.back.Children()[0])+headEndGap)
-	title := labelW(f.titleText, 15, 650)
+	setKid(f.head.top, f.head.back, f.head.topW <= 0 || f.head.topW-clear >= headEdge+propW(f.head.back.Kid(0))+headEndGap)
+	title := labelW(f.head.titleText, 15, 650)
 	status := 0.0
-	if f.stateText != "" {
-		status = labelW(f.stateText, 12, 550) + 4
+	if f.head.stateText != "" {
+		status = labelW(f.head.stateText, 12, 550) + 4
 	}
-	chip, stat, tw := fitHeadRow(avail, propW(f.icon.box), title, stackGap(f.titleRow)+stackW(f.op.box), propW(f.agentChip), status, f.flags.w)
-	f.title.W(tw)
-	f.stateBox.W(status)
-	kids := []*caution.Node{f.icon.box, f.titleRow}
+	chip, stat, tw := fitHeadRow(avail, propW(f.head.icon.box), title, stackGap(f.head.titleRow)+stackW(f.op.box), propW(f.picks.agent), status, f.flags.w)
+	f.head.title.Width(tw)
+	f.head.stateBox.Width(status)
+	kids := []caution.Node{f.head.icon.box, f.head.titleRow}
 	if chip {
-		kids = append(kids, f.agentChip)
+		kids = append(kids, f.picks.agent)
 	}
 	if stat && status > 0 {
-		kids = append(kids, f.stateBox)
+		kids = append(kids, f.head.stateBox)
 	}
 	if f.flags.w > 0 {
 		kids = append(kids, f.flags.box)
 	}
-	setKids(f.row, kids)
+	setKids(f.head.row, kids)
 }
 
 func (f *focusView) measureHead() {
-	if f.top == nil {
+	if f.head.top == nil {
 		return
 	}
-	f.top.Bounds(func(_, _, w, _ float64) {
-		if f.v.focus != f || w == f.topW && w > 0 {
+	f.head.top.Bounds(func(_, _, w, _ float64) {
+		if f.v.focus != f || w == f.head.topW && w > 0 {
 			return
 		}
-		f.topW = w
+		f.head.topW = w
 		f.fitHead()
 		if later := f.v.later(); later != nil {
 			later(100*time.Millisecond, f.measureHead)

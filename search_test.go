@@ -3,7 +3,7 @@ package main
 import "testing"
 
 func TestSearchTitle(t *testing.T) {
-	s := Snapshot{Meta: Meta{Title: "Fix Login Bug", Prompt: "the login page breaks"}}
+	s := Status{Meta: Meta{Title: "Fix Login Bug", Prompt: "the login page breaks"}}
 	ok, snip := searchSession(s, searchWords("login BUG"))
 	if !ok || snip != "" {
 		t.Fatalf("got %v %q", ok, snip)
@@ -11,7 +11,7 @@ func TestSearchTitle(t *testing.T) {
 }
 
 func TestSearchPrompt(t *testing.T) {
-	s := Snapshot{Meta: Meta{Title: "Auth", Prompt: "Users report the   session cookie expires early"}}
+	s := Status{Meta: Meta{Title: "Auth", Prompt: "Users report the   session cookie expires early"}}
 	ok, snip := searchSession(s, searchWords("cookie"))
 	if !ok || snip != "Users report the session cookie expires early" {
 		t.Fatalf("got %v %q", ok, snip)
@@ -19,14 +19,14 @@ func TestSearchPrompt(t *testing.T) {
 }
 
 func TestSearchBrief(t *testing.T) {
-	s := Snapshot{Meta: Meta{Title: "Auth", Brief: "rotate keys"}}
+	s := Status{Meta: Meta{Title: "Auth", Brief: "rotate keys"}}
 	if ok, _ := searchSession(s, searchWords("rotate")); !ok {
 		t.Fatal("brief not matched")
 	}
 }
 
 func TestSearchFields(t *testing.T) {
-	s := Snapshot{Meta: Meta{Title: "x", Goal: "billing", Cwd: "/srv/payments", Host: "box", WorkBranch: "feat/refunds"}}
+	s := Status{Meta: Meta{Title: "x", Goal: "billing", Cwd: "/srv/payments", Host: "box", WorkBranch: "feat/refunds"}}
 	if ok, _ := searchSession(s, searchWords("billing payments refunds")); !ok {
 		t.Fatal("fields not matched")
 	}
@@ -37,7 +37,7 @@ func TestSearchFields(t *testing.T) {
 }
 
 func TestSearchAllWords(t *testing.T) {
-	s := Snapshot{Meta: Meta{Title: "Fix login", Prompt: "page"}}
+	s := Status{Meta: Meta{Title: "Fix login", Prompt: "page"}}
 	if ok, _ := searchSession(s, searchWords("login signup")); ok {
 		t.Fatal("matched with a missing word")
 	}

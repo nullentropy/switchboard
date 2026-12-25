@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"switchboard/driver"
 	"testing"
 	"time"
 )
@@ -20,25 +21,25 @@ func waitCounts(t *testing.T, h *Hub, a *Agent, added, deleted int) {
 	t.Fatalf("counts never became +%d −%d: ok %v, +%d −%d", added, deleted, ok, c.added, c.deleted)
 }
 
-func TestCountsUpdateWhileTheTurnIsStillEditing(t *testing.T) {
+func TestCountsUpdateMidTurn(t *testing.T) {
 	h, zaphod, dir := driveSession(t, "Zaphod")
 	t.Cleanup(func() { h.forgetChanges(zaphod) })
 	zaphod.mu.Lock()
 	zaphod.State = Working
 	zaphod.toolIdx = map[string]int{"towel": 0}
 	zaphod.Entries = []Entry{{Kind: EntryTool, Tool: "Edit"}}
-	zaphod.setDiff("towel", claudeEditDiff("Edit", demoDriveEdit(filepath.Join(dir, drivePath))))
+	zaphod.SetDiff("towel", driver.ClaudeEditDiff("Edit", demoDriveEdit(filepath.Join(dir, drivePath))))
 	zaphod.mu.Unlock()
 	waitCounts(t, h, zaphod, 1, 1)
 
 	writeDrive(t, dir, driveAfter+"\nvar Towel = 42\n")
 	zaphod.mu.Lock()
-	zaphod.setDiff("towel", claudeEditDiff("Edit", demoDriveEdit(filepath.Join(dir, drivePath))))
+	zaphod.SetDiff("towel", driver.ClaudeEditDiff("Edit", demoDriveEdit(filepath.Join(dir, drivePath))))
 	zaphod.mu.Unlock()
 	waitCounts(t, h, zaphod, 3, 1)
 }
 
-func TestTheFirstCheckpointRecomputesTheCounts(t *testing.T) {
+func TestFirstCheckpointRecounts(t *testing.T) {
 	h, zaphod, dir := driveSession(t, "Zaphod")
 	t.Cleanup(func() { h.forgetChanges(zaphod) })
 	h.bins = map[string]string{"claude": "/usr/bin/false"}
@@ -47,9 +48,7 @@ func TestTheFirstCheckpointRecomputesTheCounts(t *testing.T) {
 	zaphod.mu.Unlock()
 	writeDrive(t, dir, driveBefore)
 	c := h.computeFor(zaphod)
-	changeMu.Lock()
-	changeStore[zaphod] = &changeState{c: c, have: true, base: c.base}
-	changeMu.Unlock()
+	holdChanges(zaphod, &changeState{c: c, have: true, base: c.base})
 	zaphod.Send("Don't Panic.")
 	if base := zaphod.Snapshot().Meta.Checkpoints; len(base) != 1 || base[0] == "" {
 		t.Fatalf("no checkpoint: %v", base)
@@ -61,9 +60,7 @@ func primeCounts(t *testing.T, h *Hub, a *Agent) {
 	t.Helper()
 	t.Cleanup(func() { h.forgetChanges(a) })
 	c := h.computeFor(a)
-	changeMu.Lock()
-	changeStore[a] = &changeState{c: c, have: true, base: c.base}
-	changeMu.Unlock()
+	holdChanges(a, &changeState{c: c, have: true, base: c.base})
 	a.mu.Lock()
 	a.State = Working
 	a.mu.Unlock()
@@ -76,7 +73,7 @@ func writeRepoFile(t *testing.T, dir, name, body string) {
 	}
 }
 
-func TestABashCommandThatWritesFilesUpdatesTheCountsBeforeTheTurnEnds(t *testing.T) {
+func TestBashWritesUpdateCounts(t *testing.T) {
 	h, zaphod, dir := driveSession(t, "Zaphod")
 	primeCounts(t, h, zaphod)
 	claudeSays(zaphod, toolUse("towel", "Bash", map[string]any{"command": "cat > towel.txt <<EOF"}))
@@ -85,7 +82,7 @@ func TestABashCommandThatWritesFilesUpdatesTheCountsBeforeTheTurnEnds(t *testing
 	waitCounts(t, h, zaphod, 4, 1)
 }
 
-func TestASubagentEditUpdatesTheCountsBeforeItsTaskEnds(t *testing.T) {
+func TestSubagentEditUpdatesCounts(t *testing.T) {
 	h, zaphod, dir := driveSession(t, "Zaphod")
 	primeCounts(t, h, zaphod)
 	claudeSays(zaphod, toolUse("babel", "Agent", map[string]any{"description": "fish"}))

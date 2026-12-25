@@ -45,7 +45,7 @@ func (h *Hub) checkEffort(provider, model, effort string) error {
 	return fmt.Errorf("%s does not accept effort %q; use one of %s", which, effort, strings.Join(allowed, ", "))
 }
 
-func (s Snapshot) effort() string {
+func (s Status) effort() string {
 	if s.ReportedEffort != "" {
 		return s.ReportedEffort
 	}
@@ -67,7 +67,7 @@ func (a *Agent) SetEffort(effort string) error {
 	a.mu.Unlock()
 	go a.hub.save()
 	if a.running() {
-		a.drv.setEffort(a, effort)
+		a.drv.SetEffort(a, effort)
 	}
 	a.changed()
 	return nil

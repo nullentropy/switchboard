@@ -48,10 +48,10 @@ github.com/mattn/go-runewidth v0.0.30 h1:+KUuiDA4fF0R1p5FeueHefjDm+GIM+kWfFnDjyb
 github.com/mattn/go-runewidth v0.0.30/go.mod h1:3qAiGCV4Koz/yuveO58qUefmUTRm8r0IGEXZ9jeHp/8=
 github.com/muesli/cancelreader v0.2.2 h1:3I4Kt4BQjOR54NavqnDogx/MIoWBFa0StPA8ELUXHmA=
 github.com/muesli/cancelreader v0.2.2/go.mod h1:3XuTXfFS2VjM+HTLZY9Ak0l6eUKfijIfMUZ4EgX0QYo=
-github.com/nullentropy/caution v1.9.5 h1:2df3QZcSvmLz0Rpxtc8jCTCQ5gYS/dQo3iQ95P72WwM=
-github.com/nullentropy/caution v1.9.5/go.mod h1:HHj4blA8A20+i/wIuwD5rFWTMiJDPC2FMAIjDB3Ik5s=
-github.com/nullentropy/cterm v0.3.6 h1:W5w0sUD/XwwRNNMyyNfkps1YBBfSKU+6j/OdaBSgLNs=
-github.com/nullentropy/cterm v0.3.6/go.mod h1:vp3+pG/hYkFmi1wOyKicuoO5vJVNdYJftUDg9L4yorg=
+github.com/nullentropy/caution v1.10.0 h1:AmohTCb7sIVAfD2AiFt4Sf0oSn15lwcp0VD2w+CJhZA=
+github.com/nullentropy/caution v1.10.0/go.mod h1:HHj4blA8A20+i/wIuwD5rFWTMiJDPC2FMAIjDB3Ik5s=
+github.com/nullentropy/cterm v0.4.0 h1:g1uUb1P+GSUVzo7tggDAzxnCtSTBOHQKn99E8ErcT0o=
+github.com/nullentropy/cterm v0.4.0/go.mod h1:KmpgZBd5EW1NRjSeKXuNhoUe2lBX6CC03EBHsJVoHa0=
 github.com/rivo/uniseg v0.4.7 h1:WUdvkW8uEhrYfLC4ZzdpI2ztxP1I582+49Oc5Mq64VQ=
 github.com/rivo/uniseg v0.4.7/go.mod h1:FN3SvrM+Zdj16jyLfmOkMNblXMcoc8DfTHruCPUcx88=
 github.com/rs/zerolog v1.35.1 h1:m7xQeoiLIiV0BCEY4Hs+j2NG4Gp2o2KPKmhnnLiazKI=

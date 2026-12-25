@@ -25,7 +25,7 @@ func init() {
 	}
 }
 
-func TestLockFileIsFreedWhenTheHolderIsKilled(t *testing.T) {
+func TestLockFreedWhenHolderKilled(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "lock")
 	holder := exec.Command(os.Args[0])
 	holder.Env = append(os.Environ(), "SWITCHBOARD_TEST_HOLD_LOCK="+path)
@@ -52,7 +52,7 @@ func TestLockFileIsFreedWhenTheHolderIsKilled(t *testing.T) {
 	f.Close()
 }
 
-func TestLockFileRefusesASecondHolderUntilTheFirstCloses(t *testing.T) {
+func TestLockRefusesSecondHolder(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "lock")
 	first, err := LockFile(path, 0)
 	if err != nil {
@@ -73,7 +73,7 @@ func TestLockFileRefusesASecondHolderUntilTheFirstCloses(t *testing.T) {
 	second.Close()
 }
 
-func TestLockFileWaitsForAHolderThatLetsGo(t *testing.T) {
+func TestLockWaitsForRelease(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "lock")
 	first, err := LockFile(path, 0)
 	if err != nil {

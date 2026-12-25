@@ -9,6 +9,7 @@ import (
 	caution "github.com/nullentropy/caution"
 
 	"switchboard/platform"
+	"switchboard/repo"
 )
 
 func (v *View) bindScriptKeys() {
@@ -29,7 +30,7 @@ func (v *View) bindScriptKeys() {
 			taken = append(taken, keyHint(combo))
 			continue
 		}
-		v.scriptKeys = append(v.scriptKeys, v.s.OnKey(combo, func() {
+		v.scriptKeys = append(v.scriptKeys, v.s.OnShortcut(combo, func() {
 			if v.tour == nil && !v.termOpen() && !v.browserOpen() {
 				v.runScript("key", combo)
 			}
@@ -76,7 +77,7 @@ func (v *View) runCommandItem(it scriptItem, text string) {
 }
 
 func (v *View) askCommandArgs(it scriptItem, vals []string) {
-	fields := make([]*caution.Node, len(it.args))
+	fields := make([]*caution.TextFieldNode, len(it.args))
 	box := caution.VStack().Gap(10).Align("stretch").Anchor(caution.A{Left: px(20), Right: px(20), Top: px(12)})
 	run := func() {
 		got := make([]string, len(fields))
@@ -102,7 +103,7 @@ func (v *View) askCommandArgs(it scriptItem, vals []string) {
 			caution.Button("Cancel").OnClick(v.closeDialog),
 			caution.Button("Run").Primary().OnClick(run)),
 	))
-	fields[slices.Index(vals, "")].Focus()
+	fields[slices.Index(vals, "")].Base().Focus()
 }
 
 func (v *View) runScriptVerb(text string) bool {
@@ -173,7 +174,7 @@ func (v *View) drawBar() {
 	if v.uiBar == nil {
 		return
 	}
-	var notes []*caution.Node
+	var notes []caution.Node
 	if v.uiNote != nil {
 		notes = append(notes, v.uiNote)
 	}
@@ -192,19 +193,20 @@ func (v *View) drawBar() {
 		notes = append(notes, repoNotice(text, func() { v.reviewRepo(r) }, func() { v.hub.scripts.ignoreRepo(r.key, r.hash) }))
 	}
 	v.uiBar.Clear()
-	if len(notes) == 0 {
-		v.uiBar.H(0)
-		return
+	h := 0.0
+	if len(notes) > 0 {
+		h = float64(len(notes))*34 + 6
+		v.uiBar.Kids(caution.VStack().Gap(6).Align("stretch").Anchor(caution.A{Left: px(wallPad), Right: px(wallPad), CenterY: px(0)}).Kids(notes...))
 	}
-	v.uiBar.H(float64(len(notes))*34 + 6).Kids(
-		caution.VStack().Gap(6).Align("stretch").Anchor(caution.A{Left: px(wallPad), Right: px(wallPad), CenterY: px(0)}).Kids(notes...))
+	v.uiBar.Height(h)
+	v.fitDialog()
 }
 
-func scriptNotice(text string, reload func()) *caution.Node {
-	return caution.Panel().H(28).Bg("$panelAlt").Radius(6).Border("$stFail", 1).Tip(text).NoFade().Kids(
+func scriptNotice(text string, reload func()) *caution.PanelNode {
+	return caution.Panel().Height(28).Bg("$panelAlt").Radius(6).Border("$stFail", 1).Tip(text).NoFade().Kids(
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(10), Right: px(4), CenterY: px(0)}).Kids(
 			icon(icFail, 12, "$stFail"),
-			caution.Label(text).FontSize(12).Color("$inkDim").Clips().Fill(1),
+			caution.Label(text).FontSize(12).Color("$inkDim").Clips().Grow(1),
 			caution.Button("Reload scripts").OnClick(reload),
 		))
 }
@@ -216,7 +218,7 @@ func (v *View) backFromDialog() (func(), string) {
 	return v.closeDialog, "Close"
 }
 
-func (v *View) showOwnDialog(d *caution.Node, back func()) {
+func (v *View) showOwnDialog(d *caution.DialogNode, back func()) {
 	v.showDialog(d)
 	d.OnDismiss(back)
 }
@@ -231,8 +233,8 @@ func (v *View) showScriptChanges() {
 		dv.still()
 		dv.measure = func() (float64, float64) { return 680, 1e6 }
 		dv.grow = true
-		dv.setLines(lineDiff(c.old, c.new, true), "")
-		dv.node.H(dv.contentH()).Radius(6)
+		dv.setLines(repo.LineDiff(c.old, c.new, true), "")
+		dv.node.Height(dv.contentH()).Radius(6)
 		list.Add(caution.Label(c.name).FontSize(13).Weight(600).Color("$ink"))
 		list.Add(dv.node)
 	}
@@ -251,7 +253,7 @@ func (v *View) showScriptAsk(d *Agent, p *Pending, code string) {
 	v.showDialog(caution.Dialog("The dispatcher wants to save a script").CardSize(760, 560).Kids(
 		caution.VStack().Gap(10).Align("stretch").Anchor(caution.A{Left: px(20), Right: px(20), Top: px(12), Bottom: px(64)}).Kids(
 			caution.Label(p.Summary).FontSize(13).Color("$inkDim").Wrap(),
-			caution.Scroll().Fill(1).Kids(
+			caution.Scroll().Grow(1).Kids(
 				codeBlock(code))),
 		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(18)}).Kids(
 			caution.Button("Not now").OnClick(v.closeDialog),
@@ -266,12 +268,12 @@ func (a *Agent) rewriteOf(text string) string {
 	return a.rewrites[text]
 }
 
-func rewrittenMark(v *View, orig string) *caution.Node {
+func rewrittenMark(v *View, orig string) *caution.PanelNode {
 	label := "Changed by your script. Show the original"
-	return caution.Panel().H(18).W(textW(label, 11, false)+4).Kids(
+	return caution.Panel().Height(18).Width(textW(label, 11, false)+4).Kids(
 		caution.Label(label).FontSize(11).Color("$inkFaint").Anchor(caution.A{Left: px(0), CenterY: px(0)}),
 		caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(clip(orig, 300)).
-			OnPick(func(_, _ float64, _ *caution.Node) { v.showText("The message before your script changed it", orig) }))
+			OnPick(func(_, _ float64, _ caution.Node) { v.showText("The message before your script changed it", orig) }))
 }
 
 func (v *View) showText(title, text string) {
@@ -283,11 +285,11 @@ func (v *View) showText(title, text string) {
 	))
 }
 
-func repoNotice(text string, review, later func()) *caution.Node {
-	return caution.Panel().H(28).Bg("$panelAlt").Radius(6).Border("$stNeed", 1).Tip(text).NoFade().Kids(
+func repoNotice(text string, review, later func()) *caution.PanelNode {
+	return caution.Panel().Height(28).Bg("$panelAlt").Radius(6).Border("$stNeed", 1).Tip(text).NoFade().Kids(
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(10), Right: px(4), CenterY: px(0)}).Kids(
 			icon(icFolder, 12, "$stNeed"),
-			caution.Label(text).FontSize(12).Color("$inkDim").Clips().Fill(1),
+			caution.Label(text).FontSize(12).Color("$inkDim").Clips().Grow(1),
 			caution.Button("Not now").OnClick(later),
 			caution.Button("Review").Primary().OnClick(review),
 		))
@@ -303,7 +305,7 @@ func (v *View) reviewRepo(r repoInfo) {
 	if r.err != "" {
 		note = "It couldn't load. " + r.err
 	}
-	buttons := []*caution.Node{caution.Button(backLabel).OnClick(back)}
+	buttons := []caution.Node{caution.Button(backLabel).OnClick(back)}
 	if r.approved {
 		buttons = append(buttons, caution.Button("Turn off").OnClick(func() { sh.revokeRepo(r.key); back() }))
 	} else {
@@ -312,7 +314,7 @@ func (v *View) reviewRepo(r repoInfo) {
 	v.showOwnDialog(caution.Dialog("Script in "+r.label).CardSize(760, 560).Kids(
 		caution.VStack().Gap(10).Align("stretch").Anchor(caution.A{Left: px(20), Right: px(20), Top: px(12), Bottom: px(64)}).Kids(
 			caution.Label(note).FontSize(12).Color("$inkDim").Wrap(),
-			caution.Scroll().Fill(1).Kids(
+			caution.Scroll().Grow(1).Kids(
 				codeBlock(r.text))),
 		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(18)}).Kids(buttons...),
 	), back)
@@ -323,7 +325,9 @@ const tryLineHelp = "Run one line against your sessions and see the result."
 const tryLineExample = "(count (sb/sessions))"
 
 type tryLine struct {
-	field, run, out *caution.Node
+	field *caution.TextFieldNode
+	run   *caution.ButtonNode
+	out   *caution.LabelNode
 }
 
 func (v *View) newTryLine() *tryLine {
@@ -338,14 +342,14 @@ func (v *View) newTryLine() *tryLine {
 			src = tryLineExample
 			t.field.SetValue(src)
 		}
-		t.out.SetText("Running…").SetColor("$inkDim")
+		t.out.SetText("Running…").Color("$inkDim")
 		go func() {
 			res, ok := v.hub.scripts.eval(src, v, target)
 			v.s.Update(func() {
 				if ok {
-					t.out.SetText(res).SetColor("$ink")
+					t.out.SetText(res).Color("$ink")
 				} else {
-					t.out.SetText(res).SetColor("$stFail")
+					t.out.SetText(res).Color("$stFail")
 				}
 			})
 		}()
@@ -361,8 +365,8 @@ func (v *View) openTryLine() {
 	v.showOwnDialog(caution.Dialog("Try a line of script").CardSize(640, 340).Kids(
 		caution.VStack().Gap(10).Align("stretch").Anchor(caution.A{Left: px(20), Right: px(20), Top: px(12), Bottom: px(64)}).Kids(
 			caution.Label(tryLineHelp).FontSize(12).Color("$inkDim").Wrap(),
-			caution.HStack().Gap(8).Align("center").Kids(t.field.Fill(1), t.run),
-			caution.Scroll().Fill(1).Kids(t.out.Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}))),
+			caution.HStack().Gap(8).Align("center").Kids(t.field.Grow(1), t.run),
+			caution.Scroll().Grow(1).Kids(t.out.Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}))),
 		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(18)}).Kids(
 			caution.Button(backLabel).OnClick(back)),
 	), back)
@@ -463,13 +467,13 @@ func (p *settingsPane) scripts() {
 	}
 	p.section("Try a line of script", tryLineHelp)
 	t := v.newTryLine()
-	p.body.Add(caution.Panel().H(1).Bg("$edgeSoft"))
+	p.body.Add(caution.Panel().Height(1).Bg("$edgeSoft"))
 	p.body.Add(caution.VStack().Pad(12).Gap(8).Align("stretch").Kids(
-		caution.HStack().Gap(8).Align("center").Kids(t.field.Fill(1), t.run),
+		caution.HStack().Gap(8).Align("center").Kids(t.field.Grow(1), t.run),
 		t.out))
 }
 
-func codeBlock(text string) *caution.Node {
+func codeBlock(text string) *caution.StackNode {
 	box := caution.VStack().Gap(2).Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
 	for _, line := range strings.Split(strings.TrimRight(expandTabs(text), "\n"), "\n") {
 		if line == "" {
@@ -483,7 +487,7 @@ func codeBlock(text string) *caution.Node {
 func (v *View) askForScript() {
 	v.closeDialog()
 	v.closeFocus()
-	v.cmd.Focus()
+	v.cmd.Base().Focus()
 	v.cmd.SetValueNow("Write a script that ")
 	v.keepBarDraft()
 }

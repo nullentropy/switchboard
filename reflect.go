@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"switchboard/driver"
 	"switchboard/opmem"
 )
 
@@ -19,7 +20,7 @@ var (
 )
 
 type reflection struct {
-	prompt int // under the agent's lock, not mu
+	prompt int
 	mu     sync.Mutex
 	thens  []func()
 	skip   chan struct{}
@@ -29,7 +30,7 @@ type reflection struct {
 
 func (r *reflection) cancel() { r.once.Do(func() { close(r.skip) }) }
 
-func (a *Agent) noteMemoryTool(has bool) {
+func (a *Agent) NoteMemoryTool(has bool) {
 	a.mu.Lock()
 	a.memTool = has
 	a.mu.Unlock()
@@ -96,7 +97,7 @@ func (h *Hub) wrapUp(a *Agent, why string, then func(), skip bool) {
 		}
 		return
 	}
-	before := a.Snapshot()
+	before := a.Status()
 	then()
 	if run, ok := h.operatorRunFor(before.Meta); ok && !h.quitting.Load() {
 		h.finishRun(a, run, outcome(why, before, ""), true)
@@ -104,11 +105,11 @@ func (h *Hub) wrapUp(a *Agent, why string, then func(), skip bool) {
 }
 
 func (h *Hub) reflect(a *Agent, r *reflection, why string) {
-	before := a.Snapshot()
+	before := a.Status()
 	run, ok := h.operatorRunFor(before.Meta)
 	result := ""
 	if ok {
-		result = h.awaitReflection(a, r, run, before)
+		result = h.awaitReflection(a, r, run, before.State)
 	}
 	r.mu.Lock()
 	r.ending = true
@@ -143,10 +144,10 @@ func (h *Hub) reflect(a *Agent, r *reflection, why string) {
 	}
 }
 
-func (h *Hub) awaitReflection(a *Agent, r *reflection, run *operatorRun, before Snapshot) string {
-	from := len(before.Entries)
-	text := reflectPrompt(run, before.State)
+func (h *Hub) awaitReflection(a *Agent, r *reflection, run *operatorRun, st State) string {
+	text := reflectPrompt(run, st)
 	a.mu.Lock()
+	from := len(a.Entries)
 	pend := a.Pending
 	a.Pending = nil
 	a.queueID++
@@ -160,11 +161,11 @@ func (h *Hub) awaitReflection(a *Agent, r *reflection, run *operatorRun, before 
 			p.decide(false)
 			continue
 		}
-		a.drv.answer(a, p, false, false, nil, "Switchboard declined this because the session is ending.")
+		a.drv.Answer(a, &p.Ask, false, false, nil, "Switchboard declined this because the session is ending.")
 	}
 	a.changed()
 	if live {
-		a.drv.interrupt(a)
+		a.drv.Interrupt(a)
 	} else {
 		a.SendFrom("", "switchboard")
 	}
@@ -183,12 +184,12 @@ wait:
 			result = "reflection cut off"
 			break wait
 		case <-tick.C:
-			if s := a.Snapshot(); sentFrom(s.Entries, from, text) && !s.State.busy() && s.State != NeedsYou {
+			if a.settledAfter(from, text) {
 				break wait
 			}
 		}
 	}
-	if s := a.Snapshot(); result == "reflected" && (s.State == Failed || s.Err != "") {
+	if s := a.Status(); result == "reflected" && (s.State == Failed || s.Err != "") {
 		result = "reflection failed"
 	}
 	a.mu.Lock()
@@ -199,12 +200,32 @@ wait:
 
 func (s State) busy() bool { return s == Working || s == Starting }
 
+func (s State) settled() bool { return !s.busy() && s != NeedsYou }
+
+func (a *Agent) settled() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.State.settled()
+}
+
+func (a *Agent) settledAfter(from int, text string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return sentFrom(a.Entries, from, text) && a.State.settled()
+}
+
+func (a *Agent) entryCount() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.Entries)
+}
+
 func sentFrom(es []Entry, from int, text string) bool {
 	return from <= len(es) && slices.ContainsFunc(es[from:], func(e Entry) bool { return e.Kind == EntryUser && e.Text == text })
 }
 
 func (h *Hub) finishRun(a *Agent, run *operatorRun, outcome string, keep bool) {
-	s := a.Snapshot()
+	s := a.Status()
 	var cost *float64
 	if !s.CostUnknown {
 		c := s.Cost
@@ -215,13 +236,13 @@ func (h *Hub) finishRun(a *Agent, run *operatorRun, outcome string, keep bool) {
 	}
 }
 
-func outcome(why string, s Snapshot, result string) string {
+func outcome(why string, s Status, result string) string {
 	out := why
 	switch s.State {
 	case Working, Starting, NeedsYou, Interrupted:
 		out += " mid-turn"
 	case Failed:
-		out += " after it failed: " + oneLine(s.Err)
+		out += " after it failed: " + driver.OneLine(s.Err)
 	}
 	if result != "" {
 		out += ", " + result

@@ -39,7 +39,7 @@ func uiLoadSample(now time.Time) sys.Load {
 
 type uiSession struct {
 	a    *Agent
-	snap Snapshot
+	snap sessionRow
 	row  map[string]any
 }
 
@@ -47,7 +47,7 @@ func uiData(h *Hub, vs uiViewState) map[string]any {
 	now := clock()
 	var all []*uiSession
 	for _, a := range h.Agents() {
-		all = append(all, &uiSession{a: a, snap: a.Snapshot()})
+		all = append(all, &uiSession{a: a, snap: a.row()})
 	}
 
 	var shown []*uiSession
@@ -81,7 +81,6 @@ func uiData(h *Hub, vs uiViewState) map[string]any {
 		g := groupOf(s.snap.State)
 		groups[g] = append(groups[g].([]any), s.row)
 	}
-	// scripted uis already read the ended group as idle
 	groups["idle"] = groups["ended"]
 	delete(groups, "ended")
 
@@ -91,7 +90,7 @@ func uiData(h *Hub, vs uiViewState) map[string]any {
 	var spent spend
 	for _, s := range all {
 		count[groupOf(s.snap.State)]++
-		spent.add(s.snap)
+		spent.add(s.snap.Status)
 		if g := s.snap.Meta.Goal; g != "" {
 			if _, ok := byGoal[g]; !ok {
 				names = append(names, g)
@@ -126,15 +125,7 @@ func uiData(h *Hub, vs uiViewState) map[string]any {
 	}
 }
 
-func uiSessionRow(h *Hub, s Snapshot, key int, selected bool, now time.Time) map[string]any {
-	waiting := ""
-	if len(s.Pending) > 0 {
-		waiting = strings.TrimSpace(s.Pending[0].Tool + " " + s.Pending[0].Summary)
-	}
-	since := 0.0
-	if (s.State == Working || s.State == Starting || s.State == NeedsYou) && !s.TurnFrom.IsZero() {
-		since = float64(int(now.Sub(s.TurnFrom).Seconds()))
-	}
+func uiSessionRow(h *Hub, s sessionRow, key int, selected bool, now time.Time) map[string]any {
 	return map[string]any{
 		"id":        s.Meta.ID,
 		"title":     s.Meta.Title,
@@ -146,10 +137,10 @@ func uiSessionRow(h *Hub, s Snapshot, key int, selected bool, now time.Time) map
 		"state":     s.State.String(),
 		"activity":  s.Activity,
 		"cost":      s.Cost,
-		"waiting":   waiting,
+		"waiting":   s.Waiting,
 		"queued":    float64(len(s.Queued)),
-		"lastReply": oneLine(lastReply(s.Entries)),
-		"elapsed":   since,
+		"lastReply": s.LastReply,
+		"elapsed":   float64(s.turnSeconds(now)),
 		"selected":  selected,
 		"key":       float64(key),
 		"host":      s.Meta.Host,

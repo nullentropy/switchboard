@@ -10,18 +10,18 @@ import (
 	caution "github.com/nullentropy/caution"
 )
 
-func nodeTips(n *caution.Node) []string {
+func nodeTips(n caution.Node) []string {
 	var out []string
 	if s, ok := n.Prop("tip").(string); ok && s != "" {
 		out = append(out, s)
 	}
-	for _, c := range n.Children() {
+	for _, c := range kidsOf(n) {
 		out = append(out, nodeTips(c)...)
 	}
 	return out
 }
 
-func hasTip(n *caution.Node, parts ...string) bool {
+func hasTip(n *caution.PanelNode, parts ...string) bool {
 	return slices.ContainsFunc(nodeTips(n), func(tip string) bool {
 		for _, p := range parts {
 			if !strings.Contains(tip, p) {
@@ -32,7 +32,7 @@ func hasTip(n *caution.Node, parts ...string) bool {
 	})
 }
 
-func TestTwoRunningSessionsTouchingOneFileAreBadgedWithTheFileAndEachOther(t *testing.T) {
+func TestOverlapBadgesBothSessions(t *testing.T) {
 	h := newHub(map[string]string{}, "")
 	repo := t.TempDir()
 	ford := wallSession(t, h, Meta{Title: "Ford", Cwd: repo, Repo: repo, Touched: map[string]string{"guide/earth.md": "a", "towel.txt": "b"}})
@@ -52,7 +52,7 @@ func TestTwoRunningSessionsTouchingOneFileAreBadgedWithTheFileAndEachOther(t *te
 	}
 }
 
-func TestTheDispatcherGetsTheCheckoutInABusyRepoOnlyWhenItAsksForIt(t *testing.T) {
+func TestBusyRepoCheckoutOnAsk(t *testing.T) {
 	h, m, _ := guardHub(t)
 	t.Setenv("HOME", t.TempDir())
 	repo := testRepo(t)
@@ -73,7 +73,7 @@ func TestTheDispatcherGetsTheCheckoutInABusyRepoOnlyWhenItAsksForIt(t *testing.T
 	}
 }
 
-func TestMergeTreeFindsAWorktreeBranchThatConflictsWithItsBase(t *testing.T) {
+func TestMergeTreeFindsConflict(t *testing.T) {
 	repo := testRepo(t)
 	cwd, branch, err := addWorktree("", repo, settledDir(t), "improbability")
 	if err != nil {
@@ -107,10 +107,49 @@ func TestMergeTreeFindsAWorktreeBranchThatConflictsWithItsBase(t *testing.T) {
 		t.Fatalf("the session's snapshot has conflicts %v", s.Conflicts)
 	}
 	r.v.agentChanged(a)
-	r.settle()
+	r.w.Settle()
 	var shown bool
 	r.do(func() { shown = hasTip(r.v.tiles[a].node, "conflict", "magrathea/a.txt") })
 	if !shown {
 		t.Fatal("the tile does not show the conflict")
+	}
+}
+
+func TestOverlapsFollowEdits(t *testing.T) {
+	h := newHub(map[string]string{}, "")
+	repo := testRepo(t)
+	ford := wallSession(t, h, Meta{Title: "Ford", Cwd: repo, Repo: repo, Touched: map[string]string{"magrathea/a.txt": "a"}})
+	arthur := wallSession(t, h, Meta{Title: "Arthur", Cwd: repo, Repo: repo})
+	ford.State, arthur.State = Working, Working
+	if got := h.overlaps(ford); len(got) != 0 {
+		t.Fatalf("before Arthur edits anything Ford overlaps %+v", got)
+	}
+	arthur.noteEdits([]string{"magrathea/a.txt"})
+	if got := h.overlaps(ford); len(got) != 1 || got[0] != (overlap{Path: "magrathea/a.txt", With: "Arthur"}) {
+		t.Fatalf("after Arthur edits the same file Ford overlaps %+v", got)
+	}
+	arthur.mu.Lock()
+	arthur.Meta.Title = "Trillian"
+	arthur.mu.Unlock()
+	if got := h.overlaps(ford); len(got) != 1 || got[0].With != "Trillian" {
+		t.Fatalf("after the rename Ford overlaps %+v", got)
+	}
+	arthur.mu.Lock()
+	arthur.State = Ended
+	arthur.mu.Unlock()
+	if got := h.overlaps(ford); len(got) != 0 {
+		t.Fatalf("after Arthur ended Ford overlaps %+v", got)
+	}
+}
+
+func TestChangedCountFollowsClaims(t *testing.T) {
+	h := newHub(map[string]string{}, "")
+	ford := wallSession(t, h, Meta{Title: "Ford", Cwd: "/galaxy", Repo: "/galaxy", Touched: map[string]string{"guide.md": "a"}})
+	if n := ford.changedFileCount(); n != 1 {
+		t.Fatalf("one touched file counts as %d", n)
+	}
+	ford.claimShell(towelClaim())
+	if n := ford.changedFileCount(); n != 2 {
+		t.Fatalf("after a shell command changed a second file the count is %d", n)
 	}
 }

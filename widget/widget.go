@@ -2,6 +2,8 @@ package widget
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -149,6 +151,7 @@ type Image struct {
 	Caption   string  `json:"caption,omitempty"`
 	MaxHeight float64 `json:"max_height,omitempty"`
 	Data      []byte  `json:"-"`
+	Key       string  `json:"-"`
 	Type      string  `json:"-"`
 	W         int     `json:"-"`
 	H         int     `json:"-"`
@@ -318,7 +321,8 @@ func (im *Image) Load(data []byte) error {
 	if cfg.Width*cfg.Height > maxImagePixels {
 		return fmt.Errorf("is %dx%d; images up to %d megapixels can be shown", cfg.Width, cfg.Height, maxImagePixels>>20)
 	}
-	im.Data, im.Type, im.W, im.H = data, typ, cfg.Width, cfg.Height
+	sum := sha256.Sum256(data)
+	im.Data, im.Key, im.Type, im.W, im.H = data, hex.EncodeToString(sum[:16]), typ, cfg.Width, cfg.Height
 	return nil
 }
 

@@ -1,6 +1,6 @@
 diff -ruN a/cmd/term/main.go b/cmd/term/main.go
---- a/cmd/term/main.go	2026-12-04 18:48:24
-+++ b/cmd/term/main.go	2026-12-04 18:48:24
+--- a/cmd/term/main.go	2026-12-25 12:39:31
++++ b/cmd/term/main.go	2026-12-25 12:39:31
 @@ -15,6 +15,8 @@
  	shot := flag.String("shot", "", "render offscreen to this PNG and exit (headless)")
  	settle := flag.Float64("settle", 1500, "shot mode: ms to run the session before capturing")
@@ -10,19 +10,19 @@ diff -ruN a/cmd/term/main.go b/cmd/term/main.go
  	frames := flag.Int("frames", 1, "shot mode: capture this many frames from one session, written as NAME-00.png, NAME-01.png and so on")
  	every := flag.Float64("every", 100, "shot mode with -frames: ms between captured frames")
  	width := flag.Int("w", 1180, "window width, logical px")
-@@ -49,7 +51,7 @@
+@@ -50,7 +52,7 @@
  	o := terminal.Options{
  		Title: *title,
  		URL:   *url, W: *width, H: *height, MaxFPS: *fps,
 -		Shot: *shot, SettleMs: *settle, Clicks: *clicks, Frames: *frames, FrameMs: *every,
 +		Shot: *shot, SettleMs: *settle, Clicks: *clicks, Frames: *frames, FrameMs: *every, Record: *record, RecordRate: *rate,
- 		InWindowMenu: *menubar, Fullscreen: *fullscreen,
+ 		InWindowMenu: *menubar, MenuAutoHide: *menuAutoHide, Fullscreen: *fullscreen,
  		AppID: *appID, CustomTitlebar: *customTitlebar, TitlebarStyle: *titlebarStyle,
  	}
-diff -ruN a/terminal/frameloop.go b/terminal/frameloop.go
---- a/terminal/frameloop.go	2026-12-04 18:48:24
-+++ b/terminal/frameloop.go	2026-12-04 18:48:24
-@@ -247,6 +247,11 @@
+diff -ruN a/internal/terminal/frameloop.go b/internal/terminal/frameloop.go
+--- a/internal/terminal/frameloop.go	2026-12-25 12:39:31
++++ b/internal/terminal/frameloop.go	2026-12-25 12:39:31
+@@ -316,6 +316,11 @@
  			Target: target, Time: t,
  		}
  	}
@@ -34,8 +34,8 @@ diff -ruN a/terminal/frameloop.go b/terminal/frameloop.go
  	start := glfw.GetTime()
  	frames := max(o.Frames, 1)
  	for i := range frames {
-@@ -260,8 +265,18 @@
- 			if err := shotFailed(f.r.Render(f.build(o.W, o.H), *ui.Tok("bg"), frame(float32(glfw.GetTime()-start)))); err != nil {
+@@ -332,8 +337,18 @@
+ 			if err := shotFailed(f.render(f.build(o.W, o.H), frame(float32(glfw.GetTime()-start)))); err != nil {
  				return err
  			}
 +			if rec != nil {
@@ -53,10 +53,10 @@ diff -ruN a/terminal/frameloop.go b/terminal/frameloop.go
 +			}
  		}
  		f.sess.Pump()
- 		if err := shotFailed(f.r.Render(f.build(o.W, o.H), *ui.Tok("bg"), frame(float32(at)))); err != nil {
-diff -ruN a/terminal/record.go b/terminal/record.go
---- a/terminal/record.go	1969-12-31 16:00:00
-+++ b/terminal/record.go	2026-12-04 18:48:24
+ 		if err := shotFailed(f.render(f.build(o.W, o.H), frame(float32(at)))); err != nil {
+diff -ruN a/internal/terminal/record.go b/internal/terminal/record.go
+--- a/internal/terminal/record.go	1969-12-31 16:00:00
++++ b/internal/terminal/record.go	2026-12-25 12:39:31
 @@ -0,0 +1,95 @@
 +package terminal
 +
@@ -68,7 +68,7 @@ diff -ruN a/terminal/record.go b/terminal/record.go
 +	"path/filepath"
 +	"sync"
 +
-+	"github.com/nullentropy/caution/terminal/gpu"
++	"github.com/nullentropy/caution/internal/terminal/gpu"
 +)
 +
 +type recorder struct {
@@ -153,10 +153,10 @@ diff -ruN a/terminal/record.go b/terminal/record.go
 +	r.wg.Wait()
 +	return r.err
 +}
-diff -ruN a/terminal/run.go b/terminal/run.go
---- a/terminal/run.go	2026-12-04 18:48:24
-+++ b/terminal/run.go	2026-12-04 18:48:24
-@@ -63,6 +63,9 @@
+diff -ruN a/internal/terminal/run.go b/internal/terminal/run.go
+--- a/internal/terminal/run.go	2026-12-25 12:39:31
++++ b/internal/terminal/run.go	2026-12-25 12:39:31
+@@ -64,6 +64,9 @@
  	Frames   int
  	FrameMs  float64
  

@@ -87,7 +87,7 @@ func linuxRelease(t *testing.T, tag, bin string) *fakeRelease {
 	return &fakeRelease{tag: tag, files: files}
 }
 
-func TestRestartingToUpdateNamesTheSessionsMidTurn(t *testing.T) {
+func TestUpdateRestartNamesSessions(t *testing.T) {
 	d := &Agent{Meta: Meta{Title: "Dispatcher"}, State: Working}
 	h := &Hub{Dispatcher: d, agents: []*Agent{
 		{Meta: Meta{Title: "Ford"}, State: Working},
@@ -102,7 +102,7 @@ func TestRestartingToUpdateNamesTheSessionsMidTurn(t *testing.T) {
 	}
 }
 
-func TestCheckingForUpdatesWithAutomaticUpdatesOnDownloadsTheRelease(t *testing.T) {
+func TestAutoUpdateDownloadsRelease(t *testing.T) {
 	rel := linuxRelease(t, "v0.2.0", "new")
 	u := testUpdater(t, rel.serve(t), "0.1.0", "linux")
 	h := &Hub{updater: &u}
@@ -115,7 +115,7 @@ func TestCheckingForUpdatesWithAutomaticUpdatesOnDownloadsTheRelease(t *testing.
 	}
 }
 
-func TestCheckingForUpdatesWithAutomaticUpdatesOffOnlyReportsTheRelease(t *testing.T) {
+func TestManualUpdateOnlyReports(t *testing.T) {
 	rel := linuxRelease(t, "v0.2.0", "new")
 	u := testUpdater(t, rel.serve(t), "0.1.0", "linux")
 	h := &Hub{updater: &u, settings: Settings{UpdatesOff: true}}
@@ -135,7 +135,7 @@ func TestCheckingForUpdatesWithAutomaticUpdatesOffOnlyReportsTheRelease(t *testi
 	}
 }
 
-func TestCheckingForUpdatesOnTheLatestReleaseIsUpToDate(t *testing.T) {
+func TestLatestReleaseIsUpToDate(t *testing.T) {
 	rel := linuxRelease(t, "v0.2.0", "new")
 	for _, off := range []bool{false, true} {
 		u := testUpdater(t, rel.serve(t), "0.2.0", "linux")
@@ -157,7 +157,7 @@ func TestABuildThatCannotUpdateSaysSo(t *testing.T) {
 	}
 }
 
-func TestTheUpdateToolDownloadsANewerReleaseAndDoesNotRestart(t *testing.T) {
+func TestUpdateToolNoRestart(t *testing.T) {
 	rel := linuxRelease(t, "v0.3.0", "new")
 	u := testUpdater(t, rel.serve(t), "0.2.0", "linux")
 	restarted := false

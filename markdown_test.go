@@ -17,14 +17,14 @@ func monoText(spans []caution.Span) string {
 	return b.String()
 }
 
-func TestATableRendersAsAlignedMonospaceColumns(t *testing.T) {
+func TestTableAlignsColumns(t *testing.T) {
 	md := "Results:\n\n| Planet | Moons |\n|:------|------:|\n| Magrathea | 0 |\n| Earth | 1 |\n\nDone."
 	spans := markdownSpans(md)
 	want := "Planet     Moons\nMagrathea      0\nEarth          1\n"
 	if got := monoText(spans); got != want {
 		t.Errorf("table text = %q, want %q", got, want)
 	}
-	if got := plain(md); got != "Results:\n\n"+want+"\nDone." {
+	if got := spanText(markdownSpans(md)); got != "Results:\n\n"+want+"\nDone." {
 		t.Errorf("plain = %q", got)
 	}
 	for _, s := range spans {
@@ -37,7 +37,7 @@ func TestATableRendersAsAlignedMonospaceColumns(t *testing.T) {
 	}
 }
 
-func TestATableCentresColumnsAndMeasuresInlineMarkupAsRendered(t *testing.T) {
+func TestTableCentresMeasuresMarkup(t *testing.T) {
 	md := "| Name | Kind |\n|---|:---:|\n| `towel` | essential |\n| a \\| b | x |"
 	want := "Name     Kind\ntowel  essential\na | b      x"
 	if got := monoText(markdownSpans(md)); got != want {
@@ -58,12 +58,12 @@ func TestAnIndentedBlockRendersAsCode(t *testing.T) {
 	if got := monoText(markdownSpans(md)); got != want {
 		t.Errorf("code text = %q, want %q", got, want)
 	}
-	if got := plain(md); got != "Run this:\n\n"+want+"\nThen check." {
+	if got := spanText(markdownSpans(md)); got != "Run this:\n\n"+want+"\nThen check." {
 		t.Errorf("plain = %q", got)
 	}
 }
 
-func TestAnIndentedLineInsideAParagraphOrListStaysProse(t *testing.T) {
+func TestIndentedLineStaysProse(t *testing.T) {
 	for _, md := range []string{
 		"First line\n    continues the paragraph",
 		"- item\n\n    more about the item",
@@ -75,7 +75,7 @@ func TestAnIndentedLineInsideAParagraphOrListStaysProse(t *testing.T) {
 	}
 }
 
-func TestToolOutputExpandsTabsToEightColumnStops(t *testing.T) {
+func TestToolOutputExpandsTabs(t *testing.T) {
 	got := trimLines("ok  \texample/drive\t0.042s\n1\tpackage drive", 14, 1600)
 	want := "ok      example/drive   0.042s\n1       package drive"
 	if got != want {

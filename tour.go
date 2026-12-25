@@ -33,6 +33,7 @@ const (
 	tourStride    = 110 * time.Millisecond
 	tourDim       = 0.62
 	tourDark      = 0.93
+	tourOffstage  = 1000.0
 )
 
 type tourRect struct{ x, y, w, h float64 }
@@ -44,7 +45,7 @@ type tourStep struct {
 	place, align string
 	anchor       int
 	setup        func(sv *View)
-	targets      func(sv *View) []*caution.Node
+	targets      func(sv *View) []caution.Node
 }
 
 func tourSteps() []tourStep {
@@ -58,25 +59,25 @@ func tourSteps() []tourStep {
 			title: "The wall",
 			body:  "Every agent you start gets a tile here.",
 			pose:  "sit", place: "inside", align: "end", anchor: -1,
-			targets: func(sv *View) []*caution.Node { return []*caution.Node{sv.field} },
+			targets: func(sv *View) []caution.Node { return []caution.Node{sv.field} },
 		},
 		{
 			title: "Sessions",
 			body:  "Each tile is one agent working in one folder. A glance tells you who's busy and who's stuck.",
 			pose:  "sit", place: "inside", align: "end", anchor: -1,
-			targets: func(sv *View) []*caution.Node { return sv.sectionNodes("work", "fail") },
+			targets: func(sv *View) []caution.Node { return sv.sectionNodes("work", "fail") },
 		},
 		{
 			title: "The dispatcher",
 			body:  "Tell the dispatcher what you want and it starts and steers agents for you. " + modKey("L") + " gets you here.",
 			pose:  "stand", place: "above", align: "center", anchor: -1,
-			targets: func(sv *View) []*caution.Node { return []*caution.Node{sv.dMsg, sv.console} },
+			targets: func(sv *View) []caution.Node { return []caution.Node{sv.disp.msg, sv.console} },
 		},
 		{
 			title: "Needs you",
 			body:  "Agents wait here when they have a question or want permission. A allows, D denies, and " + modKey("J") + " jumps to the next one.",
 			pose:  "stand", place: "below", align: "start", anchor: 0,
-			targets: func(sv *View) []*caution.Node {
+			targets: func(sv *View) []caution.Node {
 				out := sv.sectionNodes("need")
 				if n := sv.stats["need"]; n != nil && n.Parent() != nil {
 					out = append(out, n.Parent())
@@ -94,16 +95,16 @@ func tourSteps() []tourStep {
 					sv.showFocus(a)
 				}
 			},
-			targets: func(sv *View) []*caution.Node { return dialogTarget(sv) },
+			targets: func(sv *View) []caution.Node { return dialogTarget(sv) },
 		},
 		{
 			title: "Goals",
 			body:  "Bigger jobs get split across several agents under one goal. Click it to see just that work.",
 			pose:  "sit", place: "below", align: "start", anchor: 0,
 			setup: func(sv *View) { sv.filterGoal("Ship SSO") },
-			targets: func(sv *View) []*caution.Node {
+			targets: func(sv *View) []caution.Node {
 				if c := sv.goalChips["open|Ship SSO"]; c != nil {
-					return []*caution.Node{c.node}
+					return []caution.Node{c.node}
 				}
 				return nil
 			},
@@ -117,13 +118,13 @@ func tourSteps() []tourStep {
 					sv.showFocus(a)
 				}
 			},
-			targets: func(sv *View) []*caution.Node {
-				var out []*caution.Node
+			targets: func(sv *View) []caution.Node {
+				var out []caution.Node
 				if sv.railList != nil && sv.railList.Parent() != nil && sv.railList.Parent().Parent() != nil {
 					out = append(out, sv.railList.Parent().Parent())
 				}
 				if sv.focus != nil {
-					out = append(out, sv.focus.top)
+					out = append(out, sv.focus.head.top)
 				}
 				return out
 			},
@@ -132,14 +133,14 @@ func tourSteps() []tourStep {
 			title: "Cleaning up",
 			body:  "The broom puts away finished sessions. If you want one back, it's in " + modKey("K") + ".",
 			pose:  "sit", place: "below", align: "end", anchor: 0,
-			targets: func(sv *View) []*caution.Node { return []*caution.Node{sv.cleanBtn} },
+			targets: func(sv *View) []caution.Node { return []caution.Node{sv.clean.btn} },
 		},
 		{
 			title: "That's it",
 			body:  modKey("K") + " finds everything else, and ? lists the shortcuts.",
 			pose:  "curl", place: "right", align: "center", anchor: 0,
 			setup:   func(sv *View) { sv.openPalette() },
-			targets: func(sv *View) []*caution.Node { return dialogTarget(sv) },
+			targets: func(sv *View) []caution.Node { return dialogTarget(sv) },
 		},
 	}
 }
@@ -148,10 +149,13 @@ func modKey(k string) string { return platform.ModLabel + k }
 
 type tour struct {
 	v                *View
-	layer, holder    *caution.Node
-	shade, badge     *caution.Node
-	bubble, bean     *caution.Node
-	next             *caution.Node
+	layer, holder    *caution.PanelNode
+	front            *caution.DialogNode
+	shade            *caution.ShaderNode
+	badge            *caution.PanelNode
+	bubble           *caution.PanelNode
+	bean             *caution.ImageNode
+	next             *caution.ButtonNode
 	hub              *Hub
 	sv               *View
 	steps            []tourStep
@@ -169,7 +173,7 @@ type tour struct {
 }
 
 type tourZ struct {
-	node   *caution.Node
+	node   *caution.LabelNode
 	age    int
 	size   float64
 	sx, sy float64
@@ -194,13 +198,15 @@ func (v *View) startTour() {
 	v.s.Preload(urls...)
 	t.holder = caution.Panel().Anchor(fill())
 	t.shade = caution.Shader(caution.FX{Frag: tourFrag, Uniforms: t.uniforms(nil)}).Anchor(fill())
-	t.bean = caution.Image("").W(15 * tourCell).H(10 * tourCell).FadeIn(tourFade)
-	t.layer = caution.Panel().Anchor(fill()).Kids(
-		t.holder,
+	t.bean = caution.Image("").Width(15 * tourCell).Height(10 * tourCell).FadeIn(tourFade)
+	t.layer = caution.Panel().Kids(
 		t.shade,
-		caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) {}),
+		caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) {}),
 	)
-	v.top.Add(t.layer)
+	t.front = caution.Dialog("").CardSize(0, 0).Anchor(caution.A{Left: px(-tourOffstage), Top: px(-tourOffstage)}).Width(0).Height(0).
+		Sound("none").OnDismiss(t.end).Kids(t.layer)
+	t.fit(v.s.Viewport())
+	v.top.Kids(t.holder, t.front)
 	v.syncIdle()
 	go t.animate()
 	t.show(0, true)
@@ -225,9 +231,10 @@ func (t *tour) end() {
 	if t.sv != nil {
 		t.hub.detach(t.sv)
 	}
-	layer := t.layer
-	layer.FadeOut(tourFade)
-	v.later()(2*tourFade, layer.Remove)
+	for _, n := range []caution.Node{t.holder, t.front} {
+		n.Base().FadeOut(tourFade)
+		v.later()(2*tourFade, n.Remove)
+	}
 	if v.focus != nil {
 		v.closeFocus()
 	}
@@ -252,7 +259,7 @@ func (t *tour) ensureSample() {
 		return
 	}
 	t.hub = sampleHub(t.v.set)
-	t.sv = &View{s: t.v.s, hub: t.hub, tiles: map[*Agent]*tile{}, set: t.hub.Settings(), dState0: -1, native: t.v.native, sample: true}
+	t.sv = &View{s: t.v.s, hub: t.hub, tiles: map[*Agent]*tile{}, set: t.hub.Settings(), disp: dispatcherLine{lastState: -1}, native: t.v.native, sample: true}
 	t.holder.Add(t.sv.build().Anchor(fill()))
 	t.hub.attach(t.sv)
 }
@@ -533,27 +540,34 @@ func tourLerp(a, b []tourRect, p float64) []tourRect {
 }
 
 func (t *tour) resized(w, h float64) {
+	t.fit(w, h)
 	if t.sv != nil {
 		t.sv.resized(w, h)
 	}
 	t.show(t.step, false)
 }
 
-func cardSize(n *caution.Node) (float64, float64, bool) {
-	w, ok1 := n.Prop("cardWidth").(float64)
-	h, ok2 := n.Prop("cardHeight").(float64)
-	return w, h, ok1 && ok2
+func (t *tour) fit(w, h float64) {
+	t.layer.Frame(tourOffstage, tourOffstage, w, h)
 }
 
-func dialogTarget(sv *View) []*caution.Node {
+func cardSize(n caution.Node) (float64, float64, bool) {
+	s, ok := n.Prop("cardSize").([]float64)
+	if !ok || len(s) != 2 {
+		return 0, 0, false
+	}
+	return s[0], s[1], true
+}
+
+func dialogTarget(sv *View) []caution.Node {
 	if sv.dialog == nil {
 		return nil
 	}
-	return []*caution.Node{sv.dialog}
+	return []caution.Node{sv.dialog}
 }
 
-func (v *View) sectionNodes(keys ...string) []*caution.Node {
-	var out []*caution.Node
+func (v *View) sectionNodes(keys ...string) []caution.Node {
+	var out []caution.Node
 	for _, k := range keys {
 		for _, s := range v.sections {
 			if s.key == k && s.shown && s.node.Parent() != nil {
@@ -566,7 +580,7 @@ func (v *View) sectionNodes(keys ...string) []*caution.Node {
 
 func (v *View) sampleAgent(title string) *Agent {
 	for _, a := range v.hub.Agents() {
-		if a.Snapshot().Meta.Title == title {
+		if a.meta().Title == title {
 			return a
 		}
 	}
@@ -583,7 +597,7 @@ func (t *tour) drawBadge(on bool) {
 		return
 	}
 	w := textW(tourBadge, 12, false)*1.05 + 28
-	t.badge = caution.Panel().W(w).H(26).Radius(13).Bg("$stNeed").FadeIn(tourFade).
+	t.badge = caution.Panel().Width(w).Height(26).Radius(13).Bg("$stNeed").FadeIn(tourFade).
 		Anchor(caution.A{CenterX: px(0), Top: px(t.v.headerH(false) + 8)}).Kids(
 		caution.Label(tourBadge).FontSize(12).Weight(600).Color("$bg").Anchor(caution.A{CenterX: px(0), CenterY: px(0)}))
 	t.layer.Add(t.badge)
@@ -595,7 +609,7 @@ func (t *tour) drawBubble(st tourStep) {
 		w = st.width
 	}
 	lines := wrapLines(st.body, tourBodyPx, (w-2*tourPad)*1.12)
-	kids := []*caution.Node{
+	kids := []caution.Node{
 		caution.Label(st.title).FontSize(15).Weight(650).Color("$ink").Anchor(caution.A{Left: px(tourPad), Top: px(18)}),
 	}
 	y := 18.0 + 30
@@ -605,7 +619,7 @@ func (t *tour) drawBubble(st tourStep) {
 	}
 	y += 14
 	first, last := t.step == 0, t.step == len(t.steps)-1
-	var buttons []*caution.Node
+	var buttons []caution.Node
 	switch {
 	case first:
 		buttons = append(buttons, caution.Button("Not now").OnClick(t.end))
@@ -626,13 +640,13 @@ func (t *tour) drawBubble(st tourStep) {
 	h := y + 30 + 18
 	t.bubbleW, t.bubbleH = w, h
 	t.pose = st.pose
-	t.bubble = caution.Panel().W(w).H(h).Radius(14).Bg("$panel").Border("$edge", 1).Shadow(24, 0, 8, "#00000066").Kids(kids...)
+	t.bubble = caution.Panel().Width(w).Height(h).Radius(14).Bg("$panel").Border("$edge", 1).Shadow(24, 0, 8, "#00000066").Kids(kids...)
 }
 
-func tourLink(label string, fn func()) *caution.Node {
-	return caution.Panel().W(textW(label, 12, false)*1.05+12).H(30).Kids(
+func tourLink(label string, fn func()) *caution.PanelNode {
+	return caution.Panel().Width(textW(label, 12, false)*1.05+12).Height(30).Kids(
 		caution.Label(label).FontSize(12).Color("$inkFaint").Anchor(caution.A{CenterX: px(0), CenterY: px(0)}),
-		caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { fn() }),
+		caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { fn() }),
 	)
 }
 

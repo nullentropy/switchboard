@@ -30,22 +30,20 @@ func newSince(es []Entry, seen time.Time) int {
 	return -1
 }
 
-func unseen(s Snapshot) bool { return newSince(s.Entries, s.Meta.Seen) >= 0 }
-
-func unseenDot(box *caution.Node, on bool) {
-	if on == (len(box.Children()) > 0) {
+func markUnseen(box *caution.StackNode, on bool) {
+	if on == (box.NumKids() > 0) {
 		return
 	}
 	box.Clear()
 	if on {
-		box.Kids(caution.Panel().W(7), caution.Panel().W(7).H(7).Radius(3.5).Bg("$accent").Tip("New messages since you last looked"))
+		box.Kids(caution.Panel().Width(7), caution.Panel().Width(7).Height(7).Radius(3.5).Bg("$accent").Tip("New messages since you last looked"))
 	}
 }
 
 func (v *View) showSeen(a *Agent) {
-	s := a.Snapshot()
+	s := a.Status()
 	if t := v.tiles[a]; t != nil {
-		t.snap.Meta.Seen = s.Meta.Seen
+		t.snap.Meta.Seen, t.snap.Unseen = s.Meta.Seen, s.Unseen
 		t.showUnseen(t.snap)
 	}
 	if r := v.rows[a]; r != nil && v.focus != nil {
@@ -101,21 +99,40 @@ func (a *Agent) markSeen(t time.Time) bool {
 	return true
 }
 
+func tipDue(at, now time.Time) time.Time {
+	at = at.In(now.Location())
+	y, m, d := at.Date()
+	ny, nm, nd := now.Date()
+	midnight := time.Date(ny, nm, nd+1, 0, 0, 0, 0, now.Location())
+	if y != ny || m != nm || d != nd {
+		return midnight
+	}
+	step, age := time.Minute, max(now.Sub(at), 0)
+	if age >= time.Hour {
+		step = time.Hour
+	}
+	if next := at.Add((age/step + 1) * step); next.Before(midnight) {
+		return next
+	}
+	return midnight
+}
+
 func (sh *shown) stampTip(now time.Time) {
-	if sh.gutter == nil || sh.at.IsZero() {
+	if sh.gutter == nil || sh.at.IsZero() || now.Before(sh.tipDue) {
 		return
 	}
+	sh.tipDue = tipDue(sh.at, now)
 	if t := sentLabel(sh.at, now); t != sh.tip {
 		sh.tip = t
 		sh.gutter.Tip(t)
 	}
 }
 
-func newLine() *caution.Node {
+func newLine() *caution.StackNode {
 	return caution.HStack().Gap(10).Align("center").Kids(
-		caution.Panel().H(1).Fill(1).Bg("$accent"),
+		caution.Panel().Height(1).Grow(1).Bg("$accent"),
 		caution.Label("new").FontSize(11).Weight(650).Color("$accent"),
-		caution.Panel().H(1).Fill(1).Bg("$accent"),
+		caution.Panel().Height(1).Grow(1).Bg("$accent"),
 	)
 }
 
@@ -151,10 +168,10 @@ func (f *focusView) placeNew() {
 	if !sh.built() {
 		return
 	}
-	for row := sh.gutter; row.Parent() != nil; row = row.Parent() {
-		if p := row.Parent(); p.Parent() == f.feed && p != f.more {
+	for row := caution.Node(sh.gutter); row.Parent() != nil; row = row.Parent() {
+		if p, ok := row.Parent().(nodeHolder); ok && p.Parent() == f.feed && p != f.more {
 			f.newLine = newLine()
-			p.Insert(slices.Index(p.Children(), row), f.newLine)
+			p.Insert(slices.Index(kidsOf(p), row), f.newLine)
 			return
 		}
 	}

@@ -8,8 +8,9 @@ import (
 	"time"
 )
 
-func TestListHostsGivesEachAccountItsUsageOrUnknown(t *testing.T) {
-	h := newHub(nil, "")
+func TestListHostsUsageOrUnknown(t *testing.T) {
+	self, _ := os.Executable()
+	h := newHub(map[string]string{"claude": self}, "")
 	h.UpdateSettings(func(s *Settings) {
 		s.Accounts = []Account{{Name: "work", Env: map[string]string{"CLAUDE_CONFIG_DIR": "~/.claude-work"}}}
 	})
@@ -44,7 +45,7 @@ func TestUsageReadingsSurviveARestart(t *testing.T) {
 	}
 }
 
-func TestCodexLimitsAreReadWithoutATurn(t *testing.T) {
+func TestCodexLimitsNoTurn(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake codex is a sh script")
 	}

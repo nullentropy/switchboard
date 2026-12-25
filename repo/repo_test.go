@@ -24,7 +24,7 @@ func (t *timedHost) Run(ctx context.Context, c host.Cmd) (host.Result, error) {
 	return t.Local.Run(ctx, c)
 }
 
-func TestGitOnThisMacHasNoTimeLimitAndOnAHostALongOne(t *testing.T) {
+func TestGitTimeoutLocalVsHost(t *testing.T) {
 	here := &timedHost{local: true}
 	Direct{H: here}.Root(t.TempDir())
 	for _, d := range here.timeouts {
@@ -41,7 +41,7 @@ func TestGitOnThisMacHasNoTimeLimitAndOnAHostALongOne(t *testing.T) {
 	}
 }
 
-func TestALongDiffLineIsCutAndTheRestIsKept(t *testing.T) {
+func TestLongDiffLineCutRestKept(t *testing.T) {
 	long := strings.Repeat("x", LineClip+50)
 	got := string(clipLines([]byte("diff --git a/f b/f\n+"+long+"\n+short\n"), LineClip))
 	want := "diff --git a/f b/f\n+" + long[:LineClip-1] + "\n+short\n"
@@ -61,7 +61,7 @@ func (f *flakyStat) Stat(context.Context, string) (host.FileInfo, error) {
 	return host.FileInfo{}, f.err
 }
 
-func TestAWorktreeCheckThatCannotStatTheWorktreeSaysSo(t *testing.T) {
+func TestWorktreeCheckStatError(t *testing.T) {
 	w := Worktree{Cwd: "/nowhere/wt", Repo: "/nowhere/repo", Worktree: "/nowhere/wt", Branch: "switchboard/x"}
 	d := Direct{H: &flakyStat{err: errors.New("the host did not answer in 2m0s")}}
 	if left, err := d.Leftovers(w); err == nil {
@@ -92,7 +92,7 @@ func (f *failingGit) Run(ctx context.Context, c host.Cmd) (host.Result, error) {
 	return f.Local.Run(ctx, c)
 }
 
-func TestLeftoversThatCannotBeReadAreAnErrorNotNothing(t *testing.T) {
+func TestUnreadableLeftoversError(t *testing.T) {
 	dir := t.TempDir()
 	repoDir, wt := dir+"/repo", dir+"/wt"
 	if _, err := host.Output(context.Background(), &host.Local{}, host.Cmd{Dir: dir, Argv: []string{"sh", "-c", `
@@ -112,7 +112,7 @@ cd ../wt && echo b > f && git commit -qam work && echo c > f`}}); err != nil {
 	}
 }
 
-func TestLeftoversWorkWhenOriginHeadPointsAtABranchThatIsGone(t *testing.T) {
+func TestLeftoversWithGoneOriginHead(t *testing.T) {
 	dir := t.TempDir()
 	repoDir, wt := dir+"/repo", dir+"/wt"
 	if _, err := host.Output(context.Background(), &host.Local{}, host.Cmd{Dir: dir, Argv: []string{"sh", "-c", `
@@ -127,7 +127,7 @@ git worktree add -q -b switchboard/x ../wt`}}); err != nil {
 	}
 }
 
-func TestLeftoversDoNotCountCommitsAlreadyPushed(t *testing.T) {
+func TestLeftoversSkipPushedCommits(t *testing.T) {
 	dir := t.TempDir()
 	repoDir, wt := dir+"/repo", dir+"/wt"
 	sh := func(script string) {

@@ -151,7 +151,6 @@ vec4 effect(vec2 uv) {
   float pop = sin(3.1415927 * clamp((prog - 0.62) / 0.38, 0.0, 1.0));
   vec2 p = (uv - 0.5) * u_res / (1.0 + 0.12 * pop * step(kind, 1.5));
   float s = 0.5 * min(u_res.x, u_res.y);
-  // every rate below is a whole multiple of 2pi/7, so wrapping here is seamless and keeps sin() precise in long sessions
   float t = mod(u_clock + phase, 7.0);
   float w = 0.8975979;
   float d = length(p);
@@ -199,7 +198,6 @@ vec4 effect(vec2 uv) {
       a += spark;
       col += warm * spark;
     }
-    // comets k and k+1 are closest when this cosine is -1
     float cm = cos(w * t + 2.0943951 * k + 1.0471976);
     float mid = th + 1.0471976 + 0.3464102 * cm;
     vec2 m = p - r * vec2(cos(mid), sin(mid));
@@ -247,19 +245,20 @@ const (
 
 var landKind = map[string]float64{icCheck: 0, icFail: 1, icHand: 2}
 
-// while the orbit runs the label holds a hidden glyph so we don't end up having to slide anything
 const noInk = "#00000000"
 
 type stateMark struct {
-	box, glyph, orbit *caution.Node
-	after             func(time.Duration, func())
-	size              float64
-	shown, color      string
-	tint              [3]float64
-	landed            time.Time
-	gen               int
-	phase             float64
-	rate              float64
+	box          *caution.PanelNode
+	glyph        *caution.LabelNode
+	orbit        *caution.ShaderNode
+	after        func(time.Duration, func())
+	size         float64
+	shown, color string
+	tint         [3]float64
+	landed       time.Time
+	gen          int
+	phase        float64
+	rate         float64
 }
 
 var markCount atomic.Uint64
@@ -267,7 +266,7 @@ var markCount atomic.Uint64
 func newMark(set Settings, after func(time.Duration, func()), glyph string, size float64, color string) *stateMark {
 	m := &stateMark{after: after, size: size, glyph: icon("", size, color).Anchor(caution.A{CenterX: px(0), CenterY: px(0)}),
 		phase: math.Mod(float64(markCount.Add(1))*goldenTurn, 1) * 7, rate: 1}
-	m.box = caution.Panel().W(size + 4).H(size + 4).Kids(m.glyph)
+	m.box = caution.Panel().Width(size + 4).Height(size + 4).Kids(m.glyph)
 	m.set(set, glyph, color)
 	return m
 }
@@ -290,7 +289,7 @@ func (m *stateMark) set(set Settings, glyph, color string) {
 
 func (m *stateMark) spin(set Settings, color string) {
 	m.color = color
-	m.glyph.SetText(icLoader).SetColor(noInk).FontSize(m.size)
+	m.glyph.SetText(icLoader).Color(noInk).FontSize(m.size)
 	if m.orbit == nil {
 		m.tint = markTint(set, color)
 		m.orbit = caution.Shader(caution.FX{Frag: orbitFrag, Animate: true, Uniforms: m.uniforms(m.tint, m.tint, 0, 0)}).Anchor(fill())
@@ -330,7 +329,7 @@ func (m *stateMark) step(gen int) {
 	}
 	m.orbit.SetUniforms(map[string]float64{"prog": p})
 	if b := (p - 0.42) / 0.58; landKind[m.shown] == 2 && b > 0 {
-		m.glyph.SetText(m.shown).SetColor(m.color).FontSize(m.size * (0.5 + 0.5*overshoot(b)))
+		m.glyph.SetText(m.shown).Color(m.color).FontSize(m.size * (0.5 + 0.5*overshoot(b)))
 	}
 	m.next()
 }
@@ -352,7 +351,7 @@ func (m *stateMark) still(glyph, color string) {
 		m.orbit.Remove()
 		m.orbit = nil
 	}
-	m.glyph.SetText(glyph).SetColor(color).FontSize(m.size)
+	m.glyph.SetText(glyph).Color(color).FontSize(m.size)
 }
 
 func (m *stateMark) retint(set Settings) {
@@ -422,39 +421,39 @@ vec4 effect(vec2 uv) {
   return vec4(c * m, m);
 }`
 
-type glint struct {
-	n    *caution.Node
+type thinkingLabel struct {
+	n    caution.Node
 	on   bool
 	w    float64
 	tint [3]float64
 }
 
-func (g *glint) set(set Settings, text string, size float64, mono, on bool) {
+func (g *thinkingLabel) set(set Settings, text string, size float64, mono, on bool) {
 	if on {
 		w := textW(text, size, mono)
 		var tint [3]float64
 		tint[0], tint[1], tint[2] = tokenRGB(set, "accent")
 		if !g.on || w != g.w || tint != g.tint {
 			g.w, g.tint = w, tint
-			g.n.Effect(caution.FX{Frag: shimmerFrag, Animate: true,
+			g.n.Base().Effect(caution.FX{Frag: shimmerFrag, Animate: true,
 				Uniforms: map[string]float64{"u_w": w, "u_r": tint[0], "u_g": tint[1], "u_b": tint[2], "u_fps": motionFPS}})
 		}
 	} else if g.on {
-		g.n.Effect(caution.FX{Frag: stillFrag})
+		g.n.Base().Effect(caution.FX{Frag: stillFrag})
 	}
 	g.on = on
 }
 
-func (g *glint) retint(set Settings) {
+func (g *thinkingLabel) retint(set Settings) {
 	if g.on {
 		var tint [3]float64
 		tint[0], tint[1], tint[2] = tokenRGB(set, "accent")
 		if tint != g.tint {
 			g.tint = tint
-			g.n.Effect(caution.FX{Frag: shimmerFrag, Animate: true,
+			g.n.Base().Effect(caution.FX{Frag: shimmerFrag, Animate: true,
 				Uniforms: map[string]float64{"u_w": g.w, "u_r": tint[0], "u_g": tint[1], "u_b": tint[2], "u_fps": motionFPS}})
 		}
 	}
 }
 
-func thinking(s Snapshot) bool { return s.State == Working && s.Activity == "Thinking" }
+func thinking(s Status) bool { return s.State == Working && s.Activity == "Thinking" }

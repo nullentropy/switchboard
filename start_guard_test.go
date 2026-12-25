@@ -44,7 +44,7 @@ func dispatcherAsks(t *testing.T, h *Hub) *Pending {
 	return start(waitFor(t, h.Dispatcher, "the dispatcher to ask the user", func(s Snapshot) bool { return start(s) != nil && s.State == NeedsYou }))
 }
 
-func TestStartSessionRefusesBypassAndUnknownModes(t *testing.T) {
+func TestStartRefusesBypassAndUnknown(t *testing.T) {
 	h, m, known := guardHub(t)
 	for mode, want := range map[string]string{
 		"bypassPermissions": "bypassPermissions",
@@ -61,7 +61,7 @@ func TestStartSessionRefusesBypassAndUnknownModes(t *testing.T) {
 	}
 }
 
-func TestStartSessionInAKnownFolderAtTheDefaultModeStartsWithoutAsking(t *testing.T) {
+func TestStartKnownFolderDefaultNoAsk(t *testing.T) {
 	h, m, known := guardHub(t)
 	sub := filepath.Join(known, "magrathea")
 	os.Mkdir(sub, 0o755)
@@ -75,7 +75,7 @@ func TestStartSessionInAKnownFolderAtTheDefaultModeStartsWithoutAsking(t *testin
 	}
 }
 
-func TestStartSessionAboveTheUsersDefaultWaitsForTheUser(t *testing.T) {
+func TestStartAboveDefaultWaits(t *testing.T) {
 	h, m, known := guardHub(t)
 	done := startAsync(m, context.Background(), map[string]any{"folder": known, "prompt": "Fix the towel rack", "title": "Arthur", "permission_mode": "acceptEdits"})
 	p := dispatcherAsks(t, h)
@@ -101,7 +101,7 @@ func TestStartSessionAboveTheUsersDefaultWaitsForTheUser(t *testing.T) {
 	}
 }
 
-func TestStartSessionAutoIsAboveAcceptEdits(t *testing.T) {
+func TestStartAutoAboveAcceptEdits(t *testing.T) {
 	h, m, known := guardHub(t)
 	h.settings.Mode = "acceptEdits"
 	if _, err := m.call("start_session", map[string]any{"title": "Marvin", "folder": known, "prompt": "Make tea", "permission_mode": "acceptEdits"}); err != nil {
@@ -117,7 +117,7 @@ func TestStartSessionAutoIsAboveAcceptEdits(t *testing.T) {
 	}
 }
 
-func TestStartSessionOutsideKnownReposWaitsForTheUser(t *testing.T) {
+func TestStartUnknownRepoWaits(t *testing.T) {
 	h, m, _ := guardHub(t)
 	vogon := t.TempDir()
 	done := startAsync(m, context.Background(), map[string]any{"title": "Marvin", "folder": vogon, "prompt": "Read the poetry"})
@@ -134,7 +134,7 @@ func TestStartSessionOutsideKnownReposWaitsForTheUser(t *testing.T) {
 	}
 }
 
-func TestAFolderUnderASessionOnTheWallIsKnown(t *testing.T) {
+func TestSessionSubfolderIsKnown(t *testing.T) {
 	h, m, _ := guardHub(t)
 	repo := t.TempDir()
 	if _, err := h.New(Meta{Title: "Trillian", Cwd: repo, Mode: "default"}, false); err != nil {
@@ -147,7 +147,7 @@ func TestAFolderUnderASessionOnTheWallIsKnown(t *testing.T) {
 	}
 }
 
-func TestAUserDefaultOfBypassStillAsks(t *testing.T) {
+func TestBypassDefaultStillAsks(t *testing.T) {
 	h, m, known := guardHub(t)
 	h.settings.Mode = "bypassPermissions"
 	done := startAsync(m, context.Background(), map[string]any{"folder": known, "prompt": "Engage the improbability drive", "title": "Zaphod"})
@@ -165,7 +165,7 @@ func TestAUserDefaultOfBypassStillAsks(t *testing.T) {
 	}
 }
 
-func TestACancelledStartTakesItsPromptBack(t *testing.T) {
+func TestCancelledStartReturnsPrompt(t *testing.T) {
 	h, m, _ := guardHub(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := startAsync(m, ctx, map[string]any{"title": "Marvin", "folder": t.TempDir(), "prompt": "Wait for Godot"})
@@ -185,7 +185,7 @@ func TestACancelledStartTakesItsPromptBack(t *testing.T) {
 	}
 }
 
-func TestStartSessionWithoutAnAbsoluteFolderIsRefusedBeforeAskingTheUser(t *testing.T) {
+func TestStartRelativeFolderRefused(t *testing.T) {
 	h, m, known := guardHub(t)
 	for name, args := range map[string]map[string]any{
 		"cwd instead of folder": {"title": "Marvin", "cwd": known, "prompt": "Find the Heart of Gold", "permission_mode": "auto"},

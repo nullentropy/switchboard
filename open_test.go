@@ -2,21 +2,12 @@ package main
 
 import (
 	"fmt"
-	"net"
-	"net/url"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
 	caution "github.com/nullentropy/caution"
-	"github.com/nullentropy/caution/terminal/gfx"
-	"github.com/nullentropy/caution/terminal/gpu/gputest"
-	"github.com/nullentropy/caution/terminal/proto"
-	"github.com/nullentropy/caution/terminal/render"
-	"github.com/nullentropy/caution/terminal/text"
-	"github.com/nullentropy/caution/terminal/ui"
+	"github.com/nullentropy/caution/cautiontest"
 
 	"switchboard/widget"
 )
@@ -70,42 +61,15 @@ func sampleWidget(i int) *widget.Widget {
 	return &widget.Widget{ID: id, Kind: "table", Title: "Sessions", Table: t}
 }
 
-type wakeConn struct{ c *websocket.Conn }
-
-func (w wakeConn) ReadMessage() ([]byte, error) {
-	_, b, err := w.c.ReadMessage()
-	return b, err
-}
-func (w wakeConn) WriteMessage(b []byte) error { return w.c.WriteMessage(websocket.TextMessage, b) }
-func (w wakeConn) Close() error                { return w.c.Close() }
-
 type openRig struct {
 	v      *View
 	disp   *Agent
 	others []*Agent
-	cl     *proto.Session
-	u      *ui.UI
-	wake   chan struct{}
+	w      *cautiontest.Window
 }
 
-var (
-	rigMount func(s *caution.Session) *caution.Node
-	rigOnce  sync.Once
-	rigAddr  string
-)
-
 func newOpenRig(t testing.TB, dispN, sessN int) *openRig {
-	rigOnce.Do(func() {
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		rigAddr = l.Addr().String()
-		go func() {
-			_ = caution.ServeListener(l, func(s *caution.Session) *caution.Node { return rigMount(s) }, caution.Options{})
-		}()
-	})
-	r := &openRig{disp: &Agent{}, wake: make(chan struct{}, 1024)}
+	r := &openRig{disp: &Agent{}}
 	r.disp.Meta.Title = "Dispatcher"
 	r.disp.Entries = longConversation(dispN)
 	for i := range 2 {
@@ -118,59 +82,25 @@ func newOpenRig(t testing.TB, dispN, sessN int) *openRig {
 	hub := newHub(nil, "")
 	hub.Dispatcher = r.disp
 	hub.agents = r.others
-	rigMount = func(s *caution.Session) *caution.Node {
-		v := &View{s: s, hub: hub, tiles: map[*Agent]*tile{}, set: hub.Settings(), dState0: -1}
+	r.w = cautiontest.Open(t, func(s *caution.Session) caution.Node {
+		v := &View{s: s, hub: hub, tiles: map[*Agent]*tile{}, set: hub.Settings(), disp: dispatcherLine{lastState: -1}}
 		root := v.build()
 		v.showFocus(r.others[0])
 		ready <- v
 		return root
-	}
-	dev := gputest.New()
-	rend, err := render.New(dev)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.u = ui.New()
-	r.u.Measure = func(f gfx.Font, s string) *text.Run { return rend.Shaper.Shape(f, 2, s) }
-	u := url.URL{Scheme: "ws", Host: rigAddr, Path: "/ws"}
-	r.cl = proto.NewSession(r.u, proto.Config{
-		URL:      u.String(),
-		ViewSize: func() (int, int) { return 1400, 900 },
-		Wake:     func() { r.wake <- struct{}{} },
-		Fonts:    rend.Fonts,
-		Dial: func(s string) (proto.Conn, error) {
-			c, _, err := websocket.DefaultDialer.Dial(s, nil)
-			if err != nil {
-				return nil, err
-			}
-			return wakeConn{c}, nil
-		},
-	})
+	}, cautiontest.Options{W: 1400, H: 900})
 	select {
 	case r.v = <-ready:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the session never mounted")
 	}
-	r.settle()
 	return r
 }
 
 func (r *openRig) frame() time.Duration {
 	start := time.Now()
-	r.u.BuildFrame(&gfx.DisplayList{}, 1400, 900)
+	r.w.Frame()
 	return time.Since(start)
-}
-
-func (r *openRig) settle() {
-	for {
-		select {
-		case <-r.wake:
-			r.cl.Pump()
-		case <-time.After(50 * time.Millisecond):
-			r.frame()
-			return
-		}
-	}
 }
 
 type openTiming struct{ build, wire, apply, frame, total time.Duration }
@@ -186,14 +116,14 @@ func (r *openRig) open(a *Agent) openTiming {
 		close(done)
 	})
 	<-done
-	<-r.wake
+	r.w.Wait()
 	got := time.Now()
-	r.cl.Pump()
+	r.w.Pump()
 	tm.apply = time.Since(got)
 	tm.wire = got.Sub(start) - tm.build
 	tm.frame = r.frame()
 	tm.total = time.Since(start)
-	r.settle()
+	r.w.Settle()
 	return tm
 }
 

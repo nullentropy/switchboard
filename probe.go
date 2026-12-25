@@ -123,7 +123,7 @@ func (h *Hub) probeHost(on string) []probeRow {
 		rows = append(rows, h.volumeRows(ctx, hh, info)...)
 	}
 	for _, a := range h.Agents() {
-		if m := a.Snapshot().Meta; m.Host == on {
+		if m := a.meta(); m.Host == on {
 			if u := h.unfetched(m); u != "" {
 				rows = append(rows, probeRow{What: "Work only on " + on, Found: m.Title + ": " + u, Fix: "Fetch its branch to " + here + ", in Commands"})
 			}
@@ -135,7 +135,7 @@ func (h *Hub) probeHost(on string) []probeRow {
 func (h *Hub) sessionsOn(on string) int {
 	n := 0
 	for _, a := range h.Agents() {
-		if a.Snapshot().Meta.Host == on && a.pid() != 0 {
+		if a.meta().Host == on && a.pid() != 0 {
 			n++
 		}
 	}
@@ -235,7 +235,7 @@ func failedRows(rows []probeRow) []probeRow {
 	return bad
 }
 
-func (s *settingsView) testResult(on string) *caution.Node {
+func (s *settingsView) testResult(on string) *caution.StackNode {
 	box := caution.VStack().Gap(4).Align("stretch")
 	t := s.tests[on]
 	switch {
@@ -257,7 +257,7 @@ func (s *settingsView) testResult(on string) *caution.Node {
 		}
 		line := caution.HStack().Gap(6).Align("center").Kids(
 			caution.Label("✗").FontSize(12).Color("$stFail"),
-			caution.Label(text).FontSize(12).Color("$inkDim").Wrap().Selectable().Fill(1))
+			caution.Label(text).FontSize(12).Color("$inkDim").Wrap().Selectable().Grow(1))
 		if r.Install != "" {
 			cmd := r.Install
 			line.Add(caution.Button("Run on " + on + "…").OnClick(func() { s.v.confirmInstall(on, cmd) }))

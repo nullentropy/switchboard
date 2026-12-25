@@ -33,3 +33,30 @@ func TestNewSince(t *testing.T) {
 		}
 	}
 }
+
+func TestTipDue(t *testing.T) {
+	loc := time.FixedZone("Magrathea", -7*3600)
+	now := time.Date(2026, 5, 25, 15, 30, 20, 0, loc)
+	ages := []time.Duration{-90 * time.Second, 0, 20 * time.Second, 59 * time.Second, time.Minute, 30*time.Minute + 5*time.Second,
+		59*time.Minute + 59*time.Second, time.Hour, 90 * time.Minute, 2 * time.Hour, 15*time.Hour + time.Minute, 16 * time.Hour,
+		40 * time.Hour, 400 * 24 * time.Hour}
+	for _, age := range ages {
+		at := now.Add(-age)
+		due, label := tipDue(at, now), sentLabel(at, now)
+		if !due.After(now) {
+			t.Fatalf("age %s: the next change is %s away, want it ahead", age, due.Sub(now))
+		}
+		step := max(due.Sub(now)/200, time.Second)
+		for when := now; when.Before(due); when = when.Add(step) {
+			if got := sentLabel(at, when); got != label {
+				t.Fatalf("age %s: label became %q %s before it was due", age, got, due.Sub(when))
+			}
+		}
+		if got := sentLabel(at, due.Add(-time.Nanosecond)); got != label {
+			t.Fatalf("age %s: label became %q just before it was due", age, got)
+		}
+		if age < 15*time.Hour+30*time.Minute && sentLabel(at, due) == label {
+			t.Fatalf("age %s: label is still %q when due", age, label)
+		}
+	}
+}

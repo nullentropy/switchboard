@@ -5,9 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"switchboard/driver"
 )
 
-func TestClaudeHistoryIsReadFromTheAccountsConfigFolder(t *testing.T) {
+func TestClaudeHistoryFromAccountDir(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude-own"))
@@ -30,7 +32,7 @@ func TestClaudeHistoryIsReadFromTheAccountsConfigFolder(t *testing.T) {
 	dir := claudeProjectDirIn(filepath.Join(home, ".claude-work"), realPath(cwd))
 	_ = os.MkdirAll(dir, 0o755)
 	_ = os.WriteFile(filepath.Join(dir, a.Meta.ID+".jsonl"), []byte(`{"type":"user","message":{"role":"user","content":"from work"}}`+"\n"), 0o644)
-	claudeDriver{}.history(a)
+	driver.Claude{}.History(a)
 	if u := userTexts(a.Snapshot()); len(u) == 0 || u[len(u)-1] != "from work" {
 		t.Fatalf("history %q", u)
 	}
@@ -54,7 +56,7 @@ func TestAnAccountRefusesTokens(t *testing.T) {
 	}
 }
 
-func TestAnAccountsHomeRelativeFolderReachesTheAgentExpanded(t *testing.T) {
+func TestAccountHomeFolderExpanded(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	h := newHub(nil, "")
@@ -67,7 +69,7 @@ func TestAnAccountsHomeRelativeFolderReachesTheAgentExpanded(t *testing.T) {
 	}
 }
 
-func TestALongConfigFolderIsNotTakenForAToken(t *testing.T) {
+func TestLongConfigDirNotAToken(t *testing.T) {
 	for _, dir := range []string{"/Users/philip/Library/ClaudeAccounts/work", "/home/philip/accounts/claude-config-work", "~/a/very/long/folder/name/for/claude/work"} {
 		if err := checkAccount(Account{Name: "work", Env: map[string]string{"CLAUDE_CONFIG_DIR": dir}}); err != nil {
 			t.Errorf("%s: %v", dir, err)
@@ -78,7 +80,7 @@ func TestALongConfigFolderIsNotTakenForAToken(t *testing.T) {
 	}
 }
 
-func TestTheAccountEditorTurnsItsFieldsIntoVariables(t *testing.T) {
+func TestAccountEditorMakesEnvVars(t *testing.T) {
 	_, read := accountsEditor([]Account{
 		{Name: "work", Env: map[string]string{"CLAUDE_CONFIG_DIR": "~/.claude-work", "PATH": "/opt/bin:/usr/bin"}},
 		{},
@@ -104,7 +106,7 @@ func TestTheAccountEditorTurnsItsFieldsIntoVariables(t *testing.T) {
 	}
 }
 
-func TestUsageSkipsAgentsAnAccountDoesNotCover(t *testing.T) {
+func TestUsageSkipsUncoveredAgents(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	h := newHub(nil, "")
 	h.UpdateSettings(func(s *Settings) {

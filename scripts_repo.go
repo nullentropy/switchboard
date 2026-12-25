@@ -92,7 +92,7 @@ func (sh *scriptHost) pollRepos() {
 	}
 	seen := map[string]repoScope{}
 	for _, a := range sh.h.Agents() {
-		m := a.Snapshot().Meta
+		m := a.meta()
 		if m.Repo == "" || m.Cloud != nil {
 			continue
 		}

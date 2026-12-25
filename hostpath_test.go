@@ -11,7 +11,7 @@ import (
 	"switchboard/host"
 )
 
-func TestHostPathsAreComparedAsPOSIXPaths(t *testing.T) {
+func TestHostPathsComparedAsPOSIX(t *testing.T) {
 	for _, c := range []struct {
 		dir, p string
 		in     bool
@@ -33,7 +33,7 @@ func TestHostPathsAreComparedAsPOSIXPaths(t *testing.T) {
 	}
 }
 
-func TestARepoPairsHostSideIsCleanedWhenSaved(t *testing.T) {
+func TestRepoPairHostSideCleaned(t *testing.T) {
 	_, read := reposEditor([]RepoMap{{Local: "~/code/app", Remote: "/home/me/app/"}, {Local: "~/code/b", Remote: "~/b/"}, {}})
 	got, err := read()
 	if err != nil {
@@ -49,7 +49,7 @@ func TestARepoPairsHostSideIsCleanedWhenSaved(t *testing.T) {
 	}
 }
 
-func TestAnOriginSentToAHostCarriesNoCredentials(t *testing.T) {
+func TestHostOriginHasNoCredentials(t *testing.T) {
 	for in, want := range map[string]string{
 		"https://x-access-token:ghp_abc@github.com/o/r.git": "https://github.com/o/r.git",
 		"https://ghp_abc@github.com/o/r.git":                "https://github.com/o/r.git",
@@ -77,7 +77,7 @@ func (l *loginEnvHost) Info(context.Context) (host.Info, error) {
 	return host.Info{OS: "linux", Home: "/home/u", Env: l.env}, nil
 }
 
-func TestClaudesFolderOnAHostFollowsItsLoginEnvironment(t *testing.T) {
+func TestHostClaudeDirFollowsLogin(t *testing.T) {
 	hosts.put(&loginEnvHost{name: "envbox", env: []string{"CLAUDE_CONFIG_DIR=/home/u/.claude-2"}})
 	t.Cleanup(func() { hosts.drop("envbox") })
 	h := newHub(nil, "")
@@ -96,7 +96,7 @@ func (c *countingHost) Append(ctx context.Context, path string, data []byte) err
 	return c.Local.Append(ctx, path, data)
 }
 
-func TestAnInterruptedHelperUploadCarriesOnWhereItStopped(t *testing.T) {
+func TestHelperUploadResumes(t *testing.T) {
 	data := make([]byte, 5<<20+123)
 	for i := range data {
 		data[i] = byte(i * 7)
@@ -121,7 +121,7 @@ func TestAnInterruptedHelperUploadCarriesOnWhereItStopped(t *testing.T) {
 	}
 }
 
-func TestSendingARepoToARelativeFolderIsRefused(t *testing.T) {
+func TestRelativeHostFolderRefused(t *testing.T) {
 	h := newHub(map[string]string{}, "")
 	err := h.SendRepo("vm", t.TempDir(), "code/app")
 	if err == nil || !strings.Contains(err.Error(), "full path") {

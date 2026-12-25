@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -16,7 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"switchboard/host"
+	"switchboard/driver"
 	"sync"
 	"time"
 )
@@ -81,18 +80,6 @@ func (h *Hub) startMCP() error {
 	h.mcp = m
 	h.mu.Unlock()
 	return nil
-}
-
-func (m *mcpServer) sessionURL(a *Agent) string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	tok, ok := m.byAgent[a]
-	if !ok {
-		tok = newToken()
-		m.byAgent[a] = tok
-		m.tokens[tok] = a
-	}
-	return m.base + tok
 }
 
 func (m *mcpServer) launchURL(a *Agent) string {
@@ -244,7 +231,7 @@ func (h *Hub) sessionMCPURL(a *Agent) string {
 	} else {
 		url = m.launchURL(a)
 	}
-	if on := a.Snapshot().Meta.Host; on != "" {
+	if on := a.meta().Host; on != "" {
 		return m.relayed(on, url)
 	}
 	return url
@@ -312,9 +299,9 @@ func (h *Hub) sessionMCPArgs(a *Agent) []string {
 	if url := h.sessionMCPURL(a); url != "" {
 		args = h.sessionMCPArgsFor(a, url)
 	}
-	a.noteMemoryTool(args != nil)
+	a.NoteMemoryTool(args != nil)
 	if args == nil {
-		if block := h.operatorBlock(a.Snapshot().Meta, false); block != "" {
+		if block := h.operatorBlock(a.meta(), false); block != "" {
 			return []string{"--append-system-prompt", block}
 		}
 	}
@@ -323,7 +310,7 @@ func (h *Hub) sessionMCPArgs(a *Agent) []string {
 
 func (h *Hub) sessionMCPArgsFor(a *Agent, url string) []string {
 	var cfg []string
-	if on := a.Snapshot().Meta.Host; on != "" {
+	if on := a.meta().Host; on != "" {
 		if url == "" {
 			return nil
 		}
@@ -338,7 +325,7 @@ func (h *Hub) sessionMCPArgsFor(a *Agent, url string) []string {
 	} else if path, err := writeMCPConfig(url); err == nil {
 		cfg = []string{"--mcp-config", path}
 	}
-	meta := a.Snapshot().Meta
+	meta := a.meta()
 	allowed := widgetToolFull + "," + annotateToolFull + "," + tellToolFull
 	prompt := sessionPrompt
 	if browserAllowed(meta) {
@@ -396,8 +383,7 @@ func (m *mcpServer) dispatch(ctx context.Context, session *Agent, req rpcReq) (a
 		var p struct {
 			ProtocolVersion string `json:"protocolVersion"`
 		}
-		_ = json.Unmarshal(req.Params, &p)
-		if p.ProtocolVersion == "" {
+		if json.Unmarshal(req.Params, &p) != nil || p.ProtocolVersion == "" {
 			p.ProtocolVersion = "2025-06-18"
 		}
 		return map[string]any{
@@ -409,7 +395,7 @@ func (m *mcpServer) dispatch(ctx context.Context, session *Agent, req rpcReq) (a
 		return map[string]any{}, nil
 	case "tools/list":
 		if session != nil {
-			return map[string]any{"tools": sessionToolsFor(session.Snapshot().Meta)}, nil
+			return map[string]any{"tools": sessionToolsFor(session.meta())}, nil
 		}
 		return map[string]any{"tools": dispatcherTools()}, nil
 	case "tools/call":
@@ -440,7 +426,7 @@ func (m *mcpServer) dispatch(ctx context.Context, session *Agent, req rpcReq) (a
 			text, err = session.Annotate(p.Arguments)
 		case p.Name == tellTool:
 			text, err = session.TellDispatcher(p.Arguments)
-		case p.Name == memoryTool && session.Snapshot().Meta.Operator != "":
+		case p.Name == memoryTool && session.meta().Operator != "":
 			text, err = session.Memory(p.Arguments)
 		default:
 			err = fmt.Errorf("unknown tool %s", p.Name)
@@ -516,10 +502,10 @@ var toolDefs = []map[string]any{
 		"inputSchema": obj(map[string]any{})},
 	{"name": "list_sessions", "description": "Sessions on the wall, one compact JSON row each: id, title, folder, branch, state, current activity, last reply, anything waiting on the user, how many messages are pending (sent mid-turn, not yet delivered), who sent the message that started its last turn, the operator it runs as, cost when it is known, and reasoning effort when the agent reported it or Switchboard set it. Empty fields are left out. Sessions in done goals are left out unless include_done is true. from is user, dispatcher (you), user and dispatcher, switchboard, or background (its background work woke it). State is Starting, Working, Needs you, Background work, Done, Failed, Interrupted, Waiting for limit or Ended. Done means its turn finished and it waits for a message; it is not the goal's done state. Background work means its turn ended but subagents or background commands it started are still running; each one wakes it when it finishes, and a message reaches it at once. background lists every subagent and background command running in a session: kind (agent, command or monitor), description and running_seconds. Interrupted means Switchboard quit in the middle of its turn or while it had background work running; a message resumes it. Waiting for limit means a usage limit stopped its turn; resumes_at says when Switchboard sends it a continue message, and a message from you resumes it now. Ended means the user or you stopped it.",
 		"inputSchema": obj(map[string]any{
-			"goal":         strProp("Only sessions in this goal."),
-			"state":        strProp("Only sessions in this state, such as Needs you or Done."),
-			"folder":       strProp("Only sessions working in this folder or below it, or in a worktree of a repository there."),
-			"host":         strProp("Only sessions on this host. " + here + " names sessions that run here."),
+			"goal":             strProp("Only sessions in this goal."),
+			"state":            strProp("Only sessions in this state, such as Needs you or Done."),
+			"folder":           strProp("Only sessions working in this folder or below it, or in a worktree of a repository there."),
+			"host":             strProp("Only sessions on this host. " + here + " names sessions that run here."),
 			"include_done":     map[string]any{"type": "boolean", "description": "Also list sessions in done goals. Leave out to list only open goals and sessions without a goal."},
 			"include_archived": map[string]any{"type": "boolean", "description": "Also list archived sessions, marked archived. Leave out to list only sessions on the wall."},
 		})},
@@ -590,7 +576,7 @@ func (m *mcpServer) find(ref string) (*Agent, error) {
 		return a, err
 	}
 	if x, xerr := matchSession(m.hub.Archived(), ref); xerr == nil {
-		return nil, fmt.Errorf("%s is archived; restore it with restore_session first", x.Snapshot().Meta.Title)
+		return nil, fmt.Errorf("%s is archived; restore it with restore_session first", x.meta().Title)
 	}
 	return nil, err
 }
@@ -650,7 +636,7 @@ func (m *mcpServer) eachSession(args map[string]any, archived bool, act func(*Ag
 		list := m.hub.goalSessions(goal)
 		if archived {
 			for _, a := range m.hub.Archived() {
-				if a.Snapshot().Meta.Goal == goal {
+				if a.meta().Goal == goal {
 					list = append(list, a)
 				}
 			}
@@ -671,7 +657,7 @@ func (m *mcpServer) eachSession(args map[string]any, archived bool, act func(*Ag
 		title, err := t.ref, t.err
 		var res string
 		if err == nil {
-			title = t.a.Snapshot().Meta.Title
+			title = t.a.meta().Title
 			res, err = act(t.a)
 		}
 		if err != nil {
@@ -691,7 +677,7 @@ func matchSession(list []*Agent, ref string) (*Agent, error) {
 	ref = strings.TrimSpace(ref)
 	var byTitle, byPrefix []*Agent
 	for _, a := range list {
-		s := a.Snapshot()
+		s := a.Status()
 		if s.Meta.ID == ref {
 			return a, nil
 		}
@@ -713,561 +699,14 @@ func matchSession(list []*Agent, ref string) (*Agent, error) {
 	return nil, fmt.Errorf("%w %q", errNoMatch, ref)
 }
 
-func (m *mcpServer) call(name string, args map[string]any) (string, error) {
-	return m.callCtx(context.Background(), name, args)
+func jsonText(v any) (string, error) {
+	b, err := json.Marshal(v)
+	return string(b), err
 }
 
-func (m *mcpServer) callCtx(ctx context.Context, name string, args map[string]any) (string, error) {
-	str := func(k string) string { s, _ := args[k].(string); return strings.TrimSpace(s) }
-	switch name {
-	case "list_sessions":
-		includeDone, _ := args["include_done"].(bool)
-		includeArchived, _ := args["include_archived"].(bool)
-		goal, state, folder, onHost := str("goal"), str("state"), str("folder"), str("host")
-		if onHost == hostLabel("") {
-			onHost = ""
-		}
-		folders := map[string]string{}
-		folderOn := func(on string) string {
-			f, ok := folders[on]
-			if !ok {
-				f = remoteHome(on, folder)
-				folders[on] = f
-			}
-			return f
-		}
-		var out []map[string]any
-		hidden := 0
-		set := m.hub.Settings()
-		all := m.hub.Agents()
-		archived := m.hub.Archived()
-		if includeArchived {
-			all = append(all, archived...)
-		}
-		for _, a := range all {
-			s := a.Snapshot()
-			if _, given := args["host"]; given && s.Meta.Host != onHost {
-				continue
-			}
-			if goal != "" && s.Meta.Goal != goal || state != "" && !stateMatches(s.State, state) ||
-				folder != "" && !withinOn(s.Meta.Host, folderOn(s.Meta.Host), s.Meta.Cwd) && !withinOn(s.Meta.Host, folderOn(s.Meta.Host), s.Meta.Repo) {
-				continue
-			}
-			done := m.hub.GoalDone(s.Meta.Goal)
-			if done && !includeDone {
-				hidden++
-				continue
-			}
-			row := map[string]any{
-				"id": s.Meta.ID, "title": s.Meta.Title, "agent": providerOf(s.Meta), "goal": s.Meta.Goal, "folder": s.Meta.Cwd, "branch": s.Branch,
-				"state": s.State.String(), "activity": s.Activity, "permission_mode": s.Meta.Mode,
-				"last_reply": oneLine(lastReply(s.Entries)), "from": s.Meta.TurnBy, "host": s.Meta.Host, "account": s.Meta.Account,
-			}
-			if o, ok := set.operator(s.Meta.Operator); ok {
-				row["operator"] = o.Name
-			}
-			if s.Meta.Host != "" {
-				row["host_state"] = hostState(s.Meta.Host).String()
-			}
-			if done {
-				row["goal_done"] = true
-			}
-			if !s.Meta.Archived.IsZero() {
-				row["archived"] = s.Meta.Archived.Format(time.RFC3339)
-			}
-			for k, v := range row {
-				if v == "" {
-					delete(row, k)
-				}
-			}
-			if !s.CostUnknown {
-				row["cost_usd"] = fmt.Sprintf("%.2f", s.Cost)
-			}
-			if e := s.effort(); e != "" {
-				row["effort"] = e
-			}
-			if len(s.Pending) > 0 {
-				p := s.Pending[0]
-				row["waiting_on_user"] = strings.TrimSpace(p.Tool + " " + p.Summary)
-			}
-			if len(s.Queued) > 0 {
-				row["pending_messages"] = len(s.Queued)
-			}
-			if bg := background(s.Subs); len(bg) > 0 {
-				var list []map[string]any
-				for _, b := range bg {
-					list = append(list, map[string]any{"kind": b.Kind, "description": b.Desc, "running_seconds": int(time.Since(b.Start).Seconds())})
-				}
-				row["background"] = list
-			}
-			if s.State == Waiting {
-				row["resumes_at"] = s.Meta.ResumeAt.Format(time.RFC3339)
-			}
-			out = append(out, row)
-		}
-		note := ""
-		switch {
-		case hidden == 1:
-			note = "1 session in done goals is not shown; pass include_done to list it."
-		case hidden > 1:
-			note = fmt.Sprintf("%d sessions in done goals are not shown; pass include_done to list them.", hidden)
-		}
-		if n := len(archived); n > 0 && !includeArchived {
-			if n == 1 {
-				note += " 1 session is archived; pass include_archived to list it."
-			} else {
-				note += fmt.Sprintf(" %d sessions are archived; pass include_archived to list them.", n)
-			}
-		}
-		note = strings.TrimSpace(note + " Clean up setting: " + map[bool]string{true: "archive", false: "remove"}[set.cleanArchives()] + ". " + m.hub.worktreeNote())
-		switch {
-		case len(all) == 0:
-			return "The wall is empty. " + note, nil
-		case len(out) == 0:
-			return strings.TrimSpace("No sessions match. " + note), nil
-		}
-		b, _ := json.Marshal(out)
-		return strings.TrimSpace(string(b) + "\n" + note), nil
-	case "read_session":
-		a, err := m.findAny(str("session"))
-		if err != nil {
-			return "", err
-		}
-		m.hub.readArchived(a)
-		limit := 20
-		if f, ok := args["limit"].(float64); ok && f > 0 {
-			limit = int(f)
-		}
-		s := a.Snapshot()
-		es := s.Entries
-		if len(es) > limit {
-			es = es[len(es)-limit:]
-		}
-		var b strings.Builder
-		fmt.Fprintf(&b, "%s (%s), %s", s.Meta.Title, s.Meta.ID, s.State)
-		if !s.Meta.Archived.IsZero() {
-			fmt.Fprintf(&b, ", archived %s", s.Meta.Archived.Local().Format("Mon 2 Jan 15:04"))
-		}
-		if o, ok := m.hub.Settings().operator(s.Meta.Operator); ok {
-			fmt.Fprintf(&b, ", running as %s", o.Name)
-		}
-		if by := turnByName[s.Meta.TurnBy]; by != "" {
-			fmt.Fprintf(&b, ", last turn from %s", by)
-		}
-		b.WriteString("\n")
-		asked := false
-		for _, e := range es {
-			switch e.Kind {
-			case EntryUser:
-				fmt.Fprintf(&b, "\nUser: %s\n", userLine(e))
-			case EntryAssistant:
-				fmt.Fprintf(&b, "\nClaude: %s\n", e.Text)
-			case EntryTool:
-				fmt.Fprintf(&b, "  [%s]\n", strings.TrimSpace(e.Tool+" "+e.Text))
-				writeQuestions(&b, e.Questions)
-				if len(e.Questions) > 0 && e.Detail != "" {
-					fmt.Fprintf(&b, "    Answer: %s\n", e.Detail)
-				}
-				if len(e.Questions) > 0 {
-					asked = e.Detail == ""
-				}
-			case EntryError:
-				fmt.Fprintf(&b, "\nError: %s\n", e.Text)
-			case EntryWidget:
-				fmt.Fprintf(&b, "  [widget %s]\n", widgetSummary(e))
-			}
-		}
-		for _, p := range s.Pending {
-			if len(p.Questions) == 0 {
-				fmt.Fprintf(&b, "\nNow waiting on the user to allow %s\n", promptLine(p))
-				continue
-			}
-			b.WriteString("\nNow waiting on the user to answer")
-			if asked {
-				b.WriteString(" the question above\n")
-				continue
-			}
-			b.WriteString(":\n")
-			writeQuestions(&b, p.Questions)
-		}
-		if c := s.Meta.Cloud; c != nil && len(s.Pending) > 0 {
-			fmt.Fprintf(&b, "Only the user can settle it, in %s at %s\n", cloudName(c.Kind), c.URL)
-		}
-		for _, q := range s.Queued {
-			fmt.Fprintf(&b, "\nPending, not yet delivered: %s\n", q.Text)
-		}
-		return b.String(), nil
-	case "start_session":
-		ctx, err := m.scriptStart(ctx, args)
-		if err != nil {
-			return "", err
-		}
-		if ref := str("handoff_from"); ref != "" {
-			src, err := m.find(ref)
-			if err != nil {
-				return "", err
-			}
-			if err := m.handOff(src, args); err != nil {
-				return "", err
-			}
-		}
-		op, err := m.applyOperator(args)
-		if err != nil {
-			return "", err
-		}
-		if str("title") == "" {
-			return "", fmt.Errorf("a title is required: a few words naming the task")
-		}
-		on := str("host")
-		if on == hostLabel("") {
-			on = ""
-		}
-		if on == cloudHost {
-			return m.startCloud(ctx, args, str, op)
-		}
-		dir, err := m.hub.startFolder(on, str("folder"))
-		if err != nil {
-			return "", err
-		}
-		account, ok := m.hub.Settings().resolveAccount(on, str("account"))
-		if !ok {
-			return "", fmt.Errorf("%s has no account named %q; list_hosts shows the accounts", hostLabel(on), account)
-		}
-		prompt := str("prompt")
-		if prompt == "" {
-			return "", fmt.Errorf("a prompt is required")
-		}
-		mode := str("permission_mode")
-		if err := checkDispatcherMode(mode); err != nil {
-			return "", err
-		}
-		if mode == "" {
-			mode = m.hub.policyMode(on, dir, cmp.Or(op.mode(), m.hub.Settings().Mode))
-		}
-		if err := m.hub.checkPolicyMode(on, dir, mode); err != nil {
-			return "", err
-		}
-		goal := str("goal")
-		if capped, why := m.hub.goalCapped(goal, repoAt{on, repoRoot(on, dir)}); capped {
-			return "", fmt.Errorf("not started: %s; tell the user, who can raise the cap in Settings > Agents or start the session themselves", why)
-		}
-		prov := strings.ToLower(str("agent"))
-		if prov != "" && prov != "claude" && prov != "codex" && prov != "gemini" {
-			return "", fmt.Errorf("unknown agent %q; use claude, codex or gemini", prov)
-		}
-		if prov == "" && checkBinOn(m.hub, on, account, "claude") != nil {
-			prov = firstInstalled(func(p string) bool { return p != "claude" && checkBinOn(m.hub, on, account, p) == nil })
-		}
-		effort := strings.ToLower(str("effort"))
-		if err := m.hub.checkEffort(prov, str("model"), effort); err != nil {
-			return "", err
-		}
-		if err := checkBinOn(m.hub, on, account, prov); err != nil {
-			return "", err
-		}
-		if err := m.hub.approveStart(ctx, prov, on, dir, mode, op); err != nil {
-			return "", err
-		}
-		wt, given := args["worktree"].(bool)
-		if !given {
-			if wt, err = m.hub.wantsWorktree(on, dir); err != nil {
-				return "", err
-			}
-		}
-		m.hub.slotMu.Lock()
-		full := m.hub.slotFor(on, repoRoot(on, dir))
-		a, err := m.hub.New(Meta{Provider: prov, Title: str("title"), Cwd: dir, Host: on, Account: account, Model: str("model"), Effort: effort, Mode: mode, Parent: startParent(ctx), Goal: goal, Brief: prompt, Base: str("base"), Operator: op.ID}, wt)
-		if err == nil && full == "" {
-			a.mu.Lock()
-			a.claimed = true
-			a.mu.Unlock()
-		}
-		m.hub.slotMu.Unlock()
-		if err != nil {
-			return "", err
-		}
-		onAgent(ctx, a)
-		s := a.Snapshot()
-		where := s.Meta.Cwd
-		if on != "" {
-			where += " on " + on
-		}
-		if s.Meta.WorkBranch != "" {
-			where += " on its own branch " + s.Meta.WorkBranch
-		}
-		a.mu.Lock()
-		if a.startNote != "" {
-			where += ". " + strings.TrimSuffix(a.startNote, ".")
-		}
-		a.mu.Unlock()
-		if full != "" {
-			m.hub.holdForSlot(a, startParent(ctx))
-			return fmt.Sprintf("Queued %s (%s) in %s: %s. Its first prompt is held and it starts by itself when a session finishes its turn.", s.Meta.Title, s.Meta.ID, where, full), nil
-		}
-		go a.SendFrom(prompt, startParent(ctx))
-		return fmt.Sprintf("Started %s (%s) in %s.", s.Meta.Title, s.Meta.ID, where), nil
-	case "set_goal_done":
-		goal := str("goal")
-		if len(m.hub.goalSessions(goal)) == 0 {
-			return "", fmt.Errorf("no session has the goal %q", goal)
-		}
-		done := true
-		if b, ok := args["done"].(bool); ok {
-			done = b
-		}
-		changed := m.hub.SetGoalDone(goal, done, false)
-		switch {
-		case done && changed:
-			return fmt.Sprintf("Marked %s done and stopped its sessions.", goal), nil
-		case done:
-			return fmt.Sprintf("%s was already done.", goal), nil
-		case changed:
-			return fmt.Sprintf("Reopened %s.", goal), nil
-		}
-		return fmt.Sprintf("%s was already open.", goal), nil
-	case "remove_goal":
-		goal := str("goal")
-		if len(m.hub.goalSessions(goal)) == 0 {
-			return "", fmt.Errorf("no session has the goal %q", goal)
-		}
-		for _, a := range m.hub.goalSessions(goal) {
-			if err := reachable(a); err != nil {
-				return "", fmt.Errorf("%s was not removed: %w", goal, err)
-			}
-		}
-		if left := m.hub.goalLeftovers(goal); len(left) > 0 {
-			return "", fmt.Errorf("%s was not removed: %s; ask the user what to do with that work", goal, strings.Join(left, "; "))
-		}
-		n := m.hub.RemoveGoal(goal, true, false)
-		if waiting := len(m.hub.goalSessions(goal)); waiting > 0 {
-			return fmt.Sprintf("Removed %d of %s's sessions. %s", n, goal, leaveAfterReflecting(waiting)), nil
-		}
-		return fmt.Sprintf("Removed %s and its %d sessions.", goal, n), nil
-	case "send_message":
-		a, err := m.find(str("session"))
-		if err != nil {
-			return "", err
-		}
-		if capped, why := m.hub.goalCapped(a.Snapshot().Meta.Goal); capped {
-			return "", fmt.Errorf("not sent: %s; tell the user, who can raise the cap in Settings > Agents or message the session themselves", why)
-		}
-		deny, _ := args["deny_pending"].(bool)
-		force, _ := args["force"].(bool)
-		held, p := a.Queue(str("text"), "dispatcher", deny)
-		s := a.Snapshot()
-		title := s.Meta.Title
-		switch {
-		case p != nil && len(p.Questions) > 0 && force:
-			return fmt.Sprintf("Queued: %s is waiting on the user's answer to a question, which force does not interrupt. Your message reaches it after the user answers.", title), nil
-		case p != nil && len(p.Questions) > 0:
-			return fmt.Sprintf("Queued: %s is waiting on the user's answer to a question. Your message reaches it after the user answers.", title), nil
-		case p != nil:
-			return fmt.Sprintf("Queued: %s is waiting on the user to allow %s. Your message reaches it after the user decides. To deny the prompt instead, send another message with deny_pending: true; both messages go together.", title, promptLine(p)), nil
-		case held && s.Meta.Host != "" && hostState(s.Meta.Host) != host.Connected:
-			return fmt.Sprintf("Queued: %s runs on %s, which is unreachable right now. The message is delivered when the host is back.", title, s.Meta.Host), nil
-		case held && force && (s.State == Working || s.State == Starting):
-			if slices.ContainsFunc(s.Queued, func(q Queued) bool { return q.Editing }) {
-				return fmt.Sprintf("Queued: the user is editing a pending message for %s, so its turn was not interrupted. Your message reaches it when the user finishes and the turn ends.", title), nil
-			}
-			if a.SendNow("") {
-				return fmt.Sprintf("Sent: interrupted %s's turn. Your message, with any other pending messages, reaches it now.", title), nil
-			}
-			if a.reflecting() {
-				return fmt.Sprintf("Queued: %s is writing what it learned to memory before it ends, which is not interrupted. Your message resumes it after that.", title), nil
-			}
-			return fmt.Sprintf("Queued: %s's turn cannot be interrupted right now, for example while it compacts its context. Your message reaches it when the turn ends.", title), nil
-		case held:
-			return "Queued.", nil
-		}
-		go a.SendFrom(str("text"), "dispatcher")
-		return "Sent.", nil
-	case "answer_question":
-		a, err := m.find(str("session"))
-		if err != nil {
-			return "", err
-		}
-		if err := reachable(a); err != nil {
-			return "", err
-		}
-		s := a.Snapshot()
-		if c := s.Meta.Cloud; c != nil {
-			return "", fmt.Errorf("%s runs in %s, where Switchboard cannot answer for the user; tell the user to answer it at %s", s.Meta.Title, cloudName(c.Kind), c.URL)
-		}
-		var p *Pending
-		for _, q := range s.Pending {
-			if len(q.Questions) > 0 {
-				p = q
-				break
-			}
-		}
-		if p == nil {
-			if len(s.Pending) > 0 {
-				return "", fmt.Errorf("%s is not waiting on a question; it is waiting on the user to allow %s, which only the user can decide", s.Meta.Title, promptLine(s.Pending[0]))
-			}
-			return "", fmt.Errorf("%s is not waiting on a question", s.Meta.Title)
-		}
-		picks, err := questionAnswers(p.Questions, args["answers"])
-		if err != nil {
-			return "", err
-		}
-		if !a.Answer(p.ReqID, true, false, picks) {
-			return "", fmt.Errorf("%s's question was answered or withdrawn before this answer reached it", s.Meta.Title)
-		}
-		return fmt.Sprintf("Answered. %s continues.", s.Meta.Title), nil
-	case "session_changes":
-		var list []*Agent
-		if goal := str("goal"); goal != "" {
-			if list = m.hub.goalSessions(goal); len(list) == 0 {
-				return "", fmt.Errorf("no session has the goal %q", goal)
-			}
-		} else {
-			a, err := m.find(str("session"))
-			if err != nil {
-				return "", err
-			}
-			list = []*Agent{a}
-		}
-		var out []sessionWork
-		for _, a := range list {
-			out = append(out, m.hub.work(a))
-		}
-		b, _ := json.Marshal(out)
-		return string(b), nil
-	case "session_summary":
-		a, err := m.find(str("session"))
-		if err != nil {
-			return "", err
-		}
-		return prSummary(a.Snapshot(), m.hub.work(a)), nil
-	case "system_load":
-		return m.hub.loadReportFor(str("host"))
-	case "list_hosts":
-		b, _ := json.Marshal(m.hub.hostRows())
-		return string(b), nil
-	case "check_for_updates":
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
-		defer cancel()
-		cur, tag, err := m.hub.FetchUpdate(ctx)
-		if err != nil {
-			return "", err
-		}
-		cur = strings.TrimPrefix(cur, "v")
-		if tag == "" {
-			return fmt.Sprintf("Switchboard %s is up to date.", cur), nil
-		}
-		return fmt.Sprintf("Switchboard %s is running and %s is downloaded and ready. Switchboard was not restarted. Tell the user the update is ready and that they restart Switchboard themselves when they choose, with the rocket button next to the Switchboard title or Restart to update in the command palette.", cur, strings.TrimPrefix(tag, "v")), nil
-	case "interrupt_session":
-		a, err := m.find(str("session"))
-		if err != nil {
-			return "", err
-		}
-		if err := reachable(a); err != nil {
-			return "", err
-		}
-		a.Interrupt()
-		return "Interrupted.", nil
-	case widgetTool:
-		return m.hub.Dispatcher.ShowWidget(args)
-	case "get_theme", "save_theme", "export_theme", "import_theme":
-		return m.themeCall(name, args)
-	case "get_sprite", "save_sprite", "delete_sprite", "export_sprite", "import_sprite":
-		return m.spriteCall(name, args)
-	case "get_ui", "save_ui", "use_ui", "delete_ui":
-		return m.uiCall(name, args)
-	case "get_script_api", "list_scripts", "save_script", "delete_script":
-		return m.scriptCall(ctx, name, args)
-	case "list_operators", "create_operator", "update_operator":
-		return m.operatorCall(ctx, name, args)
-	case "report_problem":
-		if err := m.hub.openReport(str("what_happened")); err != nil {
-			return "", err
-		}
-		return "The Report a problem window is open in Switchboard with the description filled in. Tell the user to check what it includes and press Open on GitHub to file the issue with their GitHub account.", nil
-	case "work_since":
-		from, to, err := workWindow(str("since"), str("until"), time.Now())
-		if err != nil {
-			return "", err
-		}
-		return m.hub.workSince(from, to), nil
-	case "rename_session":
-		a, err := m.find(str("session"))
-		if err != nil {
-			return "", err
-		}
-		title := str("title")
-		if title == "" {
-			return "", fmt.Errorf("a title is required: a few words naming the task")
-		}
-		m.hub.Rename(a, title)
-		return fmt.Sprintf("Renamed %s to %s.", a.Snapshot().Meta.ID, title), nil
-	case "stop_session":
-		return m.eachSession(args, false, func(a *Agent) (string, error) {
-			if a == m.hub.Dispatcher {
-				return "", fmt.Errorf("the dispatcher cannot be stopped")
-			}
-			if err := reachable(a); err != nil {
-				return "", err
-			}
-			was := a.reflecting()
-			a.Stop()
-			if !was && a.reflecting() {
-				return "Reflecting: it writes what it learned to memory, then ends by itself within 2 minutes.", nil
-			}
-			return "Ended.", nil
-		})
-	case "archive_session":
-		return m.eachSession(args, false, func(a *Agent) (string, error) {
-			if a == m.hub.Dispatcher {
-				return "", fmt.Errorf("the dispatcher cannot be archived")
-			}
-			if err := reachable(a); err != nil {
-				return "", err
-			}
-			m.hub.Archive(a)
-			if a.reflecting() {
-				return "Archiving it once its reflection ends.", nil
-			}
-			return "Archived.", nil
-		})
-	case "restore_session":
-		a, err := m.findArchived(str("session"))
-		if err != nil {
-			return "", err
-		}
-		if !m.hub.Restore(a) {
-			return "", fmt.Errorf("%s is no longer archived", a.Snapshot().Meta.Title)
-		}
-		return "Restored to the wall as Ended. A message resumes it.", nil
-	case "remove_session":
-		return m.eachSession(args, true, func(a *Agent) (string, error) {
-			if a == m.hub.Dispatcher {
-				return "", fmt.Errorf("the dispatcher cannot be removed")
-			}
-			if err := reachable(a); err != nil {
-				return "", err
-			}
-			s := a.Snapshot()
-			reflecting := a.reflecting()
-			if s.State != Ended && !reflecting {
-				return "", fmt.Errorf("%s is %s; stop it first, only an Ended session can be removed", s.Meta.Title, s.State)
-			}
-			if s.Meta.Worktree != "" && m.hub.worktreeHeir(a, s.Meta) == nil {
-				left, err := worktreeLeftovers(s.Meta)
-				if err != nil {
-					return "", fmt.Errorf("could not check %s's worktree at %s, so it was not removed: %v", s.Meta.Title, shortPathOn(s.Meta.Host, worktreeTop(s.Meta)), err)
-				}
-				if left != "" {
-					return "", fmt.Errorf("%s's worktree at %s on branch %s has %s, so it was not removed; ask the user what to do with that work", s.Meta.Title, shortPathOn(s.Meta.Host, worktreeTop(s.Meta)), s.Meta.WorkBranch, left)
-				}
-			}
-			m.hub.Remove(a, s.Meta.Worktree != "")
-			if a.reflecting() {
-				return "Removing it once its reflection ends.", nil
-			}
-			return "Removed.", nil
-		})
-	}
-	return "", fmt.Errorf("unknown tool %s", name)
+func jsonIndented(v any) (string, error) {
+	b, err := json.MarshalIndent(v, "", "  ")
+	return string(b), err
 }
 
 var oldStateWords = map[string]string{"ready": "Done", "stopped": "Ended", "background": "Background work"}
@@ -1300,7 +739,7 @@ func promptLine(p *Pending) string {
 	return p.Tool + ": " + p.Summary
 }
 
-func writeQuestions(b *strings.Builder, qs []Question) {
+func writeQuestions(b *strings.Builder, qs []driver.Question) {
 	for _, q := range qs {
 		fmt.Fprintf(b, "    Question %q (multiSelect %t): %s\n", q.Header, q.MultiSelect, q.Question)
 		for _, o := range q.Options {
@@ -1328,7 +767,7 @@ func lastReply(es []Entry) string {
 	return last
 }
 
-func questionAnswers(qs []Question, raw any) (map[string]string, error) {
+func questionAnswers(qs []driver.Question, raw any) (map[string]string, error) {
 	list, _ := raw.([]any)
 	given := map[int]string{}
 	for _, item := range list {
@@ -1386,7 +825,7 @@ func questionAnswers(qs []Question, raw any) (map[string]string, error) {
 	return picks, nil
 }
 
-func questionIndex(qs []Question, ref string) (int, error) {
+func questionIndex(qs []driver.Question, ref string) (int, error) {
 	if ref == "" {
 		if len(qs) == 1 {
 			return 0, nil

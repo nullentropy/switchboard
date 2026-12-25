@@ -11,7 +11,7 @@ import (
 	caution "github.com/nullentropy/caution"
 )
 
-func TestRemovingAGoalTakesItsSessionsOffAndForgetsItsDoneState(t *testing.T) {
+func TestRemoveGoalClearsSessions(t *testing.T) {
 	path := filepath.Join(settledDir(t), "state.json")
 	h := newHub(map[string]string{}, path)
 	arthur := wallSession(t, h, Meta{Title: "Arthur", Cwd: t.TempDir(), Goal: "Find the Question", Parent: "dispatcher"})
@@ -40,7 +40,7 @@ func TestRemovingAGoalTakesItsSessionsOffAndForgetsItsDoneState(t *testing.T) {
 	}
 }
 
-func TestRemovingAGoalDropsCleanWorktreesAndKeepsOrDeletesOnesWithWork(t *testing.T) {
+func TestRemoveGoalWorktrees(t *testing.T) {
 	dir := testRepo(t)
 	home := t.TempDir()
 	h := newHub(map[string]string{}, filepath.Join(settledDir(t), "state.json"))
@@ -79,7 +79,7 @@ func TestRemovingAGoalDropsCleanWorktreesAndKeepsOrDeletesOnesWithWork(t *testin
 	}
 }
 
-func TestTheDispatcherRemovesAGoalOrRefusesAllOfIt(t *testing.T) {
+func TestDispRemoveGoalAllOrNone(t *testing.T) {
 	dir := testRepo(t)
 	h := newHub(map[string]string{}, filepath.Join(settledDir(t), "state.json"))
 	m := &mcpServer{hub: h}
@@ -122,11 +122,11 @@ func TestTheDispatcherRemovesAGoalOrRefusesAllOfIt(t *testing.T) {
 	}
 }
 
-func TestDoneGoalsSortNewestFirstWithUntimedGoalsByActivityAndUnknownLast(t *testing.T) {
+func TestDoneGoalsSortNewestFirst(t *testing.T) {
 	now := time.Now()
 	h := newHub(map[string]string{}, "")
 	v := &View{hub: h, tiles: map[*Agent]*tile{}, body: caution.Panel()}
-	v.buildWall()
+	v.wall = caution.Scroll().Kids(v.buildWall(), keepHidden(v.wallHidden))
 	session := func(goal string, active time.Time) {
 		a := wallSession(t, h, Meta{Title: goal, Cwd: t.TempDir(), Goal: goal, Created: active})
 		v.addTile(a)
@@ -154,7 +154,7 @@ func TestDoneGoalsSortNewestFirstWithUntimedGoalsByActivityAndUnknownLast(t *tes
 	}
 }
 
-func TestReopeningAGoalClearsWhenItWasDoneAndMarkingItAgainSetsANewTime(t *testing.T) {
+func TestReopenGoalClearsDoneTime(t *testing.T) {
 	path := filepath.Join(settledDir(t), "state.json")
 	h := newHub(map[string]string{}, path)
 	wallSession(t, h, Meta{Title: "Arthur", Cwd: t.TempDir(), Goal: "Find the Question"})
@@ -182,7 +182,7 @@ func TestReopeningAGoalClearsWhenItWasDoneAndMarkingItAgainSetsANewTime(t *testi
 	}
 }
 
-func TestDoneTimesReadAsAgoForAWeekThenAsADate(t *testing.T) {
+func TestDoneTimeAgoThenDate(t *testing.T) {
 	now := time.Date(2026, 11, 28, 15, 0, 0, 0, time.Local)
 	for at, want := range map[time.Time]string{
 		now.Add(-20 * time.Second):     "just now",
@@ -199,7 +199,7 @@ func TestDoneTimesReadAsAgoForAWeekThenAsADate(t *testing.T) {
 	}
 }
 
-func TestChipsWrapWhenTheNextOneDoesNotFit(t *testing.T) {
+func TestChipsWrapWhenFull(t *testing.T) {
 	got := wrapChips([]float64{100, 100, 100, 250, 40}, 320, 8)
 	want := [][2]int{{0, 3}, {3, 5}}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
@@ -210,7 +210,7 @@ func TestChipsWrapWhenTheNextOneDoesNotFit(t *testing.T) {
 	}
 }
 
-func TestTheDispatcherCannotRemoveAGoalWithASessionOnAnUnreachableHost(t *testing.T) {
+func TestDispKeepsGoalOnDownHost(t *testing.T) {
 	h := newHub(nil, "")
 	m := &mcpServer{hub: h}
 	wallSession(t, h, Meta{Title: "Far", Cwd: "/srv/app", Host: "gone-box", Goal: "Away"})

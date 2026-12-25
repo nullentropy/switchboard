@@ -222,8 +222,6 @@ func (u Updater) unpack(ctx context.Context, asset string) (string, error) {
 	src := filepath.Join(u.Dir, asset)
 	switch u.GOOS {
 	case "darwin":
-		// ditto keeps the bundle's symlinks and extended attributes, which a
-		// Go zip reader drops.
 		if err := exec.CommandContext(ctx, "ditto", "-x", "-k", src, u.Dir).Run(); err != nil {
 			return "", fmt.Errorf("unpack %s: %w", asset, err)
 		}
@@ -416,7 +414,6 @@ func swapInstall(root, src string) error {
 		}
 		return err
 	}
-	// On Windows the running exe cannot be deleted; AtLaunch removes it next time.
 	os.RemoveAll(old)
 	return nil
 }

@@ -46,7 +46,7 @@ func (h *Hub) models(provider string) []string {
 func (h *Hub) modelsOn(on, provider string) []string {
 	if on != "" {
 		h.mu.Lock()
-		names, ok := h.hostModels[on][cmpOr(provider, "claude")]
+		names, ok := h.remote.models[on][cmpOr(provider, "claude")]
 		h.mu.Unlock()
 		if ok {
 			return names
@@ -64,13 +64,13 @@ func cmpOr(a, b string) string {
 
 func (h *Hub) setHostModels(on, provider string, names []string) {
 	h.mu.Lock()
-	if h.hostModels == nil {
-		h.hostModels = map[string]map[string][]string{}
+	if h.remote.models == nil {
+		h.remote.models = map[string]map[string][]string{}
 	}
-	if h.hostModels[on] == nil {
-		h.hostModels[on] = map[string][]string{}
+	if h.remote.models[on] == nil {
+		h.remote.models[on] = map[string][]string{}
 	}
-	h.hostModels[on][provider] = names
+	h.remote.models[on][provider] = names
 	h.mu.Unlock()
 }
 
@@ -98,7 +98,6 @@ func (h *Hub) claudeModelNames(on string) []string {
 	}
 	var names []string
 	for _, m := range info.Models {
-		// The picker adds its own Default entry.
 		if m.Value != "" && m.Value != "default" {
 			names = append(names, m.Value)
 		}
@@ -133,7 +132,7 @@ type codexListReply struct {
 }
 
 func (h *Hub) codexModelList(on string) []codexModel {
-	line, err := h.oneShot(on, nil, []string{h.binFor(on, "codex"), "app-server"}, "", []string{
+	line, err := h.oneShot(on, nil, []string{h.binFor(on, nil, "codex"), "app-server"}, "", []string{
 		`{"id":1,"method":"initialize","params":{"clientInfo":{"name":"switchboard","version":"0.1"}}}`,
 		`{"method":"initialized"}`,
 		`{"id":2,"method":"model/list","params":{}}`,
@@ -145,7 +144,9 @@ func (h *Hub) codexModelList(on string) []codexModel {
 		return nil
 	}
 	var m codexListReply
-	_ = json.Unmarshal(line, &m)
+	if json.Unmarshal(line, &m) != nil {
+		return nil
+	}
 	var models []codexModel
 	for _, d := range m.Result.Data {
 		cm := codexModel{Model: d.Model, Default: d.Default}

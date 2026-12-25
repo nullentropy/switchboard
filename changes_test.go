@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"switchboard/repo"
+
 	caution "github.com/nullentropy/caution"
 )
 
@@ -62,8 +64,8 @@ index 8888888..9999999 100644
 +Mostly harmless, mostly
 `
 
-func TestParsingAPatchGivesEachFileItsStatusStatsAndLineNumbers(t *testing.T) {
-	files := parsePatch(strings.NewReader(guidePatch), changeLimits)
+func TestParsePatchFileStats(t *testing.T) {
+	files := repo.ParsePatch(strings.NewReader(guidePatch), repo.ChangeLimits)
 	type want struct {
 		path, oldPath  string
 		status         byte
@@ -83,36 +85,36 @@ func TestParsingAPatchGivesEachFileItsStatusStatsAndLineNumbers(t *testing.T) {
 	}
 	for i, w := range wants {
 		f := files[i]
-		got := want{f.path, f.oldPath, f.status, f.added, f.deleted, f.binary}
+		got := want{f.Path, f.OldPath, f.Status, f.Added, f.Deleted, f.Binary}
 		if got != w {
 			t.Errorf("file %d: got %+v, want %+v", i, got, w)
 		}
 	}
-	drive := files[0].lines
-	if len(drive) != 7 || drive[0].kind != '@' || drive[5].new != 11 || drive[6].kind != '\\' {
+	drive := files[0].Lines
+	if len(drive) != 7 || drive[0].Kind != '@' || drive[5].New != 11 || drive[6].Kind != '\\' {
 		t.Fatalf("drive lines: %+v", drive)
 	}
-	if l := drive[1]; l.kind != ' ' || l.old != 8 || l.new != 8 {
+	if l := drive[1]; l.Kind != ' ' || l.Old != 8 || l.New != 8 {
 		t.Errorf("context line: %+v", l)
 	}
-	if l := drive[2]; l.kind != '-' || l.old != 9 || l.new != 0 || !strings.Contains(l.text, "time.Second") {
+	if l := drive[2]; l.Kind != '-' || l.Old != 9 || l.New != 0 || !strings.Contains(l.Text, "time.Second") {
 		t.Errorf("removed line: %+v", l)
 	}
-	if l := drive[4]; l.kind != '+' || l.new != 10 || l.text != "\t// 42" {
+	if l := drive[4]; l.Kind != '+' || l.New != 10 || l.Text != "\t// 42" {
 		t.Errorf("second added line: %+v", l)
 	}
-	if l := drive[5-1]; l.old != 0 {
+	if l := drive[5-1]; l.Old != 0 {
 		t.Errorf("added line has an old number: %+v", l)
 	}
-	if l := files[2].lines[3]; l.kind != '-' || l.old != 3 {
+	if l := files[2].Lines[3]; l.Kind != '-' || l.Old != 3 {
 		t.Errorf("deleted file's last line: %+v", l)
 	}
-	if len(files[4].lines) != 0 {
-		t.Errorf("binary file kept lines: %+v", files[4].lines)
+	if len(files[4].Lines) != 0 {
+		t.Errorf("binary file kept lines: %+v", files[4].Lines)
 	}
 }
 
-func TestPatchLimitsClipLongFilesLongLinesAndTheWholeDiff(t *testing.T) {
+func TestPatchLimitsClip(t *testing.T) {
 	var b strings.Builder
 	for _, name := range []string{"towel.txt", "marvin.txt", "trillian.txt"} {
 		fmt.Fprintf(&b, "diff --git a/%s b/%s\nnew file mode 100644\n--- /dev/null\n+++ b/%s\n@@ -0,0 +1,50 @@\n", name, name, name)
@@ -120,26 +122,26 @@ func TestPatchLimitsClipLongFilesLongLinesAndTheWholeDiff(t *testing.T) {
 			fmt.Fprintf(&b, "+line %d %s\n", i, strings.Repeat("42", 100))
 		}
 	}
-	files := parsePatch(strings.NewReader(b.String()), diffLimits{fileLines: 21, totalLines: 40, lineBytes: 30})
+	files := repo.ParsePatch(strings.NewReader(b.String()), repo.DiffLimits{FileLines: 21, TotalLines: 40, LineBytes: 30})
 	if len(files) != 3 {
 		t.Fatalf("got %d files", len(files))
 	}
 	towel := files[0]
-	if towel.added != 50 || len(towel.lines) != 21 || towel.more != 30 || towel.tooLarge {
-		t.Errorf("towel: added %d, kept %d, more %d, tooLarge %v", towel.added, len(towel.lines), towel.more, towel.tooLarge)
+	if towel.Added != 50 || len(towel.Lines) != 21 || towel.More != 30 || towel.TooLarge {
+		t.Errorf("towel: added %d, kept %d, more %d, tooLarge %v", towel.Added, len(towel.Lines), towel.More, towel.TooLarge)
 	}
-	if l := towel.lines[1].text; len(l) > 30+len("…") || !strings.HasSuffix(l, "…") {
+	if l := towel.Lines[1].Text; len(l) > 30+len("…") || !strings.HasSuffix(l, "…") {
 		t.Errorf("long line not clipped: %q", l)
 	}
-	if m := files[1]; m.tooLarge || len(m.lines) != 21 {
-		t.Errorf("marvin should still fit under the total: tooLarge %v, kept %d", m.tooLarge, len(m.lines))
+	if m := files[1]; m.TooLarge || len(m.Lines) != 21 {
+		t.Errorf("marvin should still fit under the total: tooLarge %v, kept %d", m.TooLarge, len(m.Lines))
 	}
-	if tr := files[2]; !tr.tooLarge || len(tr.lines) != 0 || tr.added != 50 {
-		t.Errorf("trillian should be too large but still counted: %+v", tr.tooLarge)
+	if tr := files[2]; !tr.TooLarge || len(tr.Lines) != 0 || tr.Added != 50 {
+		t.Errorf("trillian should be too large but still counted: %+v", tr.TooLarge)
 	}
 }
 
-func TestChangesSinceTheCheckpointIncludeUntrackedFilesAndSkipIgnoredOnes(t *testing.T) {
+func TestChangesSinceCountsUntracked(t *testing.T) {
 	dir := testRepo(t)
 	os.WriteFile(filepath.Join(dir, "magrathea", "a.txt"), []byte("before the session\n"), 0o644)
 	sha, err := checkpoint("", dir, checkpointRef("zaphod", 0))
@@ -151,24 +153,24 @@ func TestChangesSinceTheCheckpointIncludeUntrackedFilesAndSkipIgnoredOnes(t *tes
 	os.WriteFile(filepath.Join(dir, "drive.log"), []byte("ignored\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "towel.bin"), []byte{0, 1, 2, 0, 42}, 0o644)
 
-	c := computeChanges("", filepath.Join(dir, "magrathea"), []string{"", sha}, changeLimits)
+	c := computeChanges("", filepath.Join(dir, "magrathea"), []string{"", sha}, repo.ChangeLimits, repo.Known{})
 	if c.err != "" || c.noGit {
 		t.Fatalf("err %q noGit %v", c.err, c.noGit)
 	}
-	got := map[string]fileDiff{}
+	got := map[string]repo.FileDiff{}
 	for _, f := range c.files {
-		got[f.path] = f
+		got[f.Path] = f
 	}
 	if len(got) != 3 {
 		t.Fatalf("files: %v", got)
 	}
-	if a := got["magrathea/a.txt"]; a.status != 'M' || a.added != 1 || a.deleted != 0 {
+	if a := got["magrathea/a.txt"]; a.Status != 'M' || a.Added != 1 || a.Deleted != 0 {
 		t.Errorf("a.txt counts the edit made before the checkpoint: %+v", a)
 	}
-	if g := got["heart-of-gold.go"]; g.status != 'A' || g.added != 1 {
+	if g := got["heart-of-gold.go"]; g.Status != 'A' || g.Added != 1 {
 		t.Errorf("untracked file: %+v", g)
 	}
-	if b := got["towel.bin"]; !b.binary {
+	if b := got["towel.bin"]; !b.Binary {
 		t.Errorf("towel.bin not binary: %+v", b)
 	}
 	if c.added != 2 || c.deleted != 0 {
@@ -179,43 +181,43 @@ func TestChangesSinceTheCheckpointIncludeUntrackedFilesAndSkipIgnoredOnes(t *tes
 	}
 }
 
-func TestANewSessionDoesNotShowChangesAnEarlierSessionLeftInTheFolder(t *testing.T) {
+func TestNewSessionHidesOldChanges(t *testing.T) {
 	dir := testRepo(t)
 	arthur, err := checkpoint("", dir, checkpointRef("arthur", 0))
 	if err != nil {
 		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(dir, "heart-of-gold.go"), []byte("package gold\n"), 0o644)
-	if c := computeChanges("", dir, []string{arthur}, changeLimits); len(c.files) != 1 {
+	if c := computeChanges("", dir, []string{arthur}, repo.ChangeLimits, repo.Known{}); len(c.files) != 1 {
 		t.Fatalf("arthur's own edit is missing: %+v", c.files)
 	}
 
-	if c := computeChanges("", dir, nil, changeLimits); c.noGit || c.err != "" || len(c.files) != 0 || c.added+c.deleted != 0 {
+	if c := computeChanges("", dir, nil, repo.ChangeLimits, repo.Known{}); c.noGit || c.err != "" || len(c.files) != 0 || c.added+c.deleted != 0 {
 		t.Fatalf("trillian has sent nothing yet but shows %d files, +%d −%d", len(c.files), c.added, c.deleted)
 	}
-	if c := computeChanges("", dir, []string{""}, changeLimits); len(c.files) != 0 {
+	if c := computeChanges("", dir, []string{""}, repo.ChangeLimits, repo.Known{}); len(c.files) != 0 {
 		t.Fatalf("a failed checkpoint shows %d files from the folder", len(c.files))
 	}
 }
 
-func TestAFolderOutsideGitSaysItCannotTrackChanges(t *testing.T) {
-	if c := computeChanges("", t.TempDir(), nil, changeLimits); !c.noGit {
+func TestNonGitFolderCannotTrack(t *testing.T) {
+	if c := computeChanges("", t.TempDir(), nil, repo.ChangeLimits, repo.Known{}); !c.noGit {
 		t.Fatalf("got %+v", c)
 	}
 }
 
-func countNodes(n *caution.Node) int {
+func countNodes(n caution.Node) int {
 	total := 1
-	for _, k := range n.Children() {
+	for _, k := range kidsOf(n) {
 		total += countNodes(k)
 	}
 	return total
 }
 
-func TestTheDiffViewOnlyBuildsRowsForTheVisibleWindow(t *testing.T) {
-	lines := make([]diffLine, 5000)
+func TestDiffViewRowsVisibleOnly(t *testing.T) {
+	lines := make([]repo.DiffLine, 5000)
 	for i := range lines {
-		lines[i] = diffLine{kind: '+', new: i + 1, text: fmt.Sprintf("entry %d: Mostly harmless.", i+1)}
+		lines[i] = repo.DiffLine{Kind: '+', New: i + 1, Text: fmt.Sprintf("entry %d: Mostly harmless.", i+1)}
 	}
 	h := 600.0
 	visible := int(h / diffRowH)
@@ -257,7 +259,7 @@ func TestTheDiffViewOnlyBuildsRowsForTheVisibleWindow(t *testing.T) {
 	}
 }
 
-func TestAnEditRightAfterACommitWithTheSameSizeStillShowsSecondsLater(t *testing.T) {
+func TestSameSizeEditAfterCommitShows(t *testing.T) {
 	dir := testRepo(t)
 	env := []string{"GIT_AUTHOR_NAME=Ford Prefect", "GIT_AUTHOR_EMAIL=ford@example.example",
 		"GIT_COMMITTER_NAME=Ford Prefect", "GIT_COMMITTER_EMAIL=ford@example.example"}
@@ -275,28 +277,28 @@ func TestAnEditRightAfterACommitWithTheSameSizeStillShowsSecondsLater(t *testing
 	}
 	os.WriteFile(drive, []byte("42 * time.Minute\n"), 0o644)
 	time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(1100 * time.Millisecond)))
-	c := computeChanges("", dir, []string{sha}, changeLimits)
-	if len(c.files) != 1 || c.files[0].added != 1 {
+	c := computeChanges("", dir, []string{sha}, repo.ChangeLimits, repo.Known{})
+	if len(c.files) != 1 || c.files[0].Added != 1 {
 		t.Fatalf("the same-size edit is missing: %+v", c.files)
 	}
 }
 
-func TestOpeningChangesNeverShowsAResultComputedBeforeTheSessionsCheckpoint(t *testing.T) {
+func TestOpenChangesAwaitsCheckpoint(t *testing.T) {
 	dir := testRepo(t)
 	os.WriteFile(filepath.Join(dir, "vogon-poetry.md"), []byte("Oh freddled gruntbuggly\n"), 0o644)
-	trillian := &Agent{Meta: Meta{Title: "Trillian", Cwd: dir}}
-	v := openView(trillian, &Agent{})
-	t.Cleanup(func() { v.hub.forgetChanges(trillian) })
-	arthurs := changes{files: []fileDiff{{path: "vogon-poetry.md", status: 'A', added: 1}}, added: 1}
-	changeMu.Lock()
-	changeStore[trillian] = &changeState{c: arthurs, have: true, running: true}
-	changeMu.Unlock()
+	h := newHub(nil, "")
+	trillian := wallSession(t, h, Meta{Title: "Trillian", Cwd: dir})
+	t.Cleanup(func() { h.forgetChanges(trillian) })
+	arthurs := changes{files: []repo.FileDiff{{Path: "vogon-poetry.md", Status: 'A', Added: 1}}, added: 1}
+	holdChanges(trillian, &changeState{c: arthurs, have: true, running: true})
 	trillian.Meta.Checkpoints = []string{mustCheckpoint(t, dir, "trillian")}
 
-	if c, ok := v.hub.changesOf(trillian); ok {
+	if c, ok := h.changesOf(trillian); ok {
 		t.Fatalf("the cache serves a result from before trillian's checkpoint: %d files", len(c.files))
 	}
-	p := newChangesPane(v.focus)
+	v := newTestView(h)
+	v.showFocus(trillian)
+	p := v.focus.chg
 	p.open()
 	if p.have || len(p.rows) != 0 || p.sum.Prop("text") != "Reading the folder…" {
 		t.Fatalf("the pane drew %d files from another base before loading trillian's own", len(p.rows))
@@ -315,21 +317,31 @@ func mustCheckpoint(t *testing.T, dir, id string) string {
 	return sha
 }
 
-func TestChurnAndGeneratedFilesAreFlaggedSoAOneLineFixStandsOut(t *testing.T) {
+func TestChurnAndGeneratedFlagged(t *testing.T) {
 	cases := []struct {
-		fd   fileDiff
+		fd   repo.FileDiff
 		want string
 	}{
-		{fileDiff{path: "internal/auth/testdata/redirect_cases.txt", added: 8000, deleted: 8000}, "large change"},
-		{fileDiff{path: "web/package-lock.json", added: 12, deleted: 3}, "generated"},
-		{fileDiff{path: "go.sum", added: 2, deleted: 2}, "generated"},
-		{fileDiff{path: "api/towel.pb.go", added: 40}, "generated"},
-		{fileDiff{path: "big.bin", tooLarge: true}, "large change"},
-		{fileDiff{path: "internal/auth/redirect.go", added: 1, deleted: 1}, ""},
+		{repo.FileDiff{Path: "internal/auth/testdata/redirect_cases.txt", Added: 8000, Deleted: 8000}, "large change"},
+		{repo.FileDiff{Path: "web/package-lock.json", Added: 12, Deleted: 3}, "generated"},
+		{repo.FileDiff{Path: "go.sum", Added: 2, Deleted: 2}, "generated"},
+		{repo.FileDiff{Path: "api/towel.pb.go", Added: 40}, "generated"},
+		{repo.FileDiff{Path: "big.bin", TooLarge: true}, "large change"},
+		{repo.FileDiff{Path: "internal/auth/redirect.go", Added: 1, Deleted: 1}, ""},
 	}
 	for _, c := range cases {
 		if got := fileFlag(c.fd); got != c.want {
-			t.Errorf("%s: flag %q, want %q", c.fd.path, got, c.want)
+			t.Errorf("%s: flag %q, want %q", c.fd.Path, got, c.want)
 		}
 	}
+}
+
+func holdChanges(a *Agent, st *changeState) {
+	c := &a.hub.changes
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.of == nil {
+		c.of = map[*Agent]*changeState{}
+	}
+	c.of[a] = st
 }

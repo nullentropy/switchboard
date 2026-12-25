@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-func TestBistromathicDrive(t *testing.T) {
+func TestWorkPace(t *testing.T) {
 	var p workPace
 	now := time.Unix(1000, 0)
 	p.note(40, now)

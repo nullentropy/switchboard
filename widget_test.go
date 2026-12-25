@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"switchboard/driver"
 	"switchboard/widget"
 )
 
@@ -24,7 +25,7 @@ func widgetArgs(t *testing.T, js string) map[string]any {
 	return m
 }
 
-func TestAWidgetIsReplacedByIdAndLocksOnceAnswered(t *testing.T) {
+func TestWidgetReplacedByID(t *testing.T) {
 	a, d := stubAgent(t)
 	res, err := a.ShowWidget(widgetArgs(t, `{"id":"ship","kind":"buttons","buttons":{"buttons":[{"label":"Ship it"},{"label":"Hold"}]}}`))
 	if err != nil || res != "shown ship" {
@@ -59,7 +60,7 @@ func TestAWidgetIsReplacedByIdAndLocksOnceAnswered(t *testing.T) {
 	}
 }
 
-func TestAConversationHoldsAtMostFiftyWidgets(t *testing.T) {
+func TestConversationCapsWidgets(t *testing.T) {
 	a, _ := stubAgent(t)
 	kv := `{"kind":"keyvalue","keyvalue":{"items":[{"key":"answer","value":"42"}]}}`
 	for i := range widget.MaxIDs {
@@ -76,12 +77,12 @@ func TestAConversationHoldsAtMostFiftyWidgets(t *testing.T) {
 	}
 }
 
-func TestAClickDuringAPermissionPromptWaitsAndNeverDeniesIt(t *testing.T) {
+func TestClickDuringPromptWaits(t *testing.T) {
 	a, d := busyAgent(t)
 	if _, err := a.ShowWidget(widgetArgs(t, `{"id":"env","kind":"form","form":{"fields":[{"name":"env","label":"Env","kind":"choice","options":["dev","prod"]}]}}`)); err != nil {
 		t.Fatal(err)
 	}
-	a.event(func() bool { a.ask(&Pending{ReqID: "towel", Tool: "Bash"}); return true })
+	a.Event(func() bool { a.ask(&Pending{Ask: driver.Ask{ReqID: "towel", Tool: "Bash"}}); return true })
 	a.AnswerWidget("env", widget.Answer{Values: map[string]string{"env": "prod"}})
 	s := a.Snapshot()
 	if s.State != NeedsYou || len(s.Pending) != 1 {
@@ -101,7 +102,7 @@ func TestAClickDuringAPermissionPromptWaitsAndNeverDeniesIt(t *testing.T) {
 	}
 }
 
-func TestClearingAPendingClickMakesTheWidgetAnswerableAgain(t *testing.T) {
+func TestClearPendingClickReopens(t *testing.T) {
 	a, _ := busyAgent(t)
 	if _, err := a.ShowWidget(widgetArgs(t, `{"id":"go","kind":"buttons","buttons":{"buttons":[{"label":"Go"}]}}`)); err != nil {
 		t.Fatal(err)
@@ -185,7 +186,7 @@ func TestSessionTools(t *testing.T) {
 	}
 }
 
-func TestWidgetsAndAnswersComeBackFromTheClaudeTranscript(t *testing.T) {
+func TestWidgetsRebuiltFromLog(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	h := newHub(nil, "")
@@ -217,7 +218,7 @@ func TestWidgetsAndAnswersComeBackFromTheClaudeTranscript(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, a.Meta.ID+".jsonl"), b.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	claudeDriver{}.history(a)
+	driver.Claude{}.History(a)
 
 	var widgets []Entry
 	s := a.Snapshot()

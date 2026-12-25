@@ -1,12 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"image"
-	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,11 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"switchboard/driver"
 	"switchboard/host"
 	"switchboard/hostd"
+	"switchboard/repo"
 )
 
-func TestAnAdoptedCodexSessionGetsItsEarlierTurnsFromTheLog(t *testing.T) {
+func TestAdoptedCodexGetsEarlierTurns(t *testing.T) {
 	h := newHub(nil, "")
 	a := wallSession(t, h, Meta{Title: "codex", Provider: "codex", Cwd: t.TempDir()})
 	lines := []hostd.LogLine{
@@ -29,19 +27,17 @@ func TestAnAdoptedCodexSessionGetsItsEarlierTurnsFromTheLog(t *testing.T) {
 		{Seq: 3, In: true, Data: []byte(`{"id":2,"method":"thread/resume","params":{"threadId":"th1"}}`)},
 		{Seq: 4, Data: []byte(`{"id":2,"result":{"thread":{"id":"th1","turns":[{"items":[{"type":"userMessage","id":"u1","content":[{"type":"text","text":"earlier question"}]},{"type":"agentMessage","id":"m1","text":"earlier answer"}]}]}}}`)},
 	}
-	d := a.drv.(*codexDriver)
-	a.event(func() bool { codexReplayThread(a, d, lines); return true })
+	d := a.drv.(*driver.Codex)
+	a.Event(func() bool { d.ReplayThread(a, lines); return true })
 	if got := lastAssistant(a.Snapshot()); got != "earlier answer" {
 		t.Fatalf("entries %+v", a.Snapshot().Entries)
 	}
 }
 
-func TestTheChangesViewKeepsItsLastResultWhileTheHostIsAway(t *testing.T) {
+func TestChangesKeepResultHostAway(t *testing.T) {
 	h := newHub(nil, "")
 	a := wallSession(t, h, Meta{Title: "far", Cwd: "/srv/app", Host: "gone-host"})
-	changeMu.Lock()
-	changeStore[a] = &changeState{have: true, c: changes{on: "gone-host", files: []fileDiff{{path: "a.go"}}}}
-	changeMu.Unlock()
+	holdChanges(a, &changeState{have: true, c: changes{on: "gone-host", files: []repo.FileDiff{{Path: "a.go"}}}})
 	t.Cleanup(func() { h.forgetChanges(a) })
 	c := h.computeFor(a)
 	if !c.stale || len(c.files) != 1 {
@@ -69,7 +65,7 @@ func (s *switchHost) set(st host.State) {
 	s.mu.Unlock()
 }
 
-func TestAMessageToAnIdleSessionWaitsForItsHostAndGoesOnReconnect(t *testing.T) {
+func TestIdleMessageGoesOnReconnect(t *testing.T) {
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
 	self, _ := os.Executable()
 	bin := t.TempDir()
@@ -95,7 +91,7 @@ func TestAMessageToAnIdleSessionWaitsForItsHostAndGoesOnReconnect(t *testing.T) 
 	if len(s.Queued) != 1 || s.State == Failed || s.State == Working {
 		t.Fatalf("while away: %s, %d queued, err %q", s.State, len(s.Queued), s.Err)
 	}
-	if text, _ := statusLine(s); !strings.Contains(text, "1 message pending") || !strings.Contains(text, "Offline") {
+	if text, _ := statusLine(s.Status); !strings.Contains(text, "1 message pending") || !strings.Contains(text, "Offline") {
 		t.Fatalf("status %q", text)
 	}
 	sh.set(host.Connected)
@@ -103,10 +99,10 @@ func TestAMessageToAnIdleSessionWaitsForItsHostAndGoesOnReconnect(t *testing.T) 
 	waitFor(t, a, "the queued message reaching the agent", func(s Snapshot) bool { return s.State == NeedsYou && len(s.Queued) == 0 })
 }
 
-func TestAnAdoptedGeminiSessionRebuildsItsHistoryAndEndsItsTurn(t *testing.T) {
+func TestAdoptedGeminiRebuildsHistory(t *testing.T) {
 	h := newHub(nil, "")
 	a := wallSession(t, h, Meta{Title: "gem", Provider: "gemini", Cwd: t.TempDir()})
-	d := a.drv.(*geminiDriver)
+	d := a.drv.(*driver.Gemini)
 	lines := []hostd.LogLine{
 		{Seq: 1, In: true, Data: []byte(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)},
 		{Seq: 2, Data: []byte(`{"jsonrpc":"2.0","id":1,"result":{}}`)},
@@ -117,11 +113,11 @@ func TestAnAdoptedGeminiSessionRebuildsItsHistoryAndEndsItsTurn(t *testing.T) {
 		{Seq: 7, In: true, Data: []byte(`{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"s1"}}`)},
 		{Seq: 8, Data: []byte(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"new answer"}}}}`)},
 	}
-	if !openTurn(d, lines) {
+	if !driver.OpenTurn(d, lines) {
 		t.Fatal("the unanswered prompt does not read as an open turn")
 	}
-	p := &proc{done: make(chan struct{}), waits: map[string]chan rpcMsg{}}
-	read := geminiAdoptLines(a, d, lines, lineFunc(a, p), 0)
+	p := driver.NewProc(a, "", "", 0)
+	read := d.AdoptLines(a, lines, lineFunc(a, p), 0)
 	for _, l := range lines {
 		if !l.In {
 			read(l.Data)
@@ -138,7 +134,7 @@ func TestAnAdoptedGeminiSessionRebuildsItsHistoryAndEndsItsTurn(t *testing.T) {
 	}
 }
 
-func TestRemovingARemoteSessionDropsItsCachedTranscript(t *testing.T) {
+func TestRemoteRemoveDropsTranscript(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", "")
 	h := newHub(nil, "")
@@ -152,18 +148,20 @@ func TestRemovingARemoteSessionDropsItsCachedTranscript(t *testing.T) {
 	}
 }
 
-func TestALinkThatDropsDuringBackgroundWorkInterruptsTheSession(t *testing.T) {
+func TestLinkDropInterruptsBackground(t *testing.T) {
 	h := newHub(nil, "")
 	for _, tc := range []struct {
 		before State
 		want   State
 	}{{Done, Done}, {Background, Interrupted}, {Working, Interrupted}} {
 		a := wallSession(t, h, Meta{Title: "far", Cwd: "/srv/app", Host: "gone-host"})
-		p := &proc{done: make(chan struct{}), lost: true, stderr: &host.Tail{Max: 10}}
+		p, hp := runningProc(a)
+		hp.lost = true
+		hp.exit(p)
 		a.mu.Lock()
 		a.p, a.State = p, tc.before
 		a.mu.Unlock()
-		a.exited(p, errors.New("exit status 255"))
+		a.Exited(p, errors.New("exit status 255"))
 		s := a.Snapshot()
 		if s.State != tc.want {
 			t.Errorf("%s: became %s, want %s", tc.before, s.State, tc.want)
@@ -174,7 +172,7 @@ func TestALinkThatDropsDuringBackgroundWorkInterruptsTheSession(t *testing.T) {
 	}
 }
 
-func TestASymlinkOutOfAKnownRepoOnAHostNeedsApproval(t *testing.T) {
+func TestHostSymlinkNeedsApproval(t *testing.T) {
 	sh := &switchHost{name: "linked", st: host.Connected}
 	hosts.put(sh)
 	t.Cleanup(func() { hosts.drop("linked") })
@@ -200,7 +198,7 @@ func TestASymlinkOutOfAKnownRepoOnAHostNeedsApproval(t *testing.T) {
 	}
 }
 
-func TestCleanupForARemovedSessionSurvivesAQuit(t *testing.T) {
+func TestRemovedCleanupSurvivesQuit(t *testing.T) {
 	state := filepath.Join(settledDir(t), "state.json")
 	h := newHub(nil, state)
 	a := wallSession(t, h, Meta{Title: "far", Cwd: "/srv/app/wt", Repo: "/srv/app", Worktree: "/srv/app/wt", WorkBranch: "switchboard/x", Host: "gone-host"})
@@ -215,27 +213,7 @@ func TestCleanupForARemovedSessionSurvivesAQuit(t *testing.T) {
 	}
 }
 
-func TestImagesForCodexOnAHostGoInAPrivateFolder(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_DATA_HOME", "")
-	sh := &switchHost{name: "imgs", st: host.Connected}
-	hosts.put(sh)
-	t.Cleanup(func() { hosts.drop("imgs") })
-	p, err := remoteImageFile("imgs", Image{ID: "abc", Type: "image/png", Data: []byte("png")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(p, home) {
-		t.Fatalf("image at %s, outside the user's own folders", p)
-	}
-	st, err := os.Stat(filepath.Dir(p))
-	if err != nil || st.Mode().Perm() != 0o700 {
-		t.Fatalf("folder %v %v", st.Mode(), err)
-	}
-}
-
-func TestWorkQueuedForAConnectedHostRunsAtOnce(t *testing.T) {
+func TestConnectedHostRunsQueuedWork(t *testing.T) {
 	sh := &switchHost{name: "near", st: host.Connected}
 	hosts.put(sh)
 	t.Cleanup(func() { hosts.drop("near") })
@@ -249,11 +227,11 @@ func TestWorkQueuedForAConnectedHostRunsAtOnce(t *testing.T) {
 	}
 }
 
-func TestAnAdoptFinishedAfterAStopLeavesTheSessionStopped(t *testing.T) {
+func TestAdoptAfterStopStaysStopped(t *testing.T) {
 	h := newHub(nil, "")
 	a := wallSession(t, h, Meta{Title: "far", Cwd: "/srv/app", Host: "away", HostProc: "b:p1"})
 	a.Stop()
-	p := &proc{done: make(chan struct{}), stderr: &host.Tail{Max: 10}}
+	p := driver.NewProc(a, "", "", 0)
 	if _, ok := a.finishAdopt(p, false, nil); ok {
 		t.Fatal("the adopt took over a session the user stopped")
 	}
@@ -262,7 +240,7 @@ func TestAnAdoptFinishedAfterAStopLeavesTheSessionStopped(t *testing.T) {
 	}
 }
 
-func TestACleanupThatCannotReachItsHostIsKept(t *testing.T) {
+func TestUnreachableCleanupIsKept(t *testing.T) {
 	away := hostd.NewHost("gone-away", &switchHost{name: "gone-away", st: host.Unreachable}, "", nil)
 	hosts.put(away)
 	t.Cleanup(func() { hosts.drop("gone-away") })
@@ -278,13 +256,15 @@ func TestACleanupThatCannotReachItsHostIsKept(t *testing.T) {
 	}
 }
 
-func TestBackgroundWorkInAnAdoptedLogIsTracked(t *testing.T) {
+func TestAdoptedLogTracksBackground(t *testing.T) {
 	h := newHub(nil, "")
 	a := wallSession(t, h, Meta{Title: "far", Cwd: "/srv/app", Host: "away"})
 	a.mu.Lock()
 	a.replaying, a.liveReplay = true, true
-	claudeTask(a, "task_started", map[string]any{"tool_use_id": "t1", "task_type": "local_bash", "is_backgrounded": true, "description": "make watch"})
-	a.turnEnd("")
+	a.mu.Unlock()
+	claudeSays(a, map[string]any{"type": "system", "subtype": "task_started", "tool_use_id": "t1", "task_type": "local_bash", "is_backgrounded": true, "description": "make watch"})
+	a.mu.Lock()
+	a.TurnEnd("")
 	state := a.State
 	a.mu.Unlock()
 	if state != Background {
@@ -292,34 +272,20 @@ func TestBackgroundWorkInAnAdoptedLogIsTracked(t *testing.T) {
 	}
 }
 
-func TestRepliesMadeDuringAReplayAreSentOnlyForRequestsNobodyAnswered(t *testing.T) {
-	p := &proc{done: make(chan struct{})}
-	p.muted.Store(true)
-	_ = p.writeJSON(map[string]any{"type": "control_response", "response": map[string]any{"request_id": "r1", "subtype": "success"}})
-	_ = p.writeJSON(map[string]any{"type": "control_response", "response": map[string]any{"request_id": "r2", "subtype": "error"}})
-	_ = p.writeJSON(map[string]any{"id": 5, "error": map[string]any{"code": -32601}})
-	_ = p.writeJSON(map[string]any{"id": 6, "method": "model/list"})
-	got := p.unansweredReplies(map[string]bool{"r1": true})
-	if len(got) != 2 || !strings.Contains(string(got[0]), `"r2"`) || !strings.Contains(string(got[1]), `"id":5`) {
-		t.Fatalf("replies to send after the replay: %q", got)
-	}
-	if again := p.unansweredReplies(nil); len(again) != 0 {
-		t.Fatalf("sent twice: %q", again)
-	}
-}
-
-func TestAnAgentTheHelperEndedForQuietIsNotShownAsACrash(t *testing.T) {
+func TestQuietHelperEndIsNotCrash(t *testing.T) {
 	h := newHub(nil, "")
 	for _, tc := range []struct {
 		before State
 		want   State
 	}{{Done, Done}, {NeedsYou, Interrupted}} {
 		a := wallSession(t, h, Meta{Title: "quiet", Cwd: "/srv/app", Host: "gone-host"})
-		p := &proc{done: make(chan struct{}), reaped: true, stderr: &host.Tail{Max: 10}}
+		p, hp := runningProc(a)
+		hp.reaped = true
+		hp.exit(p)
 		a.mu.Lock()
 		a.p, a.State = p, tc.before
 		a.mu.Unlock()
-		a.exited(p, errors.New("signal: killed"))
+		a.Exited(p, errors.New("signal: killed"))
 		s := a.Snapshot()
 		if s.State != tc.want || s.Err != "" {
 			t.Errorf("%s: became %s (%q), want %s", tc.before, s.State, s.Err, tc.want)
@@ -330,7 +296,7 @@ func TestAnAgentTheHelperEndedForQuietIsNotShownAsACrash(t *testing.T) {
 	}
 }
 
-func TestQuittingBeforeAHostIsSetUpKeepsItsHelperSessionsRunning(t *testing.T) {
+func TestQuitBeforeHostKeepsHelpers(t *testing.T) {
 	h := newHub(nil, "")
 	h.UpdateSettings(func(s *Settings) { s.Hosts = []HostConfig{{Name: "notyet", Kind: "ssh", Target: "x"}} })
 	a := wallSession(t, h, Meta{Title: "far", Cwd: "/srv", Host: "notyet", HostProc: "b:p1"})
@@ -343,7 +309,7 @@ func TestQuittingBeforeAHostIsSetUpKeepsItsHelperSessionsRunning(t *testing.T) {
 	}
 }
 
-func TestAdoptsAtOnceShareOneConnectionToAnOlderHelper(t *testing.T) {
+func TestConcurrentAdoptsShareConn(t *testing.T) {
 	var dials atomic.Int32
 	old := dialOldHelper
 	dialOldHelper = func(ctx context.Context, cur *hostd.Host, build string) (*hostd.Host, error) {
@@ -367,34 +333,7 @@ func TestAdoptsAtOnceShareOneConnectionToAnOlderHelper(t *testing.T) {
 	}
 }
 
-func TestAnAdoptedSessionKeepsTheTextOfLongMessagesAndMessagesWithImages(t *testing.T) {
-	var buf bytes.Buffer
-	img := image.NewRGBA(image.Rect(0, 0, 300, 300))
-	x := uint32(1)
-	for i := range img.Pix {
-		x = x*1664525 + 1013904223
-		img.Pix[i] = byte(x >> 24)
-	}
-	_ = png.Encode(&buf, img)
-	im, err := newImage("", buf.Bytes())
-	if err != nil {
-		t.Fatal(err)
-	}
-	withImage, _ := json.Marshal(claudeUserMessage("look at this", []Image{im}))
-	if len(hostd.SlimInput(withImage)) == len(withImage) {
-		t.Fatal("the image was not trimmed from the logged line")
-	}
-	if e, ok := sentEntry(claudeDriver{}, hostd.SlimInput(withImage)); !ok || e.Text != "look at this" {
-		t.Fatalf("a message with an image came back as %q %v", e.Text, ok)
-	}
-	long := strings.Repeat("all work and no play ", 4000)
-	longLine, _ := json.Marshal(claudeUserMessage(long, nil))
-	if e, ok := sentEntry(claudeDriver{}, hostd.SlimInput(longLine)); !ok || e.Text != long {
-		t.Fatalf("a long message came back as %d characters, %v", len(e.Text), ok)
-	}
-}
-
-func TestAStoppedSessionDoesNotStartAgainWhenItsHostReturns(t *testing.T) {
+func TestStoppedStaysStoppedOnReturn(t *testing.T) {
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
 	self, _ := os.Executable()
 	bin := t.TempDir()
@@ -424,7 +363,7 @@ func TestAStoppedSessionDoesNotStartAgainWhenItsHostReturns(t *testing.T) {
 	}
 }
 
-func TestACutLogSettlesQuestionsFromBeforeTheGapAndKeepsLaterOnesOpen(t *testing.T) {
+func TestCutLogSettlesOldQuestions(t *testing.T) {
 	lines := []hostd.LogLine{
 		{Seq: 1, In: true, Data: []byte(`{"type":"user","message":{"role":"user","content":"go"}}`)},
 		{Seq: 2, Data: []byte(`{"type":"control_request","request_id":"before","request":{"subtype":"can_use_tool"}}`)},
@@ -435,11 +374,11 @@ func TestACutLogSettlesQuestionsFromBeforeTheGapAndKeepsLaterOnesOpen(t *testing
 	if !answered["before"] || answered["after"] || next != 4+5 {
 		t.Fatalf("answered %v, next request id %d", answered, next)
 	}
-	if !openTurn(claudeDriver{}, lines) {
+	if !driver.OpenTurn(driver.Claude{}, lines) {
 		t.Fatal("a turn with no end after the gap does not read as open")
 	}
 	ended := append(slices.Clone(lines), hostd.LogLine{Seq: 10, Data: []byte(`{"type":"result"}`)})
-	if openTurn(claudeDriver{}, ended) {
+	if driver.OpenTurn(driver.Claude{}, ended) {
 		t.Fatal("a turn that ended after the gap reads as open")
 	}
 }

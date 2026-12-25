@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestASessionResumedAfterAnUpdateHearsWhichToolsChanged(t *testing.T) {
+func TestResumeAfterUpdateNamesTools(t *testing.T) {
 	a, d := stubAgent(t)
 	before := toolHashes(sessionToolsFor(a.Snapshot().Meta))
 	before["show_widget"] = "mostly-harmless"
@@ -34,7 +34,7 @@ func TestASessionResumedAfterAnUpdateHearsWhichToolsChanged(t *testing.T) {
 	}
 }
 
-func TestAFirstLaunchAndAnUnchangedResumeHearNothingAboutTools(t *testing.T) {
+func TestFirstLaunchNoToolNotice(t *testing.T) {
 	a, d := stubAgent(t)
 	a.Send("Forty-two")
 	if got := d.delivered()[0]; got != "Forty-two" {
@@ -45,10 +45,9 @@ func TestAFirstLaunchAndAnUnchangedResumeHearNothingAboutTools(t *testing.T) {
 	}
 }
 
-func TestTheDispatcherFromBeforeToolVersionsGetsEverySchemaOnce(t *testing.T) {
+func TestOldDispatcherGetsAllSchemas(t *testing.T) {
 	h := newHub(nil, "")
-	disp, d := h.Dispatcher, &stubDriver{}
-	disp.drv = d
+	disp, d := h.Dispatcher, stubDispatcher(h)
 	disp.Meta.Launched = true
 
 	disp.Send("Show me the screenshot")

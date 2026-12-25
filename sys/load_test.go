@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestTheDispatcherHearsOnceWhenTheMachineIsOverloadedAndAgainWhenItRecovers(t *testing.T) {
+func TestOverloadAlertsOnceThenClears(t *testing.T) {
 	procs := ParseProcs("  1     0   0.0   1000 /sbin/launchd\n" +
 		"100     1   2.0  200000 /Users/arthur/.local/bin/claude\n" +
 		"110   100 300.5 3000000 /usr/local/go/pkg/tool/darwin_arm64/compile\n" +
@@ -43,7 +43,7 @@ func TestTheDispatcherHearsOnceWhenTheMachineIsOverloadedAndAgainWhenItRecovers(
 	}
 }
 
-func TestWindowsJudgesOverloadByHowBusyTheCPUIs(t *testing.T) {
+func TestWindowsOverloadByCPUBusy(t *testing.T) {
 	busy := Load{Cores: 16, MemFree: 40, ByCPU: true, CPUBusy: 97}
 	middling := Load{Cores: 16, MemFree: 40, ByCPU: true, CPUBusy: 85}
 	calm := Load{Cores: 16, MemFree: 40, ByCPU: true, CPUBusy: 42}

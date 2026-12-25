@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"switchboard/driver"
 	"sync"
 	"unicode"
 
@@ -16,8 +17,8 @@ type pickItem struct {
 
 type mentions struct {
 	f       *focusView
-	panel   *caution.Node
-	list    *caution.Node
+	panel   *caution.PanelNode
+	list    *caution.StackNode
 	once    sync.Once
 	cmdOnce sync.Once
 	mu      sync.Mutex
@@ -26,7 +27,7 @@ type mentions struct {
 	value   string
 	slash   bool
 	matches []pickItem
-	rows    []*caution.Node
+	rows    []*caution.PanelNode
 	hi      int
 }
 
@@ -34,7 +35,7 @@ func newMentions(f *focusView) *mentions {
 	m := &mentions{f: f}
 	m.list = caution.VStack().Gap(0).Pad(4).Align("stretch").NoFade().
 		Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
-	m.panel = caution.Panel().Dock("bottom").H(0).Bg("$panel").Clips().Kids(caution.Scroll().NoFade().Anchor(fill()).Kids(m.list))
+	m.panel = caution.Panel().Dock("bottom").Height(0).Bg("$panel").Clips().Kids(caution.Scroll().NoFade().Anchor(fill()).Kids(m.list))
 	f.composer.NavKeys(false).OnNav(m.nav).OnDismiss(func() { m.show(nil) })
 	return m
 }
@@ -118,7 +119,7 @@ func (m *mentions) input(value string) {
 	if q, ok := slashToken(value, -1); ok {
 		m.slash = true
 		m.cmdOnce.Do(func() {
-			snap := m.f.a.Snapshot()
+			snap := m.f.a.Status()
 			go func() {
 				cmds := m.f.v.hub.commands(snap.Meta.Host, snap.Meta.Account, providerOf(snap.Meta), snap.Meta.Cwd)
 				m.mu.Lock()
@@ -132,7 +133,7 @@ func (m *mentions) input(value string) {
 		m.mu.Unlock()
 		var items []pickItem
 		for _, c := range rankCommands(cmds, q) {
-			items = append(items, pickItem{label: "/" + c.Name, detail: oneLine(c.Description), insert: "/" + c.Name + " "})
+			items = append(items, pickItem{label: "/" + c.Name, detail: driver.OneLine(c.Description), insert: "/" + c.Name + " "})
 		}
 		m.show(items)
 		return
@@ -144,7 +145,7 @@ func (m *mentions) input(value string) {
 		return
 	}
 	m.once.Do(func() {
-		meta := m.f.a.Snapshot().Meta
+		meta := m.f.a.meta()
 		go func() {
 			files := projectFiles(meta.Host, meta.Cwd)
 			m.mu.Lock()
@@ -174,17 +175,17 @@ func (m *mentions) show(items []pickItem) {
 	m.list.Clear()
 	m.f.composer.NavKeys(len(items) > 0)
 	if len(items) == 0 {
-		m.panel.H(0)
+		m.panel.Height(0)
 		return
 	}
 	for i, it := range items {
 		it := it
-		row := caution.Panel().H(26).Radius(6).NoFade().Kids(
+		row := caution.Panel().Height(26).Radius(6).NoFade().Kids(
 			caution.HStack().Gap(10).Align("center").Anchor(caution.A{Left: px(12), Right: px(12), CenterY: px(0)}).Kids(
 				caution.Label(it.label).FontSize(13).Mono(),
-				caution.Label(it.detail).FontSize(12).Color("$inkFaint").Clips().Fill(1),
+				caution.Label(it.detail).FontSize(12).Color("$inkFaint").Clips().Grow(1),
 			),
-			caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ *caution.Node) { m.pick(it, -1) }),
+			caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { m.pick(it, -1) }),
 		)
 		if i == 0 {
 			row.Bg("$control")
@@ -192,7 +193,7 @@ func (m *mentions) show(items []pickItem) {
 		m.list.Add(row)
 		m.rows = append(m.rows, row)
 	}
-	m.panel.H(float64(len(items))*26 + 8)
+	m.panel.Height(float64(len(items))*26 + 8)
 }
 
 func stepIndex(i, d, n int) int {

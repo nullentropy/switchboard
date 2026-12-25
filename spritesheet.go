@@ -11,9 +11,6 @@ import (
 	"path/filepath"
 )
 
-// The sprites live in package main, so no separate command can import them.
-// This file is built only with the spritesheet tag and exits from init,
-// before main opens a window: go run -tags spritesheet .
 func init() {
 	if err := writeSpriteSheet("docs/img"); err != nil {
 		fmt.Fprintln(os.Stderr, "spritesheet:", err)

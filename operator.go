@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"switchboard/driver"
 	"switchboard/opmem"
 	"switchboard/platform"
 )
@@ -90,7 +91,7 @@ func (h *Hub) SaveOperator(o Operator) (Operator, error) {
 			s.Operators[i] = o
 			return
 		}
-		o.ID, o.Created = newID(), time.Now()
+		o.ID, o.Created = driver.NewID(), time.Now()
 		s.Operators = append(s.Operators, o)
 	})
 	if err != nil {

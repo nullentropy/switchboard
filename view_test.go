@@ -6,16 +6,21 @@ import (
 	caution "github.com/nullentropy/caution"
 )
 
-func openView(open *Agent, d *Agent) *View {
-	v := &View{hub: &Hub{Dispatcher: d}, cmd: caution.TextField(""), body: caution.Panel(),
-		header: caution.Panel(), statsRow: caution.Panel(), compact: caution.Panel(), headBrand: caution.HStack()}
-	v.shell = caution.Panel()
-	v.body.Add(v.shell)
-	v.header.Kids(v.headBrand, v.compact)
-	v.focus = &focusView{v: v, a: open, node: caution.Panel(), composer: caution.Textarea(""), tray: newTray(v, "$panel")}
-	v.shell.Add(v.focus.node)
-	v.showDialog(caution.Panel())
+func newTestView(h *Hub) *View {
+	v := &View{s: &caution.Session{}, hub: h, tiles: map[*Agent]*tile{}, set: h.Settings(), disp: dispatcherLine{lastState: -1}}
+	v.build()
 	return v
+}
+
+func pressKey(t *testing.T, v *View, combo string) {
+	t.Helper()
+	for _, k := range v.keyBindings() {
+		if k.combo == combo {
+			k.run()
+			return
+		}
+	}
+	t.Fatalf("no handler for %q", combo)
 }
 
 func demoHeaderLayout(width, inset float64, slim bool) headerLayout {
@@ -35,7 +40,7 @@ func headerItems(s headerShow) int {
 	return n
 }
 
-func TestHeaderNeverOverlapsAtAnyWidth(t *testing.T) {
+func TestHeaderNeverOverlaps(t *testing.T) {
 	for _, crowded := range []bool{false, true} {
 		for _, inset := range []float64{0, 72} {
 			for _, slim := range []bool{false, true} {
@@ -62,7 +67,7 @@ func TestHeaderNeverOverlapsAtAnyWidth(t *testing.T) {
 	}
 }
 
-func TestHeaderCompactsStatsBeforeDroppingAnything(t *testing.T) {
+func TestHeaderCompactsStatsFirst(t *testing.T) {
 	cases := []struct {
 		w    float64
 		want headerShow
@@ -80,7 +85,7 @@ func TestHeaderCompactsStatsBeforeDroppingAnything(t *testing.T) {
 	}
 }
 
-func TestANarrowHeaderFoldsEveryMeterIntoOneChip(t *testing.T) {
+func TestNarrowHeaderFoldsMeters(t *testing.T) {
 	for w := 0.0; w <= 2000; w++ {
 		l := demoHeaderLayout(w, 72, false)
 		s := l.fit()

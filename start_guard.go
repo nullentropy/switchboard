@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"switchboard/driver"
 )
 
 var modeRank = map[string]int{"plan": 0, "default": 1, "acceptEdits": 2, "auto": 3, "bypassPermissions": 4}
@@ -54,7 +55,7 @@ func (h *Hub) knownFolder(on, dir string) bool {
 		}
 	}
 	for _, a := range append(h.Agents(), h.Archived()...) {
-		if m := a.Snapshot().Meta; m.Host == on {
+		if m := a.meta(); m.Host == on {
 			roots = append(roots, m.Cwd, m.Repo, m.Worktree)
 		}
 	}
@@ -136,8 +137,8 @@ func (h *Hub) approveStart(ctx context.Context, provider, on, dir, mode string, 
 
 func (a *Agent) askUser(ctx context.Context, tool, summary string, input map[string]any) (bool, error) {
 	answer := make(chan bool, 1)
-	p := &Pending{ReqID: newID(), Tool: tool, Summary: summary, Input: input, decide: func(ok bool) { answer <- ok }}
-	a.event(func() bool {
+	p := &Pending{Ask: driver.Ask{ReqID: driver.NewID(), Tool: tool, Summary: summary, Input: input}, decide: func(ok bool) { answer <- ok }}
+	a.Event(func() bool {
 		a.Pending = append(a.Pending, p)
 		return true
 	})

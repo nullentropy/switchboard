@@ -71,7 +71,7 @@ type claudeInitReply struct {
 
 func (h *Hub) claudeInitialize(on string, env []string, dir string) (*claudeInit, error) {
 	req, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": "commands", "request": map[string]any{"subtype": "initialize"}})
-	line, err := h.oneShot(on, env, []string{h.binFor(on, "claude"), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"},
+	line, err := h.oneShot(on, env, []string{h.binFor(on, env, "claude"), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"},
 		dir, []string{string(req)}, 30*time.Second, func(b []byte) bool {
 			var m claudeInitReply
 			return json.Unmarshal(b, &m) == nil && m.Type == "control_response" && m.Response.RequestID == "commands"
@@ -80,7 +80,9 @@ func (h *Hub) claudeInitialize(on string, env []string, dir string) (*claudeInit
 		return nil, err
 	}
 	var m claudeInitReply
-	_ = json.Unmarshal(line, &m)
+	if err := json.Unmarshal(line, &m); err != nil {
+		return nil, err
+	}
 	return &m.Response.Response, nil
 }
 

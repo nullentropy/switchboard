@@ -11,6 +11,7 @@ import (
 	caution "github.com/nullentropy/caution"
 	"github.com/nullentropy/caution/wire"
 
+	"switchboard/driver"
 	"switchboard/uiscript"
 )
 
@@ -55,7 +56,7 @@ func uiRenderFixture(t *testing.T) *uiWorld {
 	w := &uiWorld{h: h, act: &uiFakeActor{}}
 	w.arthur = wallSession(t, h, Meta{Title: "Arthur Dent", Provider: "claude", Cwd: "/earth", Goal: "Find the Question"})
 	w.arthur.State, w.arthur.Cost, w.arthur.TurnFrom = NeedsYou, 4.2, now.Add(-90*time.Second)
-	w.arthur.Pending = []*Pending{{ReqID: "tea", Tool: "Bash", Summary: "make tea", Input: map[string]any{"command": "make tea"}}}
+	w.arthur.Pending = []*Pending{{Ask: driver.Ask{ReqID: "tea", Tool: "Bash", Summary: "make tea", Input: map[string]any{"command": "make tea"}}}}
 	w.ford = wallSession(t, h, Meta{Title: "Ford Prefect", Provider: "codex", Cwd: "/betelgeuse", Goal: "Find the Question"})
 	w.ford.State, w.ford.Cost, w.ford.TurnFrom, w.ford.Activity = Working, 0.5, now.Add(-42*time.Second), "Thinking"
 	w.zaphod = wallSession(t, h, Meta{Title: "Zaphod Beeblebrox", Provider: "gemini", Cwd: "/heart-of-gold"})
@@ -92,7 +93,7 @@ func uiParse(t *testing.T, src string) *uiscript.Interface {
 	return ui
 }
 
-func (w *uiWorld) render(t *testing.T, ui *uiscript.Interface, slot string, session any) *caution.Node {
+func (w *uiWorld) render(t *testing.T, ui *uiscript.Interface, slot string, session any) caution.Node {
 	t.Helper()
 	n, err := renderUI(w.v, w.act, ui.Slots[slot], w.data(), session)
 	if err != nil {
@@ -101,16 +102,16 @@ func (w *uiWorld) render(t *testing.T, ui *uiscript.Interface, slot string, sess
 	return n
 }
 
-func uiWalk(n *caution.Node, fn func(*caution.Node)) {
+func uiWalk(n caution.Node, fn func(caution.Node)) {
 	fn(n)
-	for _, k := range n.Children() {
+	for _, k := range kidsOf(n) {
 		uiWalk(k, fn)
 	}
 }
 
-func uiTexts(n *caution.Node) []string {
+func uiTexts(n caution.Node) []string {
 	var out []string
-	uiWalk(n, func(x *caution.Node) {
+	uiWalk(n, func(x caution.Node) {
 		switch x.Type() {
 		case wire.Label:
 			if s, _ := x.Prop("text").(string); s != "" {
@@ -127,24 +128,24 @@ func uiTexts(n *caution.Node) []string {
 	return out
 }
 
-func uiHandler(n *caution.Node, name string) reflect.Value {
+func uiHandler(n caution.Node, name string) reflect.Value {
 	f := reflect.ValueOf(n).Elem().FieldByName(name)
 	return reflect.NewAt(f.Type(), unsafe.Pointer(f.UnsafeAddr())).Elem()
 }
 
-func uiClick(t *testing.T, n *caution.Node) {
+func uiClick(t *testing.T, n caution.Node) {
 	t.Helper()
 	if fn, _ := uiHandler(n, "onClick").Interface().(func()); fn != nil {
 		fn()
 		return
 	}
-	if fn, _ := uiHandler(n, "onPick").Interface().(func(x, y float64, target *caution.Node)); fn != nil {
+	if fn, _ := uiHandler(n, "onPick").Interface().(func(x, y float64, target caution.Node)); fn != nil {
 		fn(1, 1, nil)
 		return
 	}
-	for _, k := range n.Children() {
+	for _, k := range kidsOf(n) {
 		if k.Type() == wire.Glass {
-			if fn, _ := uiHandler(k, "onPick").Interface().(func(x, y float64, target *caution.Node)); fn != nil {
+			if fn, _ := uiHandler(k, "onPick").Interface().(func(x, y float64, target caution.Node)); fn != nil {
 				fn(1, 1, nil)
 				return
 			}
@@ -174,13 +175,13 @@ func TestUIRenderEveryNodeTypeAndProp(t *testing.T) {
 	root := w.render(t, ui, "header", nil)
 
 	checks := []struct {
-		n    *caution.Node
+		n    caution.Node
 		prop string
 		want any
 	}{
-		{root, "padding", 8.0}, {root, "spacing", 4.0}, {root, "align", "stretch"}, {root, "bg", "$panel"}, {root, "width", 600.0},
+		{root, "pad", 8.0}, {root, "gap", 4.0}, {root, "align", "stretch"}, {root, "width", 600.0},
 	}
-	kids := root.Children()
+	kids := kidsOf(root)
 	types := []wire.Type{}
 	for _, k := range kids {
 		types = append(types, k.Type())
@@ -189,16 +190,16 @@ func TestUIRenderEveryNodeTypeAndProp(t *testing.T) {
 		t.Fatalf("kids %v, want %v", types, want)
 	}
 	panel, row, grid, scroll := kids[0], kids[1], kids[2], kids[3]
-	label := panel.Children()[0]
+	label := panel.Kid(0)
 	checks = append(checks, []struct {
-		n    *caution.Node
+		n    caution.Node
 		prop string
 		want any
 	}{
-		{panel, "height", 40.0}, {panel, "bg", "#336699"}, {panel, "borderColor", "$accent"}, {panel, "borderWidth", 2.0}, {panel, "radius", 6.0},
-		{label, "text", "Don't Panic"}, {label, "size", 18.0}, {label, "weight", 700}, {label, "mono", true}, {label, "color", "$stNeed"},
+		{panel, "height", 40.0}, {panel, "bg", "#336699"}, {panel, "border", map[string]any{"color": "$accent", "width": 2.0}}, {panel, "radius", 6.0},
+		{label, "text", "Don't Panic"}, {label, "fontSize", 18.0}, {label, "weight", 700}, {label, "mono", true}, {label, "color", "$stNeed"},
 		{label, "tip", "1 need you"},
-		{row, "spacing", 3.0},
+		{row, "gap", 3.0},
 		{grid, "colGap", 6.0}, {grid, "rowGap", 6.0},
 		{kids[4], "height", 10.0},
 	}...)
@@ -207,17 +208,17 @@ func TestUIRenderEveryNodeTypeAndProp(t *testing.T) {
 			t.Errorf("%s %s = %#v, want %#v", c.n.Type(), c.prop, got, c.want)
 		}
 	}
-	if a := label.Prop("anchors").(map[string]any); a["centerX"] != 0.0 || a["centerY"] != 0.0 {
+	if a := label.Prop("anchor").(map[string]any); a["centerX"] != 0.0 || a["centerY"] != 0.0 {
 		t.Errorf("label anchor %v, want centred", a)
 	}
-	if a := panel.Prop("anchors").(map[string]any); a["left"] != 0.0 || a["right"] != 0.0 || a["top"] != 0.0 {
+	if a := panel.Prop("anchor").(map[string]any); a["left"] != 0.0 || a["right"] != 0.0 || a["top"] != 0.0 {
 		t.Errorf("panel anchor %v, want pinned to the top", a)
 	}
-	if s, _ := row.Prop("stack").(map[string]any); s["kind"] != "fill" || s["weight"] != 1.0 {
+	if row.Prop("grow") != 1.0 {
 		t.Error("hstack fill was not set")
 	}
 
-	rowKids := row.Children()
+	rowKids := kidsOf(row)
 	if got := rowKids[0].Prop("spans").([]caution.Span)[0].Text; got != "Spent $4.20" {
 		t.Errorf("richtext %q", got)
 	}
@@ -235,16 +236,16 @@ func TestUIRenderEveryNodeTypeAndProp(t *testing.T) {
 		t.Errorf("grid rows %v, want %v", got, want)
 	}
 
-	inner := scroll.Children()[0]
-	if inner.Type() != wire.VStack || inner.Prop("padding") != 3.0 || inner.Prop("spacing") != 2.0 || scroll.Prop("height") != 120.0 {
-		t.Errorf("scroll holds %s padding %v spacing %v", inner.Type(), inner.Prop("padding"), inner.Prop("spacing"))
+	inner := scroll.Kid(0)
+	if inner.Type() != wire.VStack || inner.Prop("pad") != 3.0 || inner.Prop("gap") != 2.0 || scroll.Prop("height") != 120.0 {
+		t.Errorf("scroll holds %s pad %v gap %v", inner.Type(), inner.Prop("pad"), inner.Prop("gap"))
 	}
 	if got := uiTexts(inner); !reflect.DeepEqual(got, []string{"Mostly harmless"}) {
 		t.Errorf("scroll content %v", got)
 	}
 }
 
-func TestUIRenderEveryActionReachesTheActor(t *testing.T) {
+func TestRenderActionsReachActor(t *testing.T) {
 	cases := []struct {
 		action, arg string
 		want        uiCall
@@ -293,7 +294,7 @@ func TestUIRenderEveryActionReachesTheActor(t *testing.T) {
 	}
 }
 
-func TestUIRenderASessionActionForAGoneSessionDoesNothing(t *testing.T) {
+func TestRenderGoneSessionAction(t *testing.T) {
 	w := uiRenderFixture(t)
 	ui := uiParse(t, `{"name": "Guide", "slots": {"tile": {"type": "button", "text": "Allow", "onClick": {"action": "allow", "session": "{{s.id}}"}}}}`)
 	btn := w.render(t, ui, "tile", w.row(w.arthur))
@@ -306,7 +307,7 @@ func TestUIRenderASessionActionForAGoneSessionDoesNothing(t *testing.T) {
 	}
 }
 
-func TestUIRenderCapsTheSlotAt2000Nodes(t *testing.T) {
+func TestRenderCapsAt2000Nodes(t *testing.T) {
 	ui := uiParse(t, `{"name": "Guide", "slots": {"board": {
 	  "type": "vstack", "kids": [{"type": "hstack", "each": "sessions", "as": "a",
 	    "kids": [{"type": "label", "each": "sessions", "as": "b", "text": "{{a.title}} meets {{b.title}}"}]}]}}}`)
@@ -327,7 +328,7 @@ func TestUIRenderCapsTheSlotAt2000Nodes(t *testing.T) {
 				t.Fatalf("%d sessions: %v", c.sessions, err)
 			}
 			total := 0
-			uiWalk(n, func(*caution.Node) { total++ })
+			uiWalk(n, func(caution.Node) { total++ })
 			if total != 1+c.sessions+c.sessions*c.sessions {
 				t.Fatalf("%d sessions rendered %d nodes", c.sessions, total)
 			}
@@ -339,7 +340,7 @@ func TestUIRenderCapsTheSlotAt2000Nodes(t *testing.T) {
 	}
 }
 
-func TestUIRenderTheCapCountsComponentNodes(t *testing.T) {
+func TestRenderCapCountsComponents(t *testing.T) {
 	w := uiRenderFixture(t)
 	ui := uiParse(t, `{"name": "Guide", "slots": {"board": {"type": "vstack", "kids": [
 	  {"type": "vstack", "each": "sessions", "as": "a", "kids": [
@@ -351,7 +352,7 @@ func TestUIRenderTheCapCountsComponentNodes(t *testing.T) {
 	}
 }
 
-func TestUIRenderRecoversAPanicAsAnError(t *testing.T) {
+func TestRenderRecoversPanic(t *testing.T) {
 	w := uiRenderFixture(t)
 	ui := uiParse(t, `{"name": "Guide", "slots": {"header": {"type": "hstack", "kids": [{"type": "sb.limits"}]}}}`)
 	n, err := renderUI(nil, w.act, ui.Slots["header"], w.data(), nil)
@@ -384,13 +385,13 @@ func TestUIRenderErrors(t *testing.T) {
 	}
 }
 
-func TestUIRenderASlotWhoseRootIsFilteredOutIsEmpty(t *testing.T) {
+func TestRenderFilteredRootEmpty(t *testing.T) {
 	w := uiRenderFixture(t)
 	ui := uiParse(t, `{"name": "Guide", "slots": {
 	  "railRow": {"type": "label", "if": "s.cost > 100", "text": "{{s.title}}"},
 	  "board": {"type": "label", "each": "groups.need", "as": "n", "text": "{{n.title}}"}}}`)
-	if n := w.render(t, ui, "railRow", w.row(w.arthur)); n.Type() != wire.Panel || len(n.Children()) != 0 {
-		t.Fatalf("a root whose if fails renders %s with %d kids", n.Type(), len(n.Children()))
+	if n := w.render(t, ui, "railRow", w.row(w.arthur)); n.Type() != wire.Panel || n.NumKids() != 0 {
+		t.Fatalf("a root whose if fails renders %s with %d kids", n.Type(), n.NumKids())
 	}
 	wallSession(t, w.h, Meta{Title: "Slartibartfast", Cwd: "/magrathea"}).State = NeedsYou
 	if got := uiTexts(w.render(t, ui, "board", nil)); !reflect.DeepEqual(got, []string{"Arthur Dent", "Slartibartfast"}) {

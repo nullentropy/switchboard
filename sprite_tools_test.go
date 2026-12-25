@@ -12,7 +12,7 @@ import (
 	"switchboard/platform"
 )
 
-func TestTheDispatcherSavesACustomSpriteThatSurvivesARestart(t *testing.T) {
+func TestDispatcherSavesSprite(t *testing.T) {
 	path := filepath.Join(settledDir(t), "state.json")
 	h := newHub(map[string]string{}, path)
 	m := &mcpServer{hub: h}
@@ -57,7 +57,7 @@ func TestTheDispatcherSavesACustomSpriteThatSurvivesARestart(t *testing.T) {
 	}
 }
 
-func TestGetSpriteListsSpritesAndReturnsFramesThatRedraw(t *testing.T) {
+func TestGetSpriteReturnsFrames(t *testing.T) {
 	h := newHub(map[string]string{}, "")
 	m := &mcpServer{hub: h}
 	h.UpdateSettings(func(s *Settings) {
@@ -116,7 +116,7 @@ func TestGetSpriteListsSpritesAndReturnsFramesThatRedraw(t *testing.T) {
 	}
 }
 
-func TestSavedSpritesLoadWhenTheBuiltInsChange(t *testing.T) {
+func TestSavedSpritesSurviveBuiltIns(t *testing.T) {
 	path := filepath.Join(settledDir(t), "state.json")
 	os.WriteFile(path, []byte(`{"settings": {"theme": "Paper",
 		"spritesOff": ["towel", "42", "rocket", "Heart of Gold"],
@@ -138,7 +138,7 @@ func TestSavedSpritesLoadWhenTheBuiltInsChange(t *testing.T) {
 	}
 }
 
-func TestDeleteSpriteRemovesOnlyCustomSprites(t *testing.T) {
+func TestDeleteSpriteCustomOnly(t *testing.T) {
 	h := newHub(map[string]string{}, "")
 	m := &mcpServer{hub: h}
 	h.UpdateSettings(func(s *Settings) {
@@ -160,7 +160,7 @@ func TestDeleteSpriteRemovesOnlyCustomSprites(t *testing.T) {
 	}
 }
 
-func TestWorkingSessionsPickOnlySpritesThatAreOnAndOneAlwaysStaysOn(t *testing.T) {
+func TestSpriteOffPicksStayOn(t *testing.T) {
 	reduceMotion = func() bool { return false }
 	defer func() { reduceMotion = platform.ReduceMotion }()
 	set := Settings{Sprites: map[string]SpriteDef{"Trillian": {Frames: [][]string{{"r"}}}, "Zaphod": {Frames: [][]string{{"n"}}}}}
@@ -175,21 +175,21 @@ func TestWorkingSessionsPickOnlySpritesThatAreOnAndOneAlwaysStaysOn(t *testing.T
 	if setSpriteOn(&set, "Zaphod", false) || !slices.Equal(spritesOn(set), []string{"Zaphod"}) {
 		t.Fatalf("the last sprite turned off: on %v", spritesOn(set))
 	}
-	a := &Agent{}
+	h, a := &Hub{}, &Agent{}
 	turn := time.Now()
 	for n := range 20 {
-		if p := pickSprite(a, turn.Add(time.Duration(n)*time.Second), set); p.name != "Zaphod" {
+		if p := h.pickSprite(a, turn.Add(time.Duration(n)*time.Second), set); p.name != "Zaphod" {
 			t.Fatalf("turn %d picked %s", n, p.name)
 		}
 	}
 	setSpriteOn(&set, "Trillian", true)
 	setSpriteOn(&set, "Zaphod", false)
-	if p := pickSprite(a, turn, set); p.name != "Trillian" {
+	if p := h.pickSprite(a, turn, set); p.name != "Trillian" {
 		t.Fatalf("kept %s after it was turned off", p.name)
 	}
 }
 
-func TestASpriteFileCarriesAnAnimationToAnotherSwitchboard(t *testing.T) {
+func TestSpriteFileTransfers(t *testing.T) {
 	src := &mcpServer{hub: newHub(map[string]string{}, filepath.Join(settledDir(t), "state.json"))}
 	frames := []any{[]any{"  ##", " a  "}, []any{"  ++", " w  "}}
 	if _, err := src.call("save_sprite", map[string]any{"name": "Marvin", "still": float64(1), "frames": frames}); err != nil {

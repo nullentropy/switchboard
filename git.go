@@ -88,6 +88,17 @@ func (s *hostSet) retire(name string, h *hostd.Host) {
 	s.retired[name] = h
 }
 
+func (s *hostSet) remote() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for name := range s.m {
+		if name != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *hostSet) all() []host.Host {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -127,11 +138,6 @@ func worktreeHome(on string) string {
 		return ""
 	}
 	return info.Data + "/switchboard/worktrees"
-}
-
-func addWorktree(on, dir, home, name string) (path, branch string, err error) {
-	a, err := opsOn(on).AddWorktree(dir, home, name, "")
-	return a.Path, a.Branch, err
 }
 
 func worktreeTop(m Meta) string { return repo.WorktreeTop(metaOps(m), wt(m)) }

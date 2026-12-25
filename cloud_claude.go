@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"switchboard/driver"
 	"switchboard/host"
 )
 
@@ -118,7 +119,7 @@ func (c *claudeCtl) line(b []byte) {
 }
 
 func (c *claudeCtl) ask(req map[string]any) ([]byte, error) {
-	id := newID()
+	id := driver.NewID()
 	ch := make(chan []byte, 1)
 	c.mu.Lock()
 	c.wait[id] = ch
@@ -188,7 +189,7 @@ func (h *Hub) readClaudeClouds(account string, list []*Agent) {
 	}
 	defer c.close()
 	for _, a := range list {
-		id := a.Snapshot().Meta.Cloud.ID
+		id := a.meta().Cloud.ID
 		var r cloudRead
 		s, err := c.session(id)
 		if err != nil {
@@ -207,13 +208,13 @@ func (h *Hub) readClaudeClouds(account string, list []*Agent) {
 func (a *Agent) cloudSeenAt() string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.cloudAt
+	return a.cloud.at
 }
 
 func (h *Hub) applyCloudRead(a *Agent, r cloudRead) {
 	ev := a.applyClaudeCloud(r, time.Now())
 	a.changed()
-	s := a.Snapshot()
+	s := a.Status()
 	switch ev {
 	case cloudNeeds:
 		h.alert(a)
@@ -222,8 +223,8 @@ func (h *Hub) applyCloudRead(a *Agent, r cloudRead) {
 		h.notifyOS("done", a, "Done")
 		h.report(a, "finished its turn in "+cloudName(s.Meta.Cloud.Kind))
 	case cloudFailed:
-		h.notifyOS("fail", a, "Failed: "+oneLine(s.Err))
-		h.report(a, "failed in "+cloudName(s.Meta.Cloud.Kind)+": "+oneLine(s.Err))
+		h.notifyOS("fail", a, "Failed: "+driver.OneLine(s.Err))
+		h.report(a, "failed in "+cloudName(s.Meta.Cloud.Kind)+": "+driver.OneLine(s.Err))
 	}
 	if ev != cloudQuiet && s.Meta.Cloud.Done && s.Meta.Cloud.Want != "" {
 		go h.checkCloud(a)
@@ -254,7 +255,7 @@ func (a *Agent) applyClaudeCloud(r cloudRead, now time.Time) cloudEvent {
 	}
 	if r.fresh {
 		a.replayCloud(r.entries)
-		a.cloudAt = r.session.LastEventAt
+		a.cloud.at = r.session.LastEventAt
 	}
 	if r.session == nil {
 		return cloudQuiet
@@ -322,20 +323,22 @@ func (a *Agent) restoreCloud() {
 }
 
 func (a *Agent) replayCloud(entries []map[string]any) {
-	if a.cloudSeen == nil {
+	if a.cloud.seen == nil {
 		a.Entries, a.toolIdx, a.widgets = nil, map[string]int{}, nil
-		a.cloudOpen, a.cloudEcho = nil, nil
-		a.cloudSeen = map[string]bool{}
+		a.cleared++
+		a.historyDue = false
+		a.cloud.open, a.cloud.echo = nil, nil
+		a.cloud.seen = map[string]bool{}
 		a.addEntry(Entry{Kind: EntryNote, Text: "Handed off to " + cloudName(a.Meta.Cloud.Kind) + ": " + a.Meta.Cloud.URL})
 	}
 	a.replaying = true
 	defer func() { a.replaying = false }()
 	for _, m := range entries {
 		if id, _ := m["uuid"].(string); id != "" {
-			if a.cloudSeen[id] {
+			if a.cloud.seen[id] {
 				continue
 			}
-			a.cloudSeen[id] = true
+			a.cloud.seen[id] = true
 		}
 		if side, _ := m["isSidechain"].(bool); side {
 			continue
@@ -345,7 +348,7 @@ func (a *Agent) replayCloud(entries []map[string]any) {
 			continue
 		}
 		n := len(a.Entries)
-		claudeReplayLine(a, m)
+		driver.ClaudeReplayLine(a, m)
 		if at, ok := lineTime(m); ok {
 			for i := n; i < len(a.Entries); i++ {
 				a.Entries[i].At = at
@@ -364,12 +367,12 @@ func (a *Agent) trackCloudTools(m map[string]any) {
 			id, _ := blk["id"].(string)
 			name, _ := blk["name"].(string)
 			input, _ := blk["input"].(map[string]any)
-			a.cloudOpen = append(a.cloudOpen, cloudTool{id, name, input})
+			a.cloud.open = append(a.cloud.open, cloudTool{id, name, input})
 		case "tool_result":
 			id, _ := blk["tool_use_id"].(string)
-			for i, t := range a.cloudOpen {
+			for i, t := range a.cloud.open {
 				if t.id == id {
-					a.cloudOpen = append(a.cloudOpen[:i:i], a.cloudOpen[i+1:]...)
+					a.cloud.open = append(a.cloud.open[:i:i], a.cloud.open[i+1:]...)
 					break
 				}
 			}
@@ -378,42 +381,42 @@ func (a *Agent) trackCloudTools(m map[string]any) {
 }
 
 func (a *Agent) cloudEchoed(m map[string]any) bool {
-	if m["type"] != "user" || len(a.cloudEcho) == 0 {
+	if m["type"] != "user" || len(a.cloud.echo) == 0 {
 		return false
 	}
 	msg, _ := m["message"].(map[string]any)
 	t, ok := msg["content"].(string)
-	if !ok || strings.TrimSpace(t) != strings.TrimSpace(a.cloudEcho[0]) {
+	if !ok || strings.TrimSpace(t) != strings.TrimSpace(a.cloud.echo[0]) {
 		return false
 	}
-	a.cloudEcho = a.cloudEcho[1:]
+	a.cloud.echo = a.cloud.echo[1:]
 	return true
 }
 
 func (a *Agent) cloudPending(waiting []cloudPrompt, needs string) *Pending {
 	var t *cloudTool
-	for i := range a.cloudOpen {
+	for i := range a.cloud.open {
 		for _, w := range waiting {
-			if a.cloudOpen[i].id == w.ToolUseID {
-				t = &a.cloudOpen[i]
+			if a.cloud.open[i].id == w.ToolUseID {
+				t = &a.cloud.open[i]
 			}
 		}
 	}
-	if t == nil && len(a.cloudOpen) > 0 {
-		t = &a.cloudOpen[len(a.cloudOpen)-1]
+	if t == nil && len(a.cloud.open) > 0 {
+		t = &a.cloud.open[len(a.cloud.open)-1]
 	}
 	if t == nil {
-		return &Pending{ReqID: "cloud:" + needs, Summary: oneLine(needs)}
+		return &Pending{Ask: driver.Ask{ReqID: "cloud:" + needs, Summary: driver.OneLine(needs)}}
 	}
-	p := &Pending{ReqID: "cloud:" + t.id, Tool: t.name, Input: t.input, Summary: cloudToolSummary(t.name, t.input)}
+	p := &Pending{Ask: driver.Ask{ReqID: "cloud:" + t.id, Tool: t.name, Input: t.input, Summary: cloudToolSummary(t.name, t.input)}}
 	if t.name == "AskUserQuestion" {
-		p.Questions = claudeQuestions(t.input)
+		p.Questions = driver.ClaudeQuestions(t.input)
 	}
 	return p
 }
 
 func cloudToolSummary(name string, input map[string]any) string {
-	if s := claudeSummary(name, input); s != "" || len(input) == 0 {
+	if s := driver.ClaudeSummary(name, input); s != "" || len(input) == 0 {
 		return s
 	}
 	b, _ := json.Marshal(input)

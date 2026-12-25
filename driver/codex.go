@@ -1,4 +1,4 @@
-package main
+package driver
 
 import (
 	"encoding/json"
@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"switchboard/attach"
+	"switchboard/hostd"
 )
 
-type codexDriver struct {
+type Codex struct {
 	files map[string]string
 }
 
@@ -36,22 +39,22 @@ func codexWorkspace() map[string]any {
 		"excludeTmpdirEnvVar": false, "excludeSlashTmp": false}
 }
 
-func codexPolicyFor(m Meta) (string, map[string]any) {
-	if m.About != nil {
+func codexPolicyFor(s Session, m Config) (string, map[string]any) {
+	if m.ReadOnly {
 		return "never", map[string]any{"type": "readOnly", "networkAccess": false}
 	}
 	approval, _, sandbox := codexPolicy(m.Mode)
-	if sandbox["type"] == "workspaceWrite" && isContainer(m.Host) {
+	if sandbox["type"] == "workspaceWrite" && inContainer(s, m.Host) {
 		sandbox = map[string]any{"type": "dangerFullAccess"}
 	}
 	return approval, sandbox
 }
 
-func codexStartParams(m Meta, mcpURL string) map[string]any {
+func codexStartParams(s Session, m Config, mcpURL string) map[string]any {
 	approval, sandbox, _ := codexPolicy(m.Mode)
-	if m.About != nil {
+	if m.ReadOnly {
 		approval, sandbox = "never", "read-only"
-	} else if sandbox == "workspace-write" && isContainer(m.Host) {
+	} else if sandbox == "workspace-write" && inContainer(s, m.Host) {
 		sandbox = "danger-full-access"
 	}
 	params := map[string]any{"cwd": m.Cwd, "approvalPolicy": approval, "sandbox": sandbox}
@@ -64,7 +67,6 @@ func codexStartParams(m Meta, mcpURL string) map[string]any {
 	}
 	if mcpURL != "" {
 		cfg["mcp_servers"] = map[string]any{"switchboard": map[string]any{"url": mcpURL}}
-		cfg["developer_instructions"] = sessionPrompt
 	}
 	if len(cfg) > 0 {
 		params["config"] = cfg
@@ -72,17 +74,17 @@ func codexStartParams(m Meta, mcpURL string) map[string]any {
 	return params
 }
 
-func (a *Agent) codexParams(m Meta, mcpURL string) map[string]any {
-	params := codexStartParams(m, mcpURL)
+func codexParams(s Session, m Config, mcpURL string) map[string]any {
+	params := codexStartParams(s, m, mcpURL)
 	cfg, ok := params["config"].(map[string]any)
-	if a == a.hub.Dispatcher {
+	if s.Dispatcher() {
 		if ok {
-			cfg["developer_instructions"] = dispatcherPrompt
+			cfg["developer_instructions"] = s.Instructions(true)
 		}
 		return params
 	}
-	a.noteMemoryTool(mcpURL != "")
-	if instr := a.hub.sessionInstructions(m, mcpURL != ""); instr != "" {
+	s.NoteMemoryTool(mcpURL != "")
+	if instr := s.Instructions(mcpURL != ""); instr != "" {
 		if !ok {
 			cfg = map[string]any{}
 			params["config"] = cfg
@@ -92,24 +94,22 @@ func (a *Agent) codexParams(m Meta, mcpURL string) map[string]any {
 	return params
 }
 
-func (d *codexDriver) launch(a *Agent) (*proc, error) {
-	a.mu.Lock()
-	m := a.Meta
-	a.mu.Unlock()
-	if err := checkBinOn(a.hub, m.Host, m.Account, "codex"); err != nil {
+func (d *Codex) Launch(s Session) (*Proc, error) {
+	m := config(s)
+	if err := s.CheckBin("codex"); err != nil {
 		return nil, err
 	}
-	mcpURL := a.hub.sessionMCPURL(a)
-	p, err := startProc(a, a.hub.binFor(m.Host, "codex"), []string{"app-server"}, func(p *proc, line []byte) {
+	mcpURL := s.MCPURL()
+	p, err := StartProc(s, s.Bin("codex"), []string{"app-server"}, func(p *Proc, line []byte) {
 		if msg, ok := p.route(line); ok {
-			d.handle(a, p, msg)
+			d.handle(s, p, msg)
 		}
 	})
 	if err != nil {
 		return nil, err
 	}
-	fail := func(err error) (*proc, error) {
-		p.stop()
+	fail := func(err error) (*Proc, error) {
+		p.Stop()
 		return nil, err
 	}
 	if _, err := p.call("initialize", map[string]any{"clientInfo": map[string]any{"name": "switchboard", "title": "Switchboard", "version": "0.1"}}, 30*time.Second); err != nil {
@@ -121,17 +121,17 @@ func (d *codexDriver) launch(a *Agent) (*proc, error) {
 			Account       any  `json:"account"`
 			RequiresLogin bool `json:"requiresOpenaiAuth"`
 		}
-		_ = json.Unmarshal(raw, &acct)
+		readJSON("codex account/read", raw, &acct)
 		if acct.RequiresLogin && acct.Account == nil {
-			return fail(errors.New(loginHint("Codex", m.Host, agentCommand(m.Host, a.hub.Settings().accountEnv(m.Host, m.Account), "codex", "login --device-auth"), "codex login")))
+			return fail(errors.New(s.LoginHint("Codex", "codex", "login --device-auth", "codex login")))
 		}
 	}
 	go func() {
 		if raw, err := p.call("account/rateLimits/read", nil, 30*time.Second); err == nil {
-			codexLimits(a.hub, accountKey(m), raw)
+			codexLimits(s, raw)
 		}
 	}()
-	params := a.codexParams(m, mcpURL)
+	params := codexParams(s, m, mcpURL)
 	method := "thread/start"
 	if m.Thread != "" {
 		method = "thread/resume"
@@ -153,37 +153,34 @@ func (d *codexDriver) launch(a *Agent) (*proc, error) {
 	if err := json.Unmarshal(raw, &res); err != nil || res.Thread.ID == "" {
 		return fail(fmt.Errorf("Codex returned no thread"))
 	}
-	a.mu.Lock()
-	a.Meta.Thread = res.Thread.ID
-	a.effortSeen = res.Effort
-	if len(a.Entries) <= 1 && len(res.Thread.Turns) > 0 {
-		cur := a.Entries
-		a.Entries = nil
-		a.replaying = true
+	s.Lock()
+	s.SetThread(res.Thread.ID)
+	s.SetEffortSeen(res.Effort)
+	if s.EntryCount() <= 1 && len(res.Thread.Turns) > 0 {
+		restore := s.Stash()
+		s.SetReplaying(true)
 		for _, t := range res.Thread.Turns {
 			for _, it := range t.Items {
-				d.item(a, it, true)
+				d.item(s, it, true)
 			}
 		}
-		a.replaying = false
-		a.Entries = append(a.Entries, cur...)
-		a.toolIdx = map[string]int{}
+		s.SetReplaying(false)
+		restore()
 	}
-	a.mu.Unlock()
-	go a.hub.save()
+	s.Unlock()
+	go s.Save()
 	return p, nil
 }
 
-func (d *codexDriver) send(a *Agent, text string, imgs []Image) error {
-	a.mu.Lock()
-	m, effort, p := a.Meta, a.Meta.Effort, a.p
-	thread := m.Thread
-	a.mu.Unlock()
-	approval, sandbox := codexPolicyFor(m)
-	on := m.Host
-	input, err := codexInputWith(text, imgs, func(im Image) (string, error) {
-		if on != "" {
-			return remoteImageFile(on, im)
+func (d *Codex) Send(s Session, text string, imgs []attach.Image) error {
+	s.Lock()
+	m, p := s.Config(), s.Proc()
+	s.Unlock()
+	effort, thread := m.Effort, m.Thread
+	approval, sandbox := codexPolicyFor(s, m)
+	input, err := codexInputWith(text, imgs, func(im attach.Image) (string, error) {
+		if m.Host != "" {
+			return remoteImageFile(s.Host(), im)
 		}
 		return imageFile(imageDir(), im)
 	})
@@ -203,33 +200,32 @@ func (d *codexDriver) send(a *Agent, text string, imgs []Image) error {
 			ID string `json:"id"`
 		} `json:"turn"`
 	}
-	_ = json.Unmarshal(raw, &res)
-	a.mu.Lock()
-	if a.turn == "" && a.State != Done {
-		a.turn = res.Turn.ID
+	readJSON("codex turn/start", raw, &res)
+	s.Lock()
+	if s.Turn() == "" && !s.Done() {
+		s.SetTurn(res.Turn.ID)
 	}
 	if effort != "" {
-		a.effortSeen = effort
+		s.SetEffortSeen(effort)
 	}
-	a.mu.Unlock()
+	s.Unlock()
 	return nil
 }
 
-func (d *codexDriver) interrupt(a *Agent) {
-	a.mu.Lock()
-	thread, turn, p := a.Meta.Thread, a.turn, a.p
-	a.mu.Unlock()
+func (d *Codex) Interrupt(s Session) {
+	s.Lock()
+	thread, turn, p := s.Config().Thread, s.Turn(), s.Proc()
+	s.Unlock()
 	if p != nil && turn != "" {
 		go p.call("turn/interrupt", map[string]any{"threadId": thread, "turnId": turn}, 30*time.Second)
 	}
 }
 
-func (d *codexDriver) setMode(a *Agent, mode string) {}
+func (d *Codex) SetMode(s Session, mode string) {}
 
-// turn/start carries Meta.Effort, and codex keeps it for later turns.
-func (d *codexDriver) setEffort(a *Agent, effort string) {}
+func (d *Codex) SetEffort(s Session, effort string) {}
 
-func (d *codexDriver) history(a *Agent) {}
+func (d *Codex) History(s Session) {}
 
 func codexCommand(c string) string {
 	for _, sh := range []string{"/bin/zsh -lc ", "/bin/bash -lc ", "bash -lc ", "zsh -lc ", "sh -c "} {
@@ -241,7 +237,7 @@ func codexCommand(c string) string {
 	return c
 }
 
-func (d *codexDriver) toolOf(it map[string]any) (name, sum, station string) {
+func (d *Codex) toolOf(it map[string]any) (name, sum, station string) {
 	str := func(k string) string { s, _ := it[k].(string); return s }
 	switch str("type") {
 	case "commandExecution":
@@ -251,61 +247,61 @@ func (d *codexDriver) toolOf(it map[string]any) (name, sum, station string) {
 			path, _ := act["path"].(string)
 			switch act["type"] {
 			case "read":
-				return "Read", shortPath(path), "Read"
+				return "Read", ShortPath(path), "Read"
 			case "search":
 				q, _ := act["query"].(string)
-				return "Grep", oneLine(q), "Read"
+				return "Grep", OneLine(q), "Read"
 			case "listFiles":
-				return "Glob", shortPath(path), "Read"
+				return "Glob", ShortPath(path), "Read"
 			}
 		}
-		return "Bash", oneLine(cmd), commandStation(cmd)
+		return "Bash", OneLine(cmd), commandStation(cmd)
 	case "fileChange":
 		var paths []string
 		changes, _ := it["changes"].([]any)
 		for _, c := range changes {
 			ch, _ := c.(map[string]any)
 			p, _ := ch["path"].(string)
-			paths = append(paths, shortPath(p))
+			paths = append(paths, ShortPath(p))
 		}
 		s := strings.Join(paths, ", ")
 		if d.files == nil {
 			d.files = map[string]string{}
 		}
 		d.files[str("id")] = s
-		return "Edit", oneLine(s), "Code"
+		return "Edit", OneLine(s), "Code"
 	case "mcpToolCall":
 		return str("server") + "." + str("tool"), "", "Run"
 	case "webSearch":
-		return "WebSearch", oneLine(str("query")), "Read"
+		return "WebSearch", OneLine(str("query")), "Read"
 	}
 	return "", "", ""
 }
 
-func (d *codexDriver) item(a *Agent, it map[string]any, done bool) bool {
+func (d *Codex) item(s Session, it map[string]any, done bool) bool {
 	typ, _ := it["type"].(string)
 	id, _ := it["id"].(string)
 	switch typ {
 	case "agentMessage":
 		if done {
 			t, _ := it["text"].(string)
-			a.say(t)
+			s.Say(t)
 		}
 		return done
 	case "userMessage":
-		if a.replaying && done {
+		if s.Replaying() && done {
 			content, _ := it["content"].([]any)
 			for _, c := range content {
 				cm, _ := c.(map[string]any)
 				if t, _ := cm["text"].(string); t != "" {
-					a.addEntry(Entry{Kind: EntryUser, Text: t})
+					s.AddUser(t, nil)
 				}
 			}
 		}
 		return false
 	case "reasoning":
 		if !done {
-			a.think()
+			s.Think()
 		}
 		return !done
 	}
@@ -313,8 +309,8 @@ func (d *codexDriver) item(a *Agent, it map[string]any, done bool) bool {
 	if name == "" {
 		return false
 	}
-	if _, ok := a.toolIdx[id]; !ok {
-		a.toolStart(id, name, sum, station)
+	if _, _, ok := s.Tool(id); !ok {
+		s.ToolStart(id, name, sum, station)
 	}
 	if !done {
 		return true
@@ -323,8 +319,8 @@ func (d *codexDriver) item(a *Agent, it map[string]any, done bool) bool {
 	detail, _ := it["aggregatedOutput"].(string)
 	if typ == "fileChange" {
 		changes, _ := it["changes"].([]any)
-		if ds := codexChangeDiffs(changes); len(ds) > 0 {
-			a.setDiff(id, ds)
+		if ds := CodexChangeDiffs(changes); len(ds) > 0 {
+			s.SetDiff(id, ds)
 		} else {
 			var b strings.Builder
 			for _, c := range changes {
@@ -341,35 +337,33 @@ func (d *codexDriver) item(a *Agent, it map[string]any, done bool) bool {
 	if status == "declined" {
 		detail = "Declined"
 	}
-	a.toolEnd(id, detail, status == "failed" || status == "declined")
+	s.ToolEnd(id, detail, status == "failed" || status == "declined")
 	return true
 }
 
-func (d *codexDriver) handle(a *Agent, p *proc, msg rpcMsg) {
+func (d *Codex) handle(s Session, p *Proc, msg rpcMsg) {
 	var params map[string]any
-	_ = json.Unmarshal(msg.Params, &params)
+	readJSON("codex "+msg.Method, msg.Params, &params)
 	if len(msg.ID) > 0 {
-		d.request(a, p, msg, params)
+		d.request(s, p, msg, params)
 		return
 	}
-	a.mu.Lock()
-	thread, key := a.Meta.Thread, accountKey(a.Meta)
-	a.mu.Unlock()
+	thread := config(s).Thread
 	if t, _ := params["threadId"].(string); t != "" && thread != "" && t != thread {
 		return
 	}
 	switch msg.Method {
 	case "account/rateLimits/updated":
-		codexLimits(a.hub, key, msg.Params)
+		codexLimits(s, msg.Params)
 	case "thread/tokenUsage/updated":
-		a.event(func() bool { return codexContext(a, params) })
+		s.Event(func() bool { return codexContext(s, params) })
 	case "item/started", "item/completed":
 		it, _ := params["item"].(map[string]any)
-		a.event(func() bool { return d.item(a, it, msg.Method == "item/completed") })
+		s.Event(func() bool { return d.item(s, it, msg.Method == "item/completed") })
 	case "turn/started":
 		turn, _ := params["turn"].(map[string]any)
 		id, _ := turn["id"].(string)
-		a.event(func() bool { a.turn = id; a.live(); return true })
+		s.Event(func() bool { s.SetTurn(id); s.Live(); return true })
 	case "turn/completed":
 		turn, _ := params["turn"].(map[string]any)
 		errText := ""
@@ -381,26 +375,26 @@ func (d *codexDriver) handle(a *Agent, p *proc, msg rpcMsg) {
 				errText = "The turn failed."
 			}
 		}
-		a.event(func() bool { a.turnEnd(errText); return true })
+		s.Event(func() bool { s.TurnEnd(errText); return true })
 	}
 }
 
-func (d *codexDriver) request(a *Agent, p *proc, msg rpcMsg, params map[string]any) {
+func (d *Codex) request(s Session, p *Proc, msg rpcMsg, params map[string]any) {
 	str := func(k string) string { s, _ := params[k].(string); return s }
 	ask := &codexAsk{id: msg.ID, method: msg.Method}
-	pd := &Pending{ReqID: string(msg.ID), raw: ask}
+	a := Ask{ReqID: string(msg.ID), raw: ask}
 	switch msg.Method {
 	case "item/commandExecution/requestApproval":
 		cmd := codexCommand(str("command"))
-		pd.Tool, pd.Summary, pd.Input, pd.CanAlways = "Bash", oneLine(cmd), map[string]any{"command": cmd}, true
+		a.Tool, a.Summary, a.Input, a.CanAlways = "Bash", OneLine(cmd), map[string]any{"command": cmd}, true
 	case "item/fileChange/requestApproval":
-		a.mu.Lock()
+		s.Lock()
 		files := d.files[str("itemId")]
-		a.mu.Unlock()
+		s.Unlock()
 		if files == "" {
 			files = str("grantRoot")
 		}
-		pd.Tool, pd.Summary, pd.CanAlways = "Edit", files, true
+		a.Tool, a.Summary, a.CanAlways = "Edit", files, true
 	case "execCommandApproval":
 		var parts []string
 		cmd, _ := params["command"].([]any)
@@ -408,11 +402,11 @@ func (d *codexDriver) request(a *Agent, p *proc, msg rpcMsg, params map[string]a
 			s, _ := c.(string)
 			parts = append(parts, s)
 		}
-		pd.Tool, pd.Summary, pd.CanAlways = "Bash", oneLine(strings.Join(parts, " ")), true
+		a.Tool, a.Summary, a.CanAlways = "Bash", OneLine(strings.Join(parts, " ")), true
 	case "applyPatchApproval":
-		pd.Tool, pd.Summary, pd.CanAlways = "Edit", oneLine(str("reason")), true
+		a.Tool, a.Summary, a.CanAlways = "Edit", OneLine(str("reason")), true
 	case "item/permissions/requestApproval":
-		pd.Tool, pd.Summary = "Permissions", oneLine(str("reason"))
+		a.Tool, a.Summary = "Permissions", OneLine(str("reason"))
 		ask.granted = params["permissions"]
 	case "item/tool/requestUserInput":
 		qs, _ := params["questions"].([]any)
@@ -431,9 +425,9 @@ func (d *codexDriver) request(a *Agent, p *proc, msg rpcMsg, params map[string]a
 				desc, _ := om["description"].(string)
 				question.Options = append(question.Options, Option{Label: l, Description: desc})
 			}
-			pd.Questions = append(pd.Questions, question)
+			a.Questions = append(a.Questions, question)
 		}
-		pd.Tool = "AskUserQuestion"
+		a.Tool = "AskUserQuestion"
 	case "mcpServer/elicitation/request":
 		_ = p.reply(msg.ID, map[string]any{"action": "decline", "content": nil, "_meta": nil})
 		return
@@ -441,12 +435,12 @@ func (d *codexDriver) request(a *Agent, p *proc, msg rpcMsg, params map[string]a
 		_ = p.replyError(msg.ID, "switchboard does not handle "+msg.Method)
 		return
 	}
-	a.event(func() bool { a.ask(pd); return true })
+	s.Event(func() bool { s.Ask(a); return true })
 }
 
-func (d *codexDriver) answer(a *Agent, pd *Pending, allow, always bool, answers map[string]string, reason string) {
-	ask, _ := pd.raw.(*codexAsk)
-	p := a.proc()
+func (d *Codex) Answer(s Session, a *Ask, allow, always bool, answers map[string]string, reason string) {
+	ask, _ := a.raw.(*codexAsk)
+	p := proc(s)
 	if ask == nil || p == nil {
 		return
 	}
@@ -495,4 +489,106 @@ func (d *codexDriver) answer(a *Agent, pd *Pending, allow, always bool, answers 
 		result = map[string]any{"answers": out}
 	}
 	_ = p.reply(ask.id, result)
+}
+
+func codexLimits(s Session, raw json.RawMessage) {
+	if l, ok := CodexLimits(raw); ok {
+		s.Limits(l)
+	}
+}
+
+func CodexLimits(raw json.RawMessage) (Limits, bool) {
+	type window struct {
+		UsedPercent *float64 `json:"usedPercent"`
+		Mins        int      `json:"windowDurationMins"`
+		ResetsAt    int64    `json:"resetsAt"`
+	}
+	var r struct {
+		RateLimits struct {
+			Primary   *window `json:"primary"`
+			Secondary *window `json:"secondary"`
+		} `json:"rateLimits"`
+	}
+	if json.Unmarshal(raw, &r) != nil {
+		return Limits{}, false
+	}
+	var l Limits
+	for i, w := range []*window{r.RateLimits.Primary, r.RateLimits.Secondary} {
+		if w == nil || w.UsedPercent == nil {
+			continue
+		}
+		week := w.Mins > 24*60 || (w.Mins == 0 && i == 1)
+		var reset time.Time
+		if w.ResetsAt > 0 {
+			reset = time.Unix(w.ResetsAt, 0)
+		}
+		used := *w.UsedPercent
+		if week {
+			l.Week = &used
+			if !reset.IsZero() {
+				l.WeekResets = reset
+			}
+		} else {
+			l.Five = &used
+			if !reset.IsZero() {
+				l.FiveResets = reset
+			}
+		}
+	}
+	return l, true
+}
+
+func codexContext(s Session, params map[string]any) bool {
+	tu, _ := params["tokenUsage"].(map[string]any)
+	last, _ := tu["last"].(map[string]any)
+	total, ok := last["totalTokens"].(float64)
+	if !ok {
+		return false
+	}
+	s.SetContextUsed(int(total))
+	if w, ok := tu["modelContextWindow"].(float64); ok && w > 0 {
+		s.SetContextWindow(int(w))
+	}
+	return true
+}
+
+func (d *Codex) ReplayThread(s Session, lines []hostd.LogLine) {
+	ids := map[string]bool{}
+	for _, l := range lines {
+		var m struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		if json.Unmarshal(l.Data, &m) != nil {
+			continue
+		}
+		if l.In && (m.Method == "thread/start" || m.Method == "thread/resume") {
+			ids[string(m.ID)] = true
+			continue
+		}
+		if l.In || m.Method != "" || !ids[string(m.ID)] {
+			continue
+		}
+		var res struct {
+			Result struct {
+				Thread struct {
+					Turns []struct {
+						Items []map[string]any `json:"items"`
+					} `json:"turns"`
+				} `json:"thread"`
+			} `json:"result"`
+		}
+		if json.Unmarshal(l.Data, &res) != nil {
+			continue
+		}
+		s.SetReplaying(true)
+		for _, t := range res.Result.Thread.Turns {
+			for _, it := range t.Items {
+				d.item(s, it, true)
+			}
+		}
+		s.SetReplaying(false)
+		s.ForgetTools()
+		return
+	}
 }

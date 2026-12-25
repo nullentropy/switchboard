@@ -10,10 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"switchboard/driver"
+	"switchboard/repo"
+
 	caution "github.com/nullentropy/caution"
 )
 
-func TestNotesAreSavedWithTheSessionAndComeBackAfterARestart(t *testing.T) {
+func TestNotesSurviveRestart(t *testing.T) {
 	path := filepath.Join(settledDir(t), "state.json")
 	h := newHub(map[string]string{}, path)
 	zaphod := wallSession(t, h, Meta{Title: "Zaphod", Cwd: t.TempDir()})
@@ -31,7 +34,7 @@ func TestNotesAreSavedWithTheSessionAndComeBackAfterARestart(t *testing.T) {
 	}
 }
 
-func TestRemovingASessionDropsItsNotesAndCheckpoints(t *testing.T) {
+func TestRemovingSessionDropsNotes(t *testing.T) {
 	dir := testRepo(t)
 	path := filepath.Join(settledDir(t), "state.json")
 	h := newHub(map[string]string{}, path)
@@ -101,7 +104,7 @@ func onlyNote(t *testing.T, a *Agent) Note {
 
 const minutesWhy = "The config field is in minutes; the Vogon spec says seconds but every caller passes minutes."
 
-func TestAnAgentAnnotatesALineItChangedAndTheNoteIsSaved(t *testing.T) {
+func TestAnnotateChangedLineSaves(t *testing.T) {
 	h, zaphod, _ := driveSession(t, "Zaphod")
 	out := mustAnnotate(t, zaphod, noteArgs("path", drivePath, "start", 10.0, "end", 10.0, "note", minutesWhy))
 	n := onlyNote(t, zaphod)
@@ -119,7 +122,7 @@ func TestAnAgentAnnotatesALineItChangedAndTheNoteIsSaved(t *testing.T) {
 	}
 }
 
-func TestTheAnnotateToolRefusesLinesTheSessionDidNotChange(t *testing.T) {
+func TestAnnotateRefusesUnchanged(t *testing.T) {
 	_, zaphod, _ := driveSession(t, "Zaphod")
 	if _, err := zaphod.Annotate(noteArgs("path", drivePath, "start", 1.0, "end", 9.0, "note", minutesWhy)); err == nil || !strings.Contains(err.Error(), "changed") {
 		t.Fatalf("unchanged lines: %v", err)
@@ -135,7 +138,7 @@ func TestTheAnnotateToolRefusesLinesTheSessionDidNotChange(t *testing.T) {
 	}
 }
 
-func TestARangeThatTouchesAChangedLineIsAccepted(t *testing.T) {
+func TestRangeTouchingChangeAccepted(t *testing.T) {
 	_, zaphod, _ := driveSession(t, "Zaphod")
 	mustAnnotate(t, zaphod, noteArgs("path", drivePath, "start", 9.0, "end", 11.0, "note", minutesWhy))
 	if n := onlyNote(t, zaphod); n.Start != 9 || len(n.Lines) != 3 || n.Lines[2] != "}" {
@@ -143,7 +146,7 @@ func TestARangeThatTouchesAChangedLineIsAccepted(t *testing.T) {
 	}
 }
 
-func TestANoteOnRemovedLinesUsesTheOldSide(t *testing.T) {
+func TestRemovedLineNoteUsesOldSide(t *testing.T) {
 	_, zaphod, _ := driveSession(t, "Zaphod")
 	mustAnnotate(t, zaphod, noteArgs("path", drivePath, "side", "old", "start", 10.0, "note", "Seconds made every jump 60 times too short."))
 	if n := onlyNote(t, zaphod); n.Side != "old" || n.Lines[0] != "\treturn time.Duration(cfg.JumpMinutes) * time.Second" {
@@ -157,7 +160,7 @@ func TestANoteOnRemovedLinesUsesTheOldSide(t *testing.T) {
 	}
 }
 
-func TestTheAnnotateToolTakesAbsoluteAndFolderRelativePaths(t *testing.T) {
+func TestAnnotatePathForms(t *testing.T) {
 	_, zaphod, dir := driveSession(t, "Zaphod")
 	mustAnnotate(t, zaphod, noteArgs("path", filepath.Join(dir, drivePath), "start", 10.0, "note", minutesWhy))
 	zaphod.Meta.Cwd = filepath.Join(dir, "src")
@@ -169,7 +172,7 @@ func TestTheAnnotateToolTakesAbsoluteAndFolderRelativePaths(t *testing.T) {
 	}
 }
 
-func TestNotesOverFourHundredCharactersAreRefused(t *testing.T) {
+func TestNoteOverCapRefused(t *testing.T) {
 	_, zaphod, _ := driveSession(t, "Zaphod")
 	mustAnnotate(t, zaphod, noteArgs("path", drivePath, "start", 10.0, "note", strings.Repeat("é", 400)))
 	if _, err := zaphod.Annotate(noteArgs("path", drivePath, "start", 10.0, "note", strings.Repeat("x", 401))); err == nil || !strings.Contains(err.Error(), "400") {
@@ -187,7 +190,7 @@ func TestNotesOverFourHundredCharactersAreRefused(t *testing.T) {
 	}
 }
 
-func TestReplaceDeleteAndListWorkOnTheSessionsOwnNotes(t *testing.T) {
+func TestNoteReplaceDeleteList(t *testing.T) {
 	_, zaphod, _ := driveSession(t, "Zaphod")
 	mustAnnotate(t, zaphod, noteArgs("path", drivePath, "start", 10.0, "note", "Babel fish."))
 	id := onlyNote(t, zaphod).ID
@@ -215,7 +218,7 @@ func TestReplaceDeleteAndListWorkOnTheSessionsOwnNotes(t *testing.T) {
 	}
 }
 
-func TestASessionCannotChangeAnotherSessionsNotes(t *testing.T) {
+func TestOtherSessionNotesLocked(t *testing.T) {
 	h, zaphod, dir := driveSession(t, "Zaphod")
 	writeDrive(t, dir, driveBefore)
 	trillian := wallSession(t, h, Meta{Title: "Trillian", Cwd: dir, Repo: dir})
@@ -241,7 +244,7 @@ func TestASessionCannotChangeAnotherSessionsNotes(t *testing.T) {
 	}
 }
 
-func TestAFolderOutsideGitOrWithoutACheckpointCannotBeAnnotated(t *testing.T) {
+func TestAnnotateNeedsGitCheckpoint(t *testing.T) {
 	h := newHub(map[string]string{}, "")
 	marvin := wallSession(t, h, Meta{Title: "Marvin", Cwd: t.TempDir()})
 	if _, err := marvin.Annotate(noteArgs("path", "brain.txt", "start", 1.0, "note", "Life. Don't talk to me about life.")); err == nil || !strings.Contains(err.Error(), "git") {
@@ -255,7 +258,7 @@ func TestAFolderOutsideGitOrWithoutACheckpointCannotBeAnnotated(t *testing.T) {
 	}
 }
 
-func TestSessionsGetTheAnnotateToolAndItAsksForTheWhyNeverTheWhat(t *testing.T) {
+func TestAnnotateToolAsksWhyNotWhat(t *testing.T) {
 	_, zaphod, _ := driveSession(t, "Zaphod")
 	m := &mcpServer{hub: zaphod.hub}
 	res, err := m.dispatch(context.Background(), zaphod, rpcReq{ID: []byte("1"), Method: "tools/list"})
@@ -282,30 +285,6 @@ func TestSessionsGetTheAnnotateToolAndItAsksForTheWhyNeverTheWhat(t *testing.T) 
 	}
 }
 
-func TestCodexAndGeminiSessionsGetTheSwitchboardServer(t *testing.T) {
-	url := "http://127.0.0.1:42/mcp/towel"
-	params := codexStartParams(Meta{Cwd: "/heart-of-gold", Mode: "default", Effort: "high"}, url)
-	cfg, _ := params["config"].(map[string]any)
-	servers, _ := cfg["mcp_servers"].(map[string]any)
-	sb, _ := servers["switchboard"].(map[string]any)
-	if sb["url"] != url || cfg["model_reasoning_effort"] != "high" {
-		t.Fatalf("codex config: %+v", cfg)
-	}
-	if s, _ := cfg["developer_instructions"].(string); !strings.Contains(s, "annotate") {
-		t.Fatalf("codex is not told about notes: %q", s)
-	}
-	if _, ok := codexStartParams(Meta{Cwd: "/heart-of-gold"}, "")["config"]; ok {
-		t.Fatal("codex got a config with no server to point at")
-	}
-
-	if got := geminiServers(url, true); len(got) != 1 || got[0].(map[string]any)["url"] != url || got[0].(map[string]any)["type"] != "http" {
-		t.Fatalf("gemini servers: %+v", got)
-	}
-	if got := geminiServers(url, false); len(got) != 0 {
-		t.Fatalf("a gemini without http MCP would refuse the session: %+v", got)
-	}
-}
-
 func writeDrive(t *testing.T, dir, body string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, drivePath), []byte(body), 0o644); err != nil {
@@ -313,7 +292,7 @@ func writeDrive(t *testing.T, dir, body string) {
 	}
 }
 
-func TestANoteFollowsItsLinesWhenLinesAboveAreAdded(t *testing.T) {
+func TestNoteFollowsLinesAbove(t *testing.T) {
 	h, zaphod, dir := driveSession(t, "Zaphod")
 	mustAnnotate(t, zaphod, noteArgs("path", drivePath, "start", 9.0, "end", 10.0, "note", minutesWhy))
 	writeDrive(t, dir, strings.Replace(driveAfter, "import \"time\"\n", "import \"time\"\n\n// Towel is the most useful thing.\nvar Towel = 42\n", 1))
@@ -327,7 +306,7 @@ func TestANoteFollowsItsLinesWhenLinesAboveAreAdded(t *testing.T) {
 	}
 }
 
-func TestANoteDisappearsWhenTheCodeUnderItChangesAgain(t *testing.T) {
+func TestNoteDropsOnRechange(t *testing.T) {
 	h, zaphod, dir := driveSession(t, "Zaphod")
 	mustAnnotate(t, zaphod, noteArgs("path", drivePath, "start", 10.0, "note", minutesWhy))
 	writeDrive(t, dir, strings.Replace(driveBefore, "time.Second", "time.Hour", 1))
@@ -345,7 +324,7 @@ func TestANoteDisappearsWhenTheCodeUnderItChangesAgain(t *testing.T) {
 	}
 }
 
-func TestNotesDisappearWhenTheirLinesLeaveTheDiff(t *testing.T) {
+func TestNotesDropWhenLeavingDiff(t *testing.T) {
 	h, zaphod, dir := driveSession(t, "Zaphod")
 	mustAnnotate(t, zaphod, noteArgs("path", drivePath, "start", 10.0, "note", minutesWhy))
 	mustAnnotate(t, zaphod, noteArgs("path", drivePath, "side", "old", "start", 10.0, "note", "Seconds were 60 times too short."))
@@ -358,7 +337,7 @@ func TestNotesDisappearWhenTheirLinesLeaveTheDiff(t *testing.T) {
 	}
 }
 
-func TestNotesGoWhenTheSessionsCheckpointIsGone(t *testing.T) {
+func TestNotesDropWithoutCheckpoint(t *testing.T) {
 	h, zaphod, _ := driveSession(t, "Zaphod")
 	mustAnnotate(t, zaphod, noteArgs("path", drivePath, "start", 10.0, "note", minutesWhy))
 	zaphod.mu.Lock()
@@ -369,7 +348,7 @@ func TestNotesGoWhenTheSessionsCheckpointIsGone(t *testing.T) {
 	}
 }
 
-func TestADiffThatCannotBeReadKeepsTheNotes(t *testing.T) {
+func TestUnreadableDiffKeepsNotes(t *testing.T) {
 	_, zaphod, _ := driveSession(t, "Zaphod")
 	mustAnnotate(t, zaphod, noteArgs("path", drivePath, "start", 10.0, "note", minutesWhy))
 	notes := zaphod.Snapshot().Meta.Notes
@@ -381,11 +360,11 @@ func TestADiffThatCannotBeReadKeepsTheNotes(t *testing.T) {
 	}
 }
 
-func TestANoteWrittenWhileTheDiffWasBeingReadIsKept(t *testing.T) {
+func TestNoteWrittenDuringReadKept(t *testing.T) {
 	h, zaphod, dir := driveSession(t, "Zaphod")
 	cps := zaphod.Snapshot().Meta.Checkpoints
 	writeDrive(t, dir, driveBefore)
-	stale := computeChanges("", dir, cps, changeLimits)
+	stale := computeChanges("", dir, cps, repo.ChangeLimits, repo.Known{})
 	writeDrive(t, dir, driveAfter)
 	mustAnnotate(t, zaphod, noteArgs("path", drivePath, "start", 10.0, "note", minutesWhy))
 
@@ -399,13 +378,11 @@ func TestANoteWrittenWhileTheDiffWasBeingReadIsKept(t *testing.T) {
 	}
 }
 
-func TestADeletedNoteLeavesTheCachedChangesAtOnce(t *testing.T) {
+func TestDeletedNoteLeavesCache(t *testing.T) {
 	h, zaphod, _ := driveSession(t, "Zaphod")
 	mustAnnotate(t, zaphod, noteArgs("path", drivePath, "start", 10.0, "note", minutesWhy))
 	c := h.computeFor(zaphod)
-	changeMu.Lock()
-	changeStore[zaphod] = &changeState{c: c, have: true, base: c.base}
-	changeMu.Unlock()
+	holdChanges(zaphod, &changeState{c: c, have: true, base: c.base})
 	t.Cleanup(func() { h.forgetChanges(zaphod) })
 	if got, _ := h.changesOf(zaphod); len(got.notes) != 1 {
 		t.Fatalf("cached notes: %+v", got.notes)
@@ -430,8 +407,8 @@ func annotatedDrive(t *testing.T, args ...map[string]any) (*Hub, *Agent, string,
 func noteRows(d *diffView) []string {
 	var out []string
 	for _, l := range d.lines {
-		if l.kind == 'n' {
-			out = append(out, l.text)
+		if l.Kind == 'n' {
+			out = append(out, l.Text)
 		}
 	}
 	return out
@@ -439,15 +416,12 @@ func noteRows(d *diffView) []string {
 
 func openChanges(t *testing.T, a *Agent) (*View, *changesPane) {
 	t.Helper()
-	v := openView(a, &Agent{})
-	v.hub, v.s = a.hub, &caution.Session{}
 	c := a.hub.computeFor(a)
-	changeMu.Lock()
-	changeStore[a] = &changeState{c: c, have: true, base: c.base}
-	changeMu.Unlock()
+	holdChanges(a, &changeState{c: c, have: true, base: c.base})
 	t.Cleanup(func() { a.hub.forgetChanges(a) })
-	p := newChangesPane(v.focus)
-	v.focus.chg = p
+	v := newTestView(a.hub)
+	v.showFocus(a)
+	p := v.focus.chg
 	p.build()
 	v.focus.node.Add(p.node)
 	p.c, p.have = a.hub.changesOf(a)
@@ -456,10 +430,10 @@ func openChanges(t *testing.T, a *Agent) (*View, *changesPane) {
 	return v, p
 }
 
-func TestDismissingANoteRemovesItForGood(t *testing.T) {
+func TestDismissedNoteStaysGone(t *testing.T) {
 	h, zaphod, _, _ := annotatedDrive(t, noteArgs("path", drivePath, "start", 10.0, "note", minutesWhy))
 	_, p := openChanges(t, zaphod)
-	row := slices.IndexFunc(p.dv.lines, func(l diffLine) bool { return l.kind == 'n' })
+	row := slices.IndexFunc(p.dv.lines, func(l repo.DiffLine) bool { return l.Kind == 'n' })
 	if row < 0 {
 		t.Fatal("the note is not shown")
 	}
@@ -480,10 +454,10 @@ func TestDismissingANoteRemovesItForGood(t *testing.T) {
 	}
 }
 
-func TestHidingNotesHidesThemInBothViewsAndIsSaved(t *testing.T) {
+func TestHideNotesBothViewsSaved(t *testing.T) {
 	h, zaphod, dir, _ := annotatedDrive(t, noteArgs("path", drivePath, "start", 10.0, "note", minutesWhy))
 	v, p := openChanges(t, zaphod)
-	edit := Entry{Kind: EntryTool, Tool: "Edit", Rev: 1, Diff: claudeEditDiff("Edit", demoDriveEdit(filepath.Join(dir, drivePath)))}
+	edit := Entry{Kind: EntryTool, Tool: "Edit", Rev: 1, Diff: driver.ClaudeEditDiff("Edit", demoDriveEdit(filepath.Join(dir, drivePath)))}
 	inline := func() []noteSpot {
 		sh := &shown{body: caution.VStack()}
 		return v.focus.showDiff(sh, edit).spots
@@ -495,7 +469,7 @@ func TestHidingNotesHidesThemInBothViewsAndIsSaved(t *testing.T) {
 	if len(p.dv.spots) != 0 || len(noteRows(p.dv)) != 0 || len(inline()) != 0 {
 		t.Fatalf("after hiding: changes %d inline %d", len(p.dv.spots), len(inline()))
 	}
-	if !strings.Contains(read(t, h.path), `"notesHidden": true`) || len(zaphod.Snapshot().Meta.Notes) != 1 {
+	if !strings.Contains(read(t, h.path), `"notesHidden":true`) || len(zaphod.Snapshot().Meta.Notes) != 1 {
 		t.Fatal("hiding was not saved, or it deleted the note")
 	}
 	p.toggleNotes()
@@ -504,24 +478,24 @@ func TestHidingNotesHidesThemInBothViewsAndIsSaved(t *testing.T) {
 	}
 }
 
-func TestInlineDiffsShowNotesWhoseLinesStillMatch(t *testing.T) {
+func TestInlineDiffShowsMatchedNotes(t *testing.T) {
 	_, zaphod, dir, c := annotatedDrive(t, noteArgs("path", drivePath, "start", 10.0, "note", minutesWhy))
-	drive := claudeEditDiff("Edit", demoDriveEdit(filepath.Join(dir, drivePath)))
+	drive := driver.ClaudeEditDiff("Edit", demoDriveEdit(filepath.Join(dir, drivePath)))
 	lines, spots, _ := inlineSpots(drive, c.notes)
-	if len(spots) != 1 || lines[spots[0].after].text != "\treturn time.Duration(cfg.JumpMinutes) * time.Minute" || lines[spots[0].after].kind != '+' {
+	if len(spots) != 1 || lines[spots[0].after].Text != "\treturn time.Duration(cfg.JumpMinutes) * time.Minute" || lines[spots[0].after].Kind != '+' {
 		t.Fatalf("spots %+v in %+v", spots, lines)
 	}
-	patch := claudePatchDiff(map[string]any{"filePath": filepath.Join(dir, drivePath), "structuredPatch": []any{map[string]any{
+	patch := driver.ClaudePatchDiff(map[string]any{"filePath": filepath.Join(dir, drivePath), "structuredPatch": []any{map[string]any{
 		"oldStart": 9.0, "oldLines": 4.0, "newStart": 9.0, "newLines": 4.0,
 		"lines": []any{" func Jump(cfg Config) time.Duration {", "-  return time.Duration(cfg.JumpMinutes) * time.Second", "+  return time.Duration(cfg.JumpMinutes) * time.Minute", " }"}}}})
 	if _, spots, _ := inlineSpots(patch, c.notes); len(spots) != 1 {
 		t.Fatalf("claude's patch shows tabs as two spaces and the note is lost: %+v", spots)
 	}
-	fish := []fileDiff{editFile(filepath.Join(dir, "src/babel/fish.go"), []diffLine{{kind: '+', text: "\treturn time.Duration(cfg.JumpMinutes) * time.Minute"}})}
+	fish := []repo.FileDiff{repo.EditFile(filepath.Join(dir, "src/babel/fish.go"), []repo.DiffLine{{Kind: '+', Text: "\treturn time.Duration(cfg.JumpMinutes) * time.Minute"}})}
 	if _, spots, _ := inlineSpots(fish, c.notes); len(spots) != 0 {
 		t.Fatalf("a note showed on another file's edit: %+v", spots)
 	}
-	old := []fileDiff{editFile(filepath.Join(dir, drivePath), []diffLine{{kind: ' ', text: "\treturn time.Duration(cfg.JumpMinutes) * time.Minute"}})}
+	old := []repo.FileDiff{repo.EditFile(filepath.Join(dir, drivePath), []repo.DiffLine{{Kind: ' ', Text: "\treturn time.Duration(cfg.JumpMinutes) * time.Minute"}})}
 	if _, spots, _ := inlineSpots(old, c.notes); len(spots) != 0 {
 		t.Fatalf("a note showed on an edit that only has its line as context: %+v", spots)
 	}
@@ -535,11 +509,13 @@ func talkSetup(t *testing.T) (*Hub, *Agent, string, changes) {
 	t.Helper()
 	h, zaphod, dir, c := annotatedDrive(t, noteArgs("path", drivePath, "start", 10.0, "note", minutesWhy))
 	h.bins = map[string]string{"codex": "/usr/bin/false", "claude": "/usr/bin/false", "gemini": "/usr/bin/false"}
+	zaphod.mu.Lock()
+	defer zaphod.mu.Unlock()
 	zaphod.Meta.Provider, zaphod.Meta.Goal = "codex", "Find the Question"
 	zaphod.Entries = []Entry{
 		{Kind: EntryUser, Text: "Tea first, then towels."},
 		{Kind: EntryUser, Text: "The drive cuts out after 42 seconds. Fix the timeout."},
-		{Kind: EntryTool, Tool: "Edit", Rev: 1, Diff: claudePatchDiff(map[string]any{"filePath": filepath.Join(dir, drivePath), "structuredPatch": []any{map[string]any{
+		{Kind: EntryTool, Tool: "Edit", Rev: 1, Diff: driver.ClaudePatchDiff(map[string]any{"filePath": filepath.Join(dir, drivePath), "structuredPatch": []any{map[string]any{
 			"oldStart": 9.0, "oldLines": 3.0, "newStart": 9.0, "newLines": 3.0,
 			"lines": []any{" func Jump(cfg Config) time.Duration {", "-\treturn time.Duration(cfg.JumpMinutes) * time.Second", "+\treturn time.Duration(cfg.JumpMinutes) * time.Minute", " }"}}}})},
 		{Kind: EntryUser, Text: "Now update the Guide entry."},
@@ -558,9 +534,9 @@ func firstPrompt(t *testing.T, a *Agent) string {
 	return ""
 }
 
-func TestCritiqueStartsAReadOnlySessionInTheOriginalsGoalAboutTheHunk(t *testing.T) {
+func TestCritiqueStartsReadOnly(t *testing.T) {
 	h, zaphod, dir, c := talkSetup(t)
-	talk, err := h.StartTalk(zaphod, "Critique", "Is minutes right for the Vogon fleet too?", drivePath, c.files[0].lines)
+	talk, err := h.StartTalk(zaphod, "Critique", "Is minutes right for the Vogon fleet too?", drivePath, c.files[0].Lines)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -599,15 +575,15 @@ func TestCritiqueStartsAReadOnlySessionInTheOriginalsGoalAboutTheHunk(t *testing
 	}
 }
 
-func TestExplainAndAskUseTheirOwnInstructionsAndAskNeedsAQuestion(t *testing.T) {
+func TestExplainAskOwnInstructions(t *testing.T) {
 	h, zaphod, _, c := talkSetup(t)
-	if _, err := h.StartTalk(zaphod, "Ask", "  ", drivePath, c.files[0].lines); err == nil {
+	if _, err := h.StartTalk(zaphod, "Ask", "  ", drivePath, c.files[0].Lines); err == nil {
 		t.Fatal("Ask started with no question")
 	}
-	if _, err := h.StartTalk(zaphod, "Recite poetry", "", drivePath, c.files[0].lines); err == nil {
+	if _, err := h.StartTalk(zaphod, "Recite poetry", "", drivePath, c.files[0].Lines); err == nil {
 		t.Fatal("an unknown role started")
 	}
-	explain, err := h.StartTalk(zaphod, "Explain", "", drivePath, c.files[0].lines[4:6])
+	explain, err := h.StartTalk(zaphod, "Explain", "", drivePath, c.files[0].Lines[4:6])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -617,7 +593,7 @@ func TestExplainAndAskUseTheirOwnInstructionsAndAskNeedsAQuestion(t *testing.T) 
 	if a := explain.Snapshot().Meta.About; a.New != [2]int{10, 10} || a.Old != [2]int{10, 10} {
 		t.Fatalf("a selection of two lines is about %v / %v", a.New, a.Old)
 	}
-	ask, err := h.StartTalk(zaphod, "Ask", "Why not hours?", drivePath, c.files[0].lines)
+	ask, err := h.StartTalk(zaphod, "Ask", "Why not hours?", drivePath, c.files[0].Lines)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -626,9 +602,9 @@ func TestExplainAndAskUseTheirOwnInstructionsAndAskNeedsAQuestion(t *testing.T) 
 	}
 }
 
-func TestAConversationAboutAChangeCannotEditFiles(t *testing.T) {
+func TestChangeChatCannotEditFiles(t *testing.T) {
 	h, zaphod, _, c := talkSetup(t)
-	talk, err := h.StartTalk(zaphod, "Critique", "", drivePath, c.files[0].lines)
+	talk, err := h.StartTalk(zaphod, "Critique", "", drivePath, c.files[0].Lines)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -636,17 +612,14 @@ func TestAConversationAboutAChangeCannotEditFiles(t *testing.T) {
 	if m := talk.Snapshot().Meta.Mode; m != "plan" {
 		t.Fatalf("the conversation switched to %s", m)
 	}
-	m := talk.Snapshot().Meta
-	if params := codexStartParams(m, ""); params["approvalPolicy"] != "never" || params["sandbox"] != "read-only" {
-		t.Fatalf("codex params: %+v", params)
-	}
-	if approval, sandbox := codexPolicyFor(m); approval != "never" || sandbox["type"] != "readOnly" {
-		t.Fatalf("codex turn policy: %s %+v", approval, sandbox)
-	}
-	m.Provider = ""
-	args := strings.Join(claudeArgs(m, nil), " ")
-	if !strings.Contains(args, "--permission-mode plan") || !strings.Contains(args, "--disallowedTools Bash,Edit,MultiEdit,Write,NotebookEdit,ExitPlanMode") {
-		t.Fatalf("claude args: %s", args)
+	talk.mu.Lock()
+	ro := talk.Config().ReadOnly
+	talk.mu.Unlock()
+	zaphod.mu.Lock()
+	plain := zaphod.Config().ReadOnly
+	zaphod.mu.Unlock()
+	if !ro || plain {
+		t.Fatalf("read-only: conversation %v, session %v", ro, plain)
 	}
 	zaphod.SetMode("acceptEdits")
 	if zaphod.Snapshot().Meta.Mode != "acceptEdits" {
@@ -654,9 +627,9 @@ func TestAConversationAboutAChangeCannotEditFiles(t *testing.T) {
 	}
 }
 
-func TestSendToOriginalPassesTheConclusionToTheOriginalSession(t *testing.T) {
+func TestSendToOriginalConclusion(t *testing.T) {
 	h, zaphod, _, c := talkSetup(t)
-	talk, err := h.StartTalk(zaphod, "Critique", "", drivePath, c.files[0].lines)
+	talk, err := h.StartTalk(zaphod, "Critique", "", drivePath, c.files[0].Lines)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -688,10 +661,10 @@ func TestSendToOriginalPassesTheConclusionToTheOriginalSession(t *testing.T) {
 	}
 }
 
-func TestAHunkShowsItsConversationsAndOffersDiscuss(t *testing.T) {
+func TestHunkShowsChatsAndDiscuss(t *testing.T) {
 	h, zaphod, _, c := talkSetup(t)
 	_, p := openChanges(t, zaphod)
-	head := slices.IndexFunc(p.dv.lines, func(l diffLine) bool { return l.kind == '@' })
+	head := slices.IndexFunc(p.dv.lines, func(l repo.DiffLine) bool { return l.Kind == '@' })
 	labels := func() []string {
 		var out []string
 		for _, a := range p.dv.rowActions(head) {
@@ -702,14 +675,14 @@ func TestAHunkShowsItsConversationsAndOffersDiscuss(t *testing.T) {
 	if got := labels(); !slices.Equal(got, []string{"Discuss"}) {
 		t.Fatalf("hunk actions before: %q", got)
 	}
-	talk, err := h.StartTalk(zaphod, "Critique", "", drivePath, c.files[0].lines[3:5])
+	talk, err := h.StartTalk(zaphod, "Critique", "", drivePath, c.files[0].Lines[3:5])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := talksOn(h, zaphod, drivePath, c.files[0].lines, 0, len(c.files[0].lines)-1); len(got) != 1 || got[0] != talk {
+	if got := talksOn(h, zaphod, drivePath, c.files[0].Lines, 0, len(c.files[0].Lines)-1); len(got) != 1 || got[0] != talk {
 		t.Fatalf("talks on the hunk: %v", got)
 	}
-	if got := talksOn(h, zaphod, "src/babel/fish.go", c.files[0].lines, 0, len(c.files[0].lines)-1); len(got) != 0 {
+	if got := talksOn(h, zaphod, "src/babel/fish.go", c.files[0].Lines, 0, len(c.files[0].Lines)-1); len(got) != 0 {
 		t.Fatalf("talks on another file: %v", got)
 	}
 	p.render()
@@ -718,12 +691,12 @@ func TestAHunkShowsItsConversationsAndOffersDiscuss(t *testing.T) {
 	}
 }
 
-func TestConversationsMatchClaudesPatchWhereTabsBecomeSpaces(t *testing.T) {
+func TestChatMatchesTabbedPatch(t *testing.T) {
 	h, zaphod, dir, c := talkSetup(t)
-	zaphod.Entries[2].Diff = claudePatchDiff(map[string]any{"filePath": filepath.Join(dir, drivePath), "structuredPatch": []any{map[string]any{
+	zaphod.Entries[2].Diff = driver.ClaudePatchDiff(map[string]any{"filePath": filepath.Join(dir, drivePath), "structuredPatch": []any{map[string]any{
 		"oldStart": 10.0, "oldLines": 1.0, "newStart": 10.0, "newLines": 1.0,
 		"lines": []any{"-  return time.Duration(cfg.JumpMinutes) * time.Second", "+  return time.Duration(cfg.JumpMinutes) * time.Minute"}}}})
-	talk, err := h.StartTalk(zaphod, "Critique", "", drivePath, c.files[0].lines)
+	talk, err := h.StartTalk(zaphod, "Critique", "", drivePath, c.files[0].Lines)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -733,7 +706,7 @@ func TestConversationsMatchClaudesPatchWhereTabsBecomeSpaces(t *testing.T) {
 	if got := talksOnEdit(h, zaphod, zaphod.Entries, 2, zaphod.Entries[2].Diff[0]); len(got) != 1 {
 		t.Fatalf("the inline diff does not see the conversation: %v", got)
 	}
-	inline, err := h.StartTalk(zaphod, "Explain", "", drivePath, zaphod.Entries[2].Diff[0].lines)
+	inline, err := h.StartTalk(zaphod, "Explain", "", drivePath, zaphod.Entries[2].Diff[0].Lines)
 	if err != nil {
 		t.Fatal(err)
 	}

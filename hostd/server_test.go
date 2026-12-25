@@ -16,7 +16,7 @@ import (
 	"switchboard/host"
 )
 
-func TestAConnectionThatCannotTakeAWriteIsClosed(t *testing.T) {
+func TestStuckWriteClosesConnection(t *testing.T) {
 	old := writeTimeout
 	writeTimeout = 100 * time.Millisecond
 	t.Cleanup(func() { writeTimeout = old })
@@ -34,7 +34,7 @@ func TestAConnectionThatCannotTakeAWriteIsClosed(t *testing.T) {
 	}
 }
 
-func TestInputWrittenAfterTheLogIsCutIsNotMissingOutput(t *testing.T) {
+func TestInputAfterLogCutKept(t *testing.T) {
 	dir := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(dir, "logs"), 0o700)
 	s := NewServer(dir, "test")
@@ -67,7 +67,7 @@ func TestInputWrittenAfterTheLogIsCutIsNotMissingOutput(t *testing.T) {
 	s.forget(res.Proc)
 }
 
-func TestADaemonStartsWithNoLogsLeftFromBefore(t *testing.T) {
+func TestDaemonStartsWithFreshLogs(t *testing.T) {
 	dir := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(dir, "logs"), 0o700)
 	stale := filepath.Join(dir, "logs", "old.log")
@@ -81,7 +81,7 @@ func TestADaemonStartsWithNoLogsLeftFromBefore(t *testing.T) {
 	}
 }
 
-func TestTwoDaemonsStartingTogetherLeaveOneRunning(t *testing.T) {
+func TestConcurrentDaemonsLeaveOne(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		dir, err := os.MkdirTemp("/tmp", testDirPrefix)
 		if err != nil {
@@ -115,7 +115,7 @@ func TestTwoDaemonsStartingTogetherLeaveOneRunning(t *testing.T) {
 	}
 }
 
-func TestRepoCallsUseTheLoginPathTheClientSends(t *testing.T) {
+func TestRepoCallsUseClientPath(t *testing.T) {
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\necho login-git\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -128,7 +128,7 @@ func TestRepoCallsUseTheLoginPathTheClientSends(t *testing.T) {
 	}
 }
 
-func TestADaemonKeepsAnExitNoClientHasSeen(t *testing.T) {
+func TestDaemonKeepsUnseenExit(t *testing.T) {
 	dir := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(dir, "logs"), 0o700)
 	s := NewServer(dir, "test")
@@ -157,7 +157,7 @@ func TestADaemonKeepsAnExitNoClientHasSeen(t *testing.T) {
 	}
 }
 
-func TestAgentsGetTheLoginEnvironmentTheClientSends(t *testing.T) {
+func TestAgentsGetClientLoginEnv(t *testing.T) {
 	dir := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(dir, "logs"), 0o700)
 	s := NewServer(dir, "test")
@@ -175,7 +175,7 @@ func TestAgentsGetTheLoginEnvironmentTheClientSends(t *testing.T) {
 	s.forget(res.Proc)
 }
 
-func TestAnAgentThatStopsReadingDoesNotHoldTheConnection(t *testing.T) {
+func TestStalledAgentDoesNotHoldConn(t *testing.T) {
 	dir := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(dir, "logs"), 0o700)
 	s := NewServer(dir, "test")
@@ -194,7 +194,7 @@ func TestAnAgentThatStopsReadingDoesNotHoldTheConnection(t *testing.T) {
 	}
 }
 
-func TestAReconnectAfterTheLogCapGetsTheLinesSinceTheCut(t *testing.T) {
+func TestReconnectAfterLogCapGetsTail(t *testing.T) {
 	dir := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(dir, "logs"), 0o700)
 	s := NewServer(dir, "test")
@@ -250,7 +250,7 @@ func TestAReconnectAfterTheLogCapGetsTheLinesSinceTheCut(t *testing.T) {
 	}
 }
 
-func TestLoggedInputLeavesOutLongValues(t *testing.T) {
+func TestLoggedInputOmitsLongValues(t *testing.T) {
 	img := strings.Repeat("A", 200<<10)
 	in := []byte(`{"type":"user","message":{"content":[{"type":"text","text":"look"},{"type":"image","source":{"type":"base64","data":"` + img + `"}}]}}`)
 	out := SlimInput(in)
@@ -259,7 +259,7 @@ func TestLoggedInputLeavesOutLongValues(t *testing.T) {
 	}
 }
 
-func TestADaemonInALongFolderStillListens(t *testing.T) {
+func TestDaemonInLongFolderListens(t *testing.T) {
 	base, err := os.MkdirTemp("/tmp", testDirPrefix)
 	if err != nil {
 		t.Fatal(err)
@@ -283,7 +283,7 @@ func TestADaemonInALongFolderStillListens(t *testing.T) {
 	}
 }
 
-func TestAToolCallGoesToTheSwitchboardThatOwnsItsSession(t *testing.T) {
+func TestToolCallRoutesToOwner(t *testing.T) {
 	s := NewServer(t.TempDir(), "test")
 	mine, other := &sconn{s: s}, &sconn{s: s}
 	s.conns[mine], s.conns[other] = struct{}{}, struct{}{}
@@ -299,7 +299,7 @@ func TestAToolCallGoesToTheSwitchboardThatOwnsItsSession(t *testing.T) {
 	}
 }
 
-func TestASocketPathTooLongForItsFolderStaysInTheUsersHome(t *testing.T) {
+func TestLongSocketPathFallsToHome(t *testing.T) {
 	home, err := os.MkdirTemp("/tmp", testDirPrefix)
 	if err != nil {
 		t.Fatal(err)
@@ -316,7 +316,7 @@ func TestASocketPathTooLongForItsFolderStaysInTheUsersHome(t *testing.T) {
 	}
 }
 
-func TestALongReplayOfOneProcessDoesNotHoldTheDaemon(t *testing.T) {
+func TestLongReplayDoesNotHoldDaemon(t *testing.T) {
 	dir := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(dir, "logs"), 0o700)
 	s := NewServer(dir, "test")
@@ -347,7 +347,7 @@ func TestALongReplayOfOneProcessDoesNotHoldTheDaemon(t *testing.T) {
 	locked = false
 }
 
-func TestAProcessForgottenWhileItStartsIsEnded(t *testing.T) {
+func TestForgottenStartingProcessEnds(t *testing.T) {
 	dir := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(dir, "logs"), 0o700)
 	s := NewServer(dir, "test")

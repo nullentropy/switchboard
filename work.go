@@ -24,7 +24,6 @@ type sessionWork struct {
 }
 
 var turnByReport = map[string]string{
-	"user":                " after a message from the user",
 	"dispatcher":          " after your message",
 	"user and dispatcher": " after messages from you and the user",
 	"switchboard":         " after a message from Switchboard",
@@ -60,6 +59,7 @@ func (a *Agent) noteEdits(paths []string) {
 	}
 	maps.Copy(touched, blobs)
 	a.Meta.Touched = touched
+	a.files.rev++
 	a.mu.Unlock()
 	a.hub.save()
 	a.hub.touchedChanged(a)
@@ -69,11 +69,14 @@ func (h *Hub) work(a *Agent) sessionWork {
 	s := a.Snapshot()
 	var others []Meta
 	for _, b := range h.Agents() {
-		if m := b.Snapshot().Meta; b != a && m.Repo != "" && m.Host == s.Meta.Host && m.Repo == s.Meta.Repo {
+		if m := b.meta(); b != a && m.Repo != "" && m.Host == s.Meta.Host && m.Repo == s.Meta.Repo {
 			others = append(others, m)
 		}
 	}
-	return workOf(s, others, slices.Collect(maps.Keys(a.lineClaims().Files))...)
+	a.mu.Lock()
+	edited := slices.Collect(maps.Keys(a.filesFrom(fromLines, "")))
+	a.mu.Unlock()
+	return workOf(s, others, edited...)
 }
 
 func workOf(s Snapshot, others []Meta, edited ...string) sessionWork {
@@ -81,7 +84,7 @@ func workOf(s Snapshot, others []Meta, edited ...string) sessionWork {
 		Checkpoints: s.Meta.Checkpoints, Touched: s.Meta.Touched, Edited: edited}
 	for _, e := range s.Entries {
 		for _, f := range e.Diff {
-			in.Edited = append(in.Edited, f.path)
+			in.Edited = append(in.Edited, f.Path)
 		}
 	}
 	for _, m := range others {

@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-func TestTheHostsScreensShowAHostItsSessionsAndItsActions(t *testing.T) {
+func TestHostScreensShowSessions(t *testing.T) {
 	r := newOpenRig(t, 0, 0)
 	r.v.hub.UpdateSettings(func(s *Settings) {
 		s.Hosts = []HostConfig{{Name: "buildbox", Kind: "ssh", Target: "me@buildbox", Repos: []RepoMap{{Local: "~/code/app", Remote: "/srv/app"}},
@@ -50,7 +50,7 @@ func TestTheHostsScreensShowAHostItsSessionsAndItsActions(t *testing.T) {
 			t.Errorf("palette lacks %q", want)
 		}
 	}
-	if text, color := statusLine(a.Snapshot()); !strings.HasPrefix(text, "Offline: buildbox") || color != "$stFail" {
+	if text, color := statusLine(a.Status()); !strings.HasPrefix(text, "Offline: buildbox") || color != "$stFail" {
 		t.Errorf("offline status %q %s", text, color)
 	}
 }
@@ -62,7 +62,7 @@ func (s *slowHost) Run(ctx context.Context, c host.Cmd) (host.Result, error) {
 	return host.Result{Code: 1}, nil
 }
 
-func TestCheckingARemoteFolderNeverBlocksTheWindow(t *testing.T) {
+func TestRemoteFolderCheckNonBlocking(t *testing.T) {
 	r := newOpenRig(t, 0, 0)
 	sh := &slowHost{switchHost{name: "slow", st: host.Connected}}
 	hosts.put(sh)
@@ -81,7 +81,7 @@ func TestCheckingARemoteFolderNeverBlocksTheWindow(t *testing.T) {
 	}
 }
 
-func TestAHostWithSessionsCannotBeRenamed(t *testing.T) {
+func TestBusyHostCannotRename(t *testing.T) {
 	h := newHub(nil, "")
 	c := HostConfig{Name: "box", Kind: "ssh", Target: "x"}
 	h.UpdateSettings(func(s *Settings) { s.Hosts = []HostConfig{c} })
@@ -96,7 +96,7 @@ func TestAHostWithSessionsCannotBeRenamed(t *testing.T) {
 	}
 }
 
-func TestAHostWithHelperSessionsCannotSwitchToPlainSSH(t *testing.T) {
+func TestHelperHostNoPlainSSH(t *testing.T) {
 	h := newHub(nil, "")
 	c := HostConfig{Name: "box", Kind: "ssh", Target: "x"}
 	h.UpdateSettings(func(s *Settings) { s.Hosts = []HostConfig{c} })
@@ -114,7 +114,7 @@ func TestAHostWithHelperSessionsCannotSwitchToPlainSSH(t *testing.T) {
 	}
 }
 
-func TestAHostThatFailsToSetUpSaysWhyAndIsTriedAgain(t *testing.T) {
+func TestHostSetupFailureRetried(t *testing.T) {
 	h := newHub(nil, "")
 	h.UpdateSettings(func(s *Settings) { s.Hosts = []HostConfig{{Name: "broken", Kind: "nonsense"}} })
 	h.applyHosts()
@@ -127,14 +127,14 @@ func TestAHostThatFailsToSetUpSaysWhyAndIsTriedAgain(t *testing.T) {
 		t.Fatalf("host %T", hosts.get("broken"))
 	}
 	h.mu.Lock()
-	_, kept := h.hostConfs["broken"]
+	_, kept := h.remote.confs["broken"]
 	h.mu.Unlock()
 	if kept {
 		t.Fatal("a host that failed is recorded as set up, so it is never tried again")
 	}
 }
 
-func TestTheDispatcherAsksBeforePlacingASessionOnAHostNotMarkedPlaceable(t *testing.T) {
+func TestDispAsksUnplaceableHost(t *testing.T) {
 	h := newHub(nil, "")
 	h.UpdateSettings(func(s *Settings) {
 		s.Hosts = []HostConfig{{Name: "box", Kind: "ssh", Target: "x"}, {Name: "open", Kind: "ssh", Target: "y", Placeable: true}}
@@ -150,7 +150,7 @@ func TestTheDispatcherAsksBeforePlacingASessionOnAHostNotMarkedPlaceable(t *test
 	}
 }
 
-func TestThisMacsRecentFoldersLeaveOutHostSessions(t *testing.T) {
+func TestRecentFoldersSkipHosts(t *testing.T) {
 	h := newHub(nil, "")
 	wallSession(t, h, Meta{Title: "far", Cwd: "/home/u/proj", Host: "box"})
 	wallSession(t, h, Meta{Title: "near", Cwd: "/Users/u/app"})
@@ -159,7 +159,7 @@ func TestThisMacsRecentFoldersLeaveOutHostSessions(t *testing.T) {
 	}
 }
 
-func TestAHostThatKeepsFailingToReconnectIsReportedOfflineOnce(t *testing.T) {
+func TestFlakyHostOfflineOnce(t *testing.T) {
 	h := newHub(nil, "")
 	h.Dispatcher.mu.Lock()
 	h.Dispatcher.State = Working
@@ -187,7 +187,7 @@ func TestAHostThatKeepsFailingToReconnectIsReportedOfflineOnce(t *testing.T) {
 	}
 }
 
-func TestTheHostTestWarnsWhenLogoutWouldEndTheHelper(t *testing.T) {
+func TestHostTestWarnsOnLogout(t *testing.T) {
 	if _, bad := logoutRow("b true|no"); !bad {
 		t.Fatal("no warning when logind kills at logout and the user does not linger")
 	}
@@ -198,7 +198,7 @@ func TestTheHostTestWarnsWhenLogoutWouldEndTheHelper(t *testing.T) {
 	}
 }
 
-func TestAHostCannotBeRemovedOrRepointedWhileItsSessionsWork(t *testing.T) {
+func TestBusyHostCannotRemove(t *testing.T) {
 	sh := &switchHost{name: "busybox", st: host.Connected}
 	hosts.put(sh)
 	t.Cleanup(func() { hosts.drop("busybox") })
@@ -230,7 +230,7 @@ func TestAHostCannotBeRemovedOrRepointedWhileItsSessionsWork(t *testing.T) {
 	}
 }
 
-func TestRemovingAHostChecksAgainWhenItIsDone(t *testing.T) {
+func TestRemovingHostRechecks(t *testing.T) {
 	sh := &switchHost{name: "laterbusy", st: host.Connected}
 	hosts.put(sh)
 	t.Cleanup(func() { hosts.drop("laterbusy") })
@@ -259,7 +259,7 @@ func (l *loadHost) IsLocal() bool                          { return false }
 func (l *loadHost) State() host.State                      { return host.Connected }
 func (l *loadHost) Load(context.Context) (sys.Load, error) { return l.load, nil }
 
-func TestALimitedSessionResumesByItsOwnHostsLoad(t *testing.T) {
+func TestLimitedResumeUsesOwnHostLoad(t *testing.T) {
 	hosts.put(&loadHost{name: "calmbox", load: sys.Load{Cores: 8, Load1: 0.5, MemFree: 60}})
 	hosts.put(&loadHost{name: "hotbox", load: sys.Load{Cores: 1, Load1: 9, MemFree: 60}})
 	t.Cleanup(func() { hosts.drop("calmbox"); hosts.drop("hotbox") })
@@ -282,7 +282,7 @@ func TestALimitedSessionResumesByItsOwnHostsLoad(t *testing.T) {
 	}
 }
 
-func TestAStopWaitingForAHostKeepsItFromSwitchingToPlainSSH(t *testing.T) {
+func TestStopWaitingKeepsHostOffSSH(t *testing.T) {
 	h := newHub(nil, "")
 	c := HostConfig{Name: "away2", Kind: "ssh", Target: "x"}
 	h.UpdateSettings(func(s *Settings) { s.Hosts = []HostConfig{c} })
@@ -294,7 +294,7 @@ func TestAStopWaitingForAHostKeepsItFromSwitchingToPlainSSH(t *testing.T) {
 	}
 }
 
-func TestAStopForAHostThatNoLongerRunsItsHelperIsKept(t *testing.T) {
+func TestStaleStopKept(t *testing.T) {
 	sh := &switchHost{name: "plainnow", st: host.Connected}
 	hosts.put(sh)
 	t.Cleanup(func() { hosts.drop("plainnow") })

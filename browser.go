@@ -197,7 +197,6 @@ func (b *browserHost) close(a *Agent) {
 	}
 }
 
-// runs on chromedp's read loop, can't send commands from here
 func (sb *sessionBrowser) event(ev any) {
 	switch e := ev.(type) {
 	case *page.EventFrameNavigated:
@@ -315,7 +314,6 @@ func (sb *sessionBrowser) Back() (string, error) {
 
 const settleTimeout = 10 * time.Second
 
-// bfcache restores and #anchor moves fire no load event
 func historyStep(ctx context.Context, delta int, timeout time.Duration) error {
 	hist, err := chromedp.Call(ctx, page.GetNavigationHistory, cdp.Empty{})
 	if err != nil {
@@ -487,7 +485,6 @@ func (sb *sessionBrowser) mouse(ctx context.Context, kind cdpinput.DispatchMouse
 	return err
 }
 
-// cdproto drops zero fields, and Chrome rejects mouse events without x/y and wheel events without both deltas
 type mouseParams struct {
 	Type       cdpinput.DispatchMouseEventType `json:"type"`
 	X          float64                         `json:"x"`

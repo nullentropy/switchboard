@@ -8,7 +8,7 @@ import (
 	caution "github.com/nullentropy/caution"
 )
 
-func TestJAndKInTheSessionListReachTheDispatcherRow(t *testing.T) {
+func TestJKReachDispatcherRow(t *testing.T) {
 	d, one, two := &Agent{}, &Agent{}, &Agent{}
 	name := map[*Agent]string{d: "dispatcher", one: "Ford", two: "Zaphod"}
 	sessions := []*Agent{one, two}
@@ -35,7 +35,7 @@ func TestJAndKInTheSessionListReachTheDispatcherRow(t *testing.T) {
 
 func railView(d *Agent, sessions ...*Agent) *View {
 	v := &View{hub: &Hub{Dispatcher: d}, tiles: map[*Agent]*tile{}, body: caution.Panel()}
-	v.buildWall()
+	v.wall = caution.Scroll().Kids(v.buildWall(), keepHidden(v.wallHidden))
 	for _, a := range sessions {
 		v.addTile(a)
 	}
@@ -44,7 +44,7 @@ func railView(d *Agent, sessions ...*Agent) *View {
 	return v
 }
 
-func TestRemovingTheOpenSessionOpensItsNeighbourInTheSessionList(t *testing.T) {
+func TestRemoveOpenOpensNeighbour(t *testing.T) {
 	d, one, two, three := &Agent{}, &Agent{}, &Agent{}, &Agent{}
 	name := map[*Agent]string{d: "dispatcher", one: "Ford", two: "Zaphod", three: "Trillian"}
 	cases := []struct {
@@ -117,5 +117,16 @@ func TestRailHeads(t *testing.T) {
 	want = []railHead{{"", "magrathea"}, {"", "vogsphere"}}
 	if got := railHeads(one, true); !slices.Equal(got, want) {
 		t.Errorf("one section: got %v, want %v", got, want)
+	}
+}
+
+func TestSetKids(t *testing.T) {
+	a, b, c, d, e := caution.Panel(), caution.Panel(), caution.Panel(), caution.Panel(), caution.Panel()
+	box := caution.VStack().Kids(a, b, c, d)
+	for i, want := range [][]caution.Node{{c, a, e}, {c, a, e}, {e, b, d, a}, {}, {a, b, c, d, e}, {e, d, c, b, a}, {b}} {
+		setKids(box, want)
+		if got := kidsOf(box); !slices.Equal(got, want) {
+			t.Fatalf("step %d: %d children in the wrong order or number, want %d", i, len(got), len(want))
+		}
 	}
 }

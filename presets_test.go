@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestAPresetFindsItsWorkspaceHostAndKeepsOtherHostsBlocks(t *testing.T) {
+func TestPresetFindsWorkspaceHost(t *testing.T) {
 	c := HostConfig{Name: "cs", Preset: "codespaces", Workspace: "fluffy-tribble"}
 	entries := "Host *\n  User x\nHost cs.fluffy-tribble.main\n  HostName localhost\n"
 	if got := presetAlias(c, entries); got != "cs.fluffy-tribble.main" {
@@ -21,7 +21,7 @@ func TestAPresetFindsItsWorkspaceHostAndKeepsOtherHostsBlocks(t *testing.T) {
 	}
 }
 
-func TestAStoppedWorkspaceIsNamedInTheConnectError(t *testing.T) {
+func TestStoppedWorkspaceNamedInError(t *testing.T) {
 	if got := codespaceState([]byte(`[{"name":"fluffy","state":"Shutdown"},{"name":"other","state":"Available"}]`), "fluffy"); got != "the Codespace is shutdown" {
 		t.Fatalf("codespace %q", got)
 	}
@@ -36,7 +36,7 @@ func TestAStoppedWorkspaceIsNamedInTheConnectError(t *testing.T) {
 	}
 }
 
-func TestAWorkspacesOwnSSHEntriesComeBeforeTheUsersHostStar(t *testing.T) {
+func TestWorkspaceSSHEntriesFirst(t *testing.T) {
 	if _, err := exec.LookPath("ssh"); err != nil {
 		t.Skip("no ssh")
 	}
@@ -57,7 +57,7 @@ func TestAWorkspacesOwnSSHEntriesComeBeforeTheUsersHostStar(t *testing.T) {
 	}
 }
 
-func TestACoderWildcardEntryNamesTheWorkspace(t *testing.T) {
+func TestCoderWildcardNamesWorkspace(t *testing.T) {
 	c := HostConfig{Name: "cd", Preset: "coder", Workspace: "dev"}
 	entries := "Host coder.*\n  ProxyCommand coder ssh --stdio %h\nHost *\n  User x\n"
 	if got := presetAlias(c, entries); got != "coder.dev" {
@@ -65,7 +65,7 @@ func TestACoderWildcardEntryNamesTheWorkspace(t *testing.T) {
 	}
 }
 
-func TestACoderHostConnectsOnlyToTheWorkspaceItNames(t *testing.T) {
+func TestCoderHostOnlyOwnWorkspace(t *testing.T) {
 	entries := "Host coder.api-v2\n  HostName x\nHost coder.api\n  HostName y\nHost coder.web\n  HostName z\n"
 	if got := presetAlias(HostConfig{Preset: "coder", Workspace: "api"}, entries); got != "coder.api" {
 		t.Fatalf("workspace api went to %q", got)
@@ -75,7 +75,7 @@ func TestACoderHostConnectsOnlyToTheWorkspaceItNames(t *testing.T) {
 	}
 }
 
-func TestIdleCloseZeroMeansNeverOnEveryHost(t *testing.T) {
+func TestIdleCloseZeroMeansNever(t *testing.T) {
 	c := HostConfig{Preset: "codespaces"}
 	if got := idleShown(c); got != "20" {
 		t.Fatalf("a preset host's field shows %q, not its 20 minute default", got)
@@ -93,7 +93,7 @@ func TestIdleCloseZeroMeansNeverOnEveryHost(t *testing.T) {
 	}
 }
 
-func TestAWorkspaceIsWokenQuietlyThroughThisMachinesShell(t *testing.T) {
+func TestWorkspaceWakesViaLocalShell(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake gh is a sh script")
 	}

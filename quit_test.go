@@ -59,7 +59,7 @@ func writeFake(t *testing.T, dir, script string) string {
 	return bin
 }
 
-func TestQuittingMidTurnEndsTheAgentAndEveryCommandItStartedPromptly(t *testing.T) {
+func TestQuitMidTurnEndsCommands(t *testing.T) {
 	dir := t.TempDir()
 	bin := writeFake(t, dir, "trap '' TERM\n"+
 		"sleep 600 &\necho $! > "+dir+"/tool\n"+
@@ -93,7 +93,7 @@ func TestQuittingMidTurnEndsTheAgentAndEveryCommandItStartedPromptly(t *testing.
 	}
 }
 
-func TestQuittingEndsAModelProbeThatHasNotAnswered(t *testing.T) {
+func TestQuitEndsModelProbe(t *testing.T) {
 	dir := t.TempDir()
 	bin := writeFake(t, dir, "echo $$ > "+dir+"/probe\nexec sleep 600\n")
 	h := newHub(map[string]string{"claude": bin}, "")
@@ -111,7 +111,7 @@ func TestQuittingEndsAModelProbeThatHasNotAnswered(t *testing.T) {
 	}
 }
 
-func TestQuittingWithNothingRunningIsImmediate(t *testing.T) {
+func TestQuitIdleIsImmediate(t *testing.T) {
 	h := newHub(map[string]string{"claude": "true"}, "")
 	start := time.Now()
 	h.StopAll()
@@ -162,7 +162,7 @@ func sleeperOn(t *testing.T, h *Hub, on string, titles ...string) map[string]int
 	return pids
 }
 
-func TestQuittingEndsSessionsOnASlowHostTogetherNotOneAfterAnother(t *testing.T) {
+func TestQuitSlowHostsTogether(t *testing.T) {
 	sh := &slowKillHost{switchHost{name: "magrathea", st: host.Connected}}
 	hosts.put(sh)
 	t.Cleanup(func() { hosts.drop("magrathea") })
@@ -181,7 +181,7 @@ func TestQuittingEndsSessionsOnASlowHostTogetherNotOneAfterAnother(t *testing.T)
 	}
 }
 
-func TestASessionStoppedJustBeforeQuittingEndsOnAHostThatKeepsTheOthers(t *testing.T) {
+func TestStoppedBeforeQuitOnHost(t *testing.T) {
 	hh := localHelperHost(t, "heart-of-gold")
 	h := newHub(nil, "")
 	pids := sleeperOn(t, h, "heart-of-gold", "zaphod", "marvin")
