@@ -12,7 +12,9 @@ func TestStaleAsk(t *testing.T) {
 	asked := &Pending{Ask: driver.Ask{ReqID: "m1", Questions: towel}, decide: func(bool) {}}
 	marvin.Pending = []*Pending{asked}
 	marvin.State = NeedsYou
+	h.mu.Lock()
 	h.agents = append(h.agents, marvin)
+	h.mu.Unlock()
 
 	var dismissed []bool
 	ask := func(id, q string) *Pending {

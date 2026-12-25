@@ -327,7 +327,7 @@ func TestWrappedScriptBase64CapitalD(t *testing.T) {
 	if err != nil {
 		t.Skip("no base64 here")
 	}
-	fake := "#!/bin/sh\nif [ \"$1\" = -D ]; then exec '" + real + "' -D; fi\necho garbage\n"
+	fake := "#!/bin/sh\nif [ \"$1\" = -D ]; then exec '" + real + "' -d; fi\necho garbage\n"
 	if err := os.WriteFile(filepath.Join(bin, "base64"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}

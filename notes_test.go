@@ -163,7 +163,9 @@ func TestRemovedLineNoteUsesOldSide(t *testing.T) {
 func TestAnnotatePathForms(t *testing.T) {
 	_, zaphod, dir := driveSession(t, "Zaphod")
 	mustAnnotate(t, zaphod, noteArgs("path", filepath.Join(dir, drivePath), "start", 10.0, "note", minutesWhy))
+	zaphod.mu.Lock()
 	zaphod.Meta.Cwd = filepath.Join(dir, "src")
+	zaphod.mu.Unlock()
 	mustAnnotate(t, zaphod, noteArgs("path", "drive/improbability.go", "start", 10.0, "note", minutesWhy))
 	for _, n := range zaphod.Snapshot().Meta.Notes {
 		if n.Path != drivePath {

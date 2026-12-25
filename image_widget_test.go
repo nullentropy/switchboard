@@ -266,13 +266,17 @@ func TestImageRefusesOutsideFolders(t *testing.T) {
 func TestImageAllowsSessionFolder(t *testing.T) {
 	a, _ := stubAgent(t)
 	here, _ := filepath.Abs(".")
+	a.mu.Lock()
 	a.Meta.Cwd = here
+	a.mu.Unlock()
 	if _, err := a.ShowWidget(imageArgs(t, filepath.Join(here, "icon.png"), "")); err != nil {
 		t.Fatalf("an image in the session's folder: %v", err)
 	}
 	b, _ := stubAgent(t)
+	b.mu.Lock()
 	b.Meta.Cwd = filepath.Join(here, "platform")
 	b.Meta.Worktree = here
+	b.mu.Unlock()
 	if _, err := b.ShowWidget(imageArgs(t, filepath.Join(here, "icon.png"), "")); err != nil {
 		t.Fatalf("an image in the session's worktree: %v", err)
 	}

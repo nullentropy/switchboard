@@ -137,9 +137,10 @@ func (a *Agent) DropAsks() []*driver.Ask {
 }
 
 func (a *Agent) WaitLimit(errText string) bool {
-	at, ok := limitResumeAt(errText, clock())
+	now := clock()
+	at, ok := limitResumeAt(errText, now)
 	if ok {
-		a.waitLimit(errText, at)
+		a.waitLimit(errText, at, now)
 	}
 	return ok
 }

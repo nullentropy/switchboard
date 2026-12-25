@@ -11,9 +11,11 @@ import (
 func draftView(t *testing.T, path string) (*View, *Agent, *Agent) {
 	t.Helper()
 	h := newHub(map[string]string{}, path)
-	a := newAgent(h, Meta{ID: "arthur", Title: "Arthur", Created: time.Now()})
-	b := newAgent(h, Meta{ID: "ford", Title: "Ford", Created: time.Now()})
+	a := newAgent(h, Meta{ID: "arthur", Title: "Arthur", Cwd: t.TempDir(), Created: time.Now()})
+	b := newAgent(h, Meta{ID: "ford", Title: "Ford", Cwd: t.TempDir(), Created: time.Now()})
+	h.mu.Lock()
 	h.agents = []*Agent{a, b}
+	h.mu.Unlock()
 	return wallView(h), a, b
 }
 

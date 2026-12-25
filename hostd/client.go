@@ -848,7 +848,7 @@ func (p *cproc) resume(c *client, info ProcInfo) {
 	p.sent, p.queue = nil, nil
 	p.mu.Unlock()
 	for i, m := range again {
-		if !p.send(c, m) {
+		if !p.send(c, m, nil) {
 			p.mu.Lock()
 			p.queue = append(slices.Clone(again[i+1:]), p.queue...)
 			p.mu.Unlock()
@@ -860,7 +860,7 @@ func (p *cproc) resume(c *client, info ProcInfo) {
 	p.mu.Unlock()
 }
 
-func (p *cproc) send(c *client, m Msg) bool {
+func (p *cproc) send(c *client, m Msg, acked chan struct{}) bool {
 	p.mu.Lock()
 	if m.Seq == 0 {
 		p.wseq++
@@ -869,6 +869,9 @@ func (p *cproc) send(c *client, m Msg) bool {
 	p.sent = append(p.sent, m)
 	p.mu.Unlock()
 	err := c.sendAck(m, func(r Msg) {
+		if acked != nil {
+			close(acked)
+		}
 		if r.Err != "" && r.Kind != kindGone {
 			return
 		}
@@ -885,30 +888,54 @@ func (p *cproc) detached() {
 	p.mu.Unlock()
 }
 
-func (p *cproc) ioOp(m Msg) error {
+func (p *cproc) ioOp(m Msg) (<-chan struct{}, error) {
 	m.Proc = p.id
 	p.smu.Lock()
 	defer p.smu.Unlock()
 	p.mu.Lock()
 	if p.ended {
 		p.mu.Unlock()
-		return errors.New("the process exited")
+		return nil, errors.New("the process exited")
 	}
 	c := p.h.client()
 	if c == nil || !p.attached || len(p.queue) > 0 {
 		p.queue = append(p.queue, m)
 		p.mu.Unlock()
-		return nil
+		return nil, nil
 	}
 	p.mu.Unlock()
-	p.send(c, m)
-	return nil
+	acked := make(chan struct{})
+	if !p.send(c, m, acked) {
+		return nil, nil
+	}
+	return acked, nil
 }
 
-func (p *cproc) Write(line []byte) error { return p.ioOp(Msg{Op: "write", Data: line}) }
-func (p *cproc) CloseInput() error       { return p.ioOp(Msg{Op: "close"}) }
-func (p *cproc) Kill()                   { _ = p.ioOp(Msg{Op: "kill"}) }
-func (p *cproc) Done() <-chan struct{}   { return p.done }
+func (p *cproc) Write(line []byte) error {
+	_, err := p.ioOp(Msg{Op: "write", Data: line})
+	return err
+}
+
+func (p *cproc) CloseInput() error {
+	_, err := p.ioOp(Msg{Op: "close"})
+	return err
+}
+
+const killAckWait = 2 * time.Second
+
+func (p *cproc) Kill() {
+	acked, err := p.ioOp(Msg{Op: "kill"})
+	if err != nil || acked == nil {
+		return
+	}
+	select {
+	case <-acked:
+	case <-p.done:
+	case <-time.After(killAckWait):
+	}
+}
+
+func (p *cproc) Done() <-chan struct{} { return p.done }
 
 func (p *cproc) Err() error {
 	<-p.done

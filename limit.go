@@ -87,7 +87,7 @@ func resumeLabel(at, now time.Time) string {
 	return at.Format("Mon Jan 2") + " " + hm
 }
 
-func (a *Agent) waitLimit(errText string, at time.Time) {
+func (a *Agent) waitLimit(errText string, at, now time.Time) {
 	a.addEntry(Entry{Kind: EntryError, Text: errText})
 	if len(a.queue) > 0 || len(a.unread) > 0 {
 		a.TurnEnd("")
@@ -101,7 +101,7 @@ func (a *Agent) waitLimit(errText string, at time.Time) {
 	a.turn = ""
 	a.clearSubs()
 	go a.refreshBranch()
-	go a.hub.waiting(a, at)
+	go a.hub.waiting(a, at, now)
 }
 
 func (a *Agent) resumeLimit() {
@@ -154,10 +154,11 @@ func dueWaiting(agents []*Agent, now time.Time) *Agent {
 	return best
 }
 
-func (h *Hub) waiting(a *Agent, at time.Time) {
+func (h *Hub) waiting(a *Agent, at, now time.Time) {
 	go h.wantUsage()
-	h.report(a, "hit its usage limit; Switchboard resumes it at "+resumeLabel(at, clock()))
-	h.scripts.event("limit-hit", a, map[string]any{"resumes-at": resumeLabel(at, clock())})
+	label := resumeLabel(at, now)
+	h.report(a, "hit its usage limit; Switchboard resumes it at "+label)
+	h.scripts.event("limit-hit", a, map[string]any{"resumes-at": label})
 	if a == h.Dispatcher {
 		return
 	}

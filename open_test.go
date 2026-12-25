@@ -80,6 +80,7 @@ func newOpenRig(t testing.TB, dispN, sessN int) *openRig {
 	}
 	ready := make(chan *View, 1)
 	hub := newHub(nil, "")
+	hub.loading.Wait()
 	hub.Dispatcher = r.disp
 	hub.agents = r.others
 	r.w = cautiontest.Open(t, func(s *caution.Session) caution.Node {

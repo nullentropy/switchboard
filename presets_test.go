@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -49,10 +50,11 @@ func TestWorkspaceSSHEntriesFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(out), "\nuser codespace\n") {
+	lines := strings.Split(string(out), "\n")
+	if !slices.Contains(lines, "user codespace") {
 		t.Fatal("the user's Host * won over the workspace's own user")
 	}
-	if !strings.Contains(string(out), "\nserveraliveinterval 7\n") {
+	if !slices.Contains(lines, "serveraliveinterval 7") {
 		t.Fatal("the user's own settings were dropped")
 	}
 }
