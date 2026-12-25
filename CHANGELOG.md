@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.39.0
+
+- Perf should be better now
+- Fixed misc bugs
+
 ## 0.38.5
 
 - Made search performance improvements
