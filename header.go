@@ -44,7 +44,6 @@ type headerLayout struct {
 	titleW, bigW, compactW float64
 	limitsW                float64
 	updateW, chipW         float64
-	updateBtnW             float64
 	cleanW                 float64
 }
 
@@ -95,8 +94,8 @@ func (l headerLayout) brandEnd(s headerShow) float64 {
 	if s.title {
 		end += brandGap + l.titleW
 	}
-	if s.update && l.updateBtnW > 0 {
-		end += brandGap + l.updateBtnW
+	if s.update && l.updateW > 0 {
+		end += brandGap + l.updateW
 	}
 	return end
 }
@@ -126,9 +125,6 @@ func (l headerLayout) rightW(s headerShow) float64 {
 	if s.chip {
 		ws = append(ws, l.chipW)
 	}
-	if s.update && l.updateW > 0 {
-		ws = append(ws, l.updateW)
-	}
 	if s.clean {
 		ws = append(ws, l.cleanW)
 	}
@@ -149,9 +145,10 @@ func newSessionButton(open func()) *caution.PanelNode {
 }
 
 func (v *View) buildUpdateButton() {
+	v.update.mark = newMark(v.set, nil, icRocket, 14, "$accent")
+	v.update.mark.box.Anchor(caution.A{CenterX: px(0), CenterY: px(0)})
 	v.update.pick = caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { v.restartToUpdate() })
-	v.update.btn = caution.Panel().Width(cleanIconW).Height(cleanIconW).Radius(7).Bg("$panelAlt").Border("$edgeSoft", 1).Kids(
-		icon(icRocket, 14, "$accent").Anchor(caution.A{CenterX: px(0), CenterY: px(0)}), v.update.pick)
+	v.update.btn = caution.Panel().Width(cleanIconW).Height(cleanIconW).Radius(7).Bg("$panelAlt").Border("$edgeSoft", 1).Kids(v.update.mark.box, v.update.pick)
 }
 
 func buttonW(label string) float64 { return textW(label, 13, false) + 2*controlPadX }
@@ -168,11 +165,8 @@ func (v *View) headerLayout(width float64) headerLayout {
 	l := headerLayout{width: width, inset: v.titleInset(), slim: v.slim,
 		titleW: textW(appName, 15, false), bigW: bigW, compactW: v.compactW,
 		limitsW: v.limits.width}
-	if v.update.label != "" {
-		l.updateW = buttonW(v.update.label)
-	}
 	if v.update.tip != "" {
-		l.updateBtnW = cleanIconW
+		l.updateW = cleanIconW
 	}
 	l.chipW = v.limits.chipW
 	if v.clean.ready || v.clean.busy {
@@ -212,9 +206,6 @@ func (v *View) showHeader(s headerShow) {
 		setKids(v.limits.box, nil)
 	}
 	var right []caution.Node
-	if s.update && v.update.label != "" {
-		right = append(right, v.update.box)
-	}
 	if s.limits {
 		right = append(right, v.limits.box)
 	}

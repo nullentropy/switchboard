@@ -194,11 +194,11 @@ type usageHeader struct {
 }
 
 type updateButton struct {
-	box        *caution.StackNode
-	btn        *caution.PanelNode
-	pick       *caution.GlassNode
-	run        updateRun
-	label, tip string
+	btn  *caution.PanelNode
+	mark *stateMark
+	pick *caution.GlassNode
+	run  updateRun
+	tip  string
 }
 
 type cleanButton struct {
@@ -361,7 +361,6 @@ func (v *View) build() *caution.PanelNode {
 	v.stats = map[string]*caution.LabelNode{}
 	v.opMenus = len(v.set.Operators) > 0
 	v.limits.box = caution.HStack().Gap(limitsGap).Align("center")
-	v.update.box = caution.HStack().Align("center")
 	v.buildUpdateButton()
 	v.drawUpdate()
 	v.drawLimits()
@@ -1174,18 +1173,24 @@ func (v *View) updateChanged() {
 }
 
 func (v *View) drawUpdate() {
-	v.update.box.Clear()
-	v.update.label, v.update.tip = "", ""
-	if v.hub.restarting.Load() {
-		v.update.label = "Restarting…"
-		v.update.box.Add(caution.Button(v.update.label).Disabled(true))
-	} else if tag := v.hub.UpdateReady(); tag != "" && v.hub.idleRestart.Load() {
-		v.update.label = "Restarts when idle"
-		v.update.box.Add(caution.Button(v.update.label).Tip("Restarts into " + strings.TrimPrefix(tag, "v") + " once every session is idle").OnClick(v.restartToUpdate))
-	} else if tag != "" {
-		v.update.tip = "Update " + strings.TrimPrefix(tag, "v") + " is ready"
-		v.update.pick.Tip(v.update.tip)
+	tag := v.hub.UpdateReady()
+	version := strings.TrimPrefix(tag, "v")
+	restarting := v.hub.restarting.Load()
+	glyph, color := icRocket, "$accent"
+	switch {
+	case restarting:
+		glyph, color = icLoader, "$stWork"
+		v.update.tip = "Restarting into " + version + "…"
+	case tag != "" && v.hub.idleRestart.Load():
+		glyph = icPause
+		v.update.tip = "Restarts into " + version + " once every session is idle"
+	case tag != "":
+		v.update.tip = "Update " + version + " is ready"
+	default:
+		v.update.tip = ""
 	}
+	v.update.mark.set(v.set, glyph, color)
+	v.update.pick.Tip(v.update.tip).Disabled(restarting)
 	if v.header != nil {
 		v.fitHeader()
 	}
