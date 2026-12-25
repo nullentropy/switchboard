@@ -8,8 +8,8 @@ import (
 )
 
 func TestArchiveRestore(t *testing.T) {
-	path := filepath.Join(settledDir(t), "state.json")
-	h := newHub(nil, path)
+	path := filepath.Join(t.TempDir(), "state.json")
+	h := testHub(t, nil, path)
 	a, _ := h.New(Meta{Title: "Arthur", Cwd: t.TempDir(), Mode: "default", Goal: "Tea"}, false)
 	h.SetGoalDone("Tea", true, false)
 	h.Archive(a)
@@ -17,7 +17,7 @@ func TestArchiveRestore(t *testing.T) {
 		t.Fatalf("after archive: wall %d, archived %d", len(h.Agents()), len(h.Archived()))
 	}
 
-	h2 := newHub(nil, path)
+	h2 := testHub(t, nil, path)
 	if len(h2.Agents()) != 0 || len(h2.Archived()) != 1 {
 		t.Fatalf("after restart: wall %d, archived %d", len(h2.Agents()), len(h2.Archived()))
 	}
@@ -29,7 +29,7 @@ func TestArchiveRestore(t *testing.T) {
 		t.Fatalf("restored: state %s, archived %v, goal done %v", s.State, s.Meta.Archived, h2.GoalDone("Tea"))
 	}
 
-	h3 := newHub(nil, path)
+	h3 := testHub(t, nil, path)
 	if len(h3.Agents()) != 1 || len(h3.Archived()) != 0 {
 		t.Fatalf("restore did not persist: wall %d, archived %d", len(h3.Agents()), len(h3.Archived()))
 	}
@@ -37,7 +37,7 @@ func TestArchiveRestore(t *testing.T) {
 
 func TestCleanUpMode(t *testing.T) {
 	for _, mode := range []string{"", "remove"} {
-		h := newHub(nil, "")
+		h := testHub(t, nil, "")
 		h.UpdateSettings(func(s *Settings) { s.CleanUp = mode })
 		x, _ := h.New(Meta{Title: "x", Cwd: t.TempDir(), Mode: "default", Goal: "G"}, false)
 		y, _ := h.New(Meta{Title: "y", Cwd: t.TempDir(), Mode: "default"}, false)
@@ -53,7 +53,7 @@ func TestCleanUpMode(t *testing.T) {
 }
 
 func TestArchivedToDispatcher(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	m := &mcpServer{hub: h}
 	a, _ := h.New(Meta{Title: "Arthur", Cwd: t.TempDir(), Mode: "default"}, false)
 	setState(a, Done)

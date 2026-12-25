@@ -6,7 +6,7 @@ import (
 )
 
 func TestStaleAsk(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	towel := []driver.Question{{Question: "Bring a towel?", Options: []driver.Option{{Label: "Yes"}, {Label: "No"}}}}
 	marvin := newAgent(h, Meta{ID: "marvin", Title: "Paranoid Android"})
 	asked := &Pending{Ask: driver.Ask{ReqID: "m1", Questions: towel}, decide: func(bool) {}}

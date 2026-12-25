@@ -14,7 +14,7 @@ func operatorAgent(t *testing.T) (*Agent, *stubDriver, *operatorRun) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_DATA_HOME", home)
 	reflectTick = time.Millisecond
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	o, err := h.SaveOperator(Operator{Name: "Arthur"})
 	if err != nil {
 		t.Fatal(err)

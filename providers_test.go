@@ -302,7 +302,7 @@ func TestRebuiltEntriesReset(t *testing.T) {
 		t.Run(provider, func(t *testing.T) {
 			t.Setenv("SWITCHBOARD_FAKE", provider)
 			self, _ := os.Executable()
-			h := newHub(map[string]string{"codex": self, "gemini": self}, "")
+			h := testHub(t, map[string]string{"codex": self, "gemini": self}, "")
 			a, _ := h.New(Meta{Provider: provider, Cwd: t.TempDir(), Mode: "default", Thread: "th1"}, false)
 			defer a.Stop()
 			was := a.Status().Cleared
@@ -316,7 +316,7 @@ func TestRebuiltEntriesReset(t *testing.T) {
 		})
 	}
 	t.Run("cloud", func(t *testing.T) {
-		h := newHub(nil, "")
+		h := testHub(t, nil, "")
 		a := wallSession(t, h, Meta{Title: "Deep Thought", Cwd: t.TempDir(),
 			Cloud: &CloudRef{Kind: "claude", ID: "session_1", URL: "https://claude.ai/code/session_1", Status: "pending"}})
 		a.mu.Lock()
@@ -340,7 +340,7 @@ func TestProvidersAskBeforeCommand(t *testing.T) {
 		t.Run(tc.provider, func(t *testing.T) {
 			t.Setenv("SWITCHBOARD_FAKE", tc.provider)
 			self, _ := os.Executable()
-			h := newHub(map[string]string{"claude": self, "codex": self, "gemini": self}, "")
+			h := testHub(t, map[string]string{"claude": self, "codex": self, "gemini": self}, "")
 			a, _ := h.New(Meta{Provider: tc.provider, Cwd: t.TempDir(), Mode: "default"}, false)
 			defer a.Stop()
 			go a.Send("run the tests, and don't forget your towel")
@@ -375,7 +375,7 @@ func TestProvidersAskBeforeCommand(t *testing.T) {
 func TestMessageOverApprovalDenies(t *testing.T) {
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
 	self, _ := os.Executable()
-	h := newHub(map[string]string{"claude": self}, "")
+	h := testHub(t, map[string]string{"claude": self}, "")
 	a, _ := h.New(Meta{Cwd: t.TempDir(), Mode: "default"}, false)
 	defer a.Stop()
 	go a.Send("run the tests on the Heart of Gold")
@@ -398,7 +398,7 @@ func TestMessageOverApprovalDenies(t *testing.T) {
 func TestClaudeModelPickerFromCLI(t *testing.T) {
 	self, _ := os.Executable()
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
-	h := newHub(map[string]string{"claude": self}, "")
+	h := testHub(t, map[string]string{"claude": self}, "")
 	h.loadClaudeModels()
 	got := fmt.Sprint(h.models("claude"))
 	if want := "[deep-thought heart-of-gold]"; got != want {
@@ -409,7 +409,7 @@ func TestClaudeModelPickerFromCLI(t *testing.T) {
 func TestClaudeExitUsesBuiltins(t *testing.T) {
 	marvin := t.TempDir() + "/marvin"
 	os.WriteFile(marvin, []byte("#!/bin/sh\nexit 0\n"), 0o755)
-	h := newHub(map[string]string{"claude": marvin}, "")
+	h := testHub(t, map[string]string{"claude": marvin}, "")
 	h.loadClaudeModels()
 	if got, want := fmt.Sprint(h.models("claude")), fmt.Sprint(staticModels["claude"]); got != want {
 		t.Fatalf("models %s, want %s", got, want)
@@ -422,7 +422,7 @@ func TestClaudeExitUsesBuiltins(t *testing.T) {
 func TestSlashListsSkillsAndPlugins(t *testing.T) {
 	self, _ := os.Executable()
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
-	h := newHub(map[string]string{"claude": self}, "")
+	h := testHub(t, map[string]string{"claude": self}, "")
 	cmds := h.commands("", "", "claude", t.TempDir())
 	if len(cmds) != 6 || cmds[2].Name != "ne:sietch" || cmds[0].Hint != "[pr]" {
 		t.Fatalf("commands %+v", cmds)
@@ -457,7 +457,7 @@ func TestSlashListsSkillsAndPlugins(t *testing.T) {
 }
 
 func TestMissingClaudeShowsInstall(t *testing.T) {
-	h := newHub(map[string]string{"claude": "/nonexistent/zaphod/claude"}, "")
+	h := testHub(t, map[string]string{"claude": "/nonexistent/zaphod/claude"}, "")
 	a, err := h.New(Meta{Title: "Ford Prefect", Cwd: t.TempDir(), Mode: "default"}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -484,7 +484,7 @@ func TestClaudeFoundInLocalBin(t *testing.T) {
 	if err := os.WriteFile(want, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	if got := h.bin("claude"); got != want {
 		t.Fatalf("claude resolves to %q, want %q", got, want)
 	}

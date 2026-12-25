@@ -30,8 +30,8 @@ func onWall(h *Hub, a *Agent) bool {
 }
 
 func TestDispatcherRemovesStopped(t *testing.T) {
-	path := filepath.Join(settledDir(t), "state.json")
-	h := newHub(map[string]string{}, path)
+	path := filepath.Join(t.TempDir(), "state.json")
+	h := testHub(t, map[string]string{}, path)
 	m := &mcpServer{hub: h}
 
 	plain := wallSession(t, h, Meta{Title: "Marvin", Cwd: t.TempDir()})
@@ -62,7 +62,7 @@ func TestDispatcherRemovesStopped(t *testing.T) {
 func TestRemoveWorktreeSessionRules(t *testing.T) {
 	dir := testRepo(t)
 	home := t.TempDir()
-	h := newHub(map[string]string{}, filepath.Join(settledDir(t), "state.json"))
+	h := testHub(t, map[string]string{}, filepath.Join(t.TempDir(), "state.json"))
 	m := &mcpServer{hub: h}
 	session := func(title string) (*Agent, Meta) {
 		cwd, branch, err := addWorktree("", dir, home, title)
@@ -108,7 +108,7 @@ func TestRemoveWorktreeSessionRules(t *testing.T) {
 }
 
 func TestBatchRemove(t *testing.T) {
-	h := newHub(map[string]string{}, filepath.Join(settledDir(t), "state.json"))
+	h := testHub(t, map[string]string{}, filepath.Join(t.TempDir(), "state.json"))
 	m := &mcpServer{hub: h}
 	marvin := wallSession(t, h, Meta{Title: "Marvin", Cwd: t.TempDir(), Goal: "towel"})
 	busy := wallSession(t, h, Meta{Title: "Deep Thought", Cwd: t.TempDir(), Goal: "towel"})

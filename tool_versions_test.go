@@ -46,7 +46,7 @@ func TestFirstLaunchNoToolNotice(t *testing.T) {
 }
 
 func TestOldDispatcherGetsAllSchemas(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	disp, d := h.Dispatcher, stubDispatcher(h)
 	disp.Meta.Launched = true
 

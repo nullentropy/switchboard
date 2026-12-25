@@ -38,7 +38,7 @@ func TestClaudeHandOffRoundTrip(t *testing.T) {
 	}
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
 	self, _ := os.Executable()
-	h := newHub(map[string]string{"claude": self}, "")
+	h := testHub(t, map[string]string{"claude": self}, "")
 	a, err := h.StartCloud(Meta{Cwd: clone, Mode: "default"}, "fix the bug")
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +129,7 @@ esac
 	if _, err := git(repoDir, nil, "remote", "add", "origin", "https://github.com/acme/app.git"); err != nil {
 		t.Fatal(err)
 	}
-	h := newHub(map[string]string{"codex": fake}, "")
+	h := testHub(t, map[string]string{"codex": fake}, "")
 	h.UpdateSettings(func(s *Settings) {
 		s.Cloud.CodexEnv, s.Cloud.CodexRepos, s.Cloud.Cap = "env_1", []string{"git@github.com:acme/app.git"}, 5
 	})
@@ -168,7 +168,7 @@ func TestCloudFlagLikeTextSentAsText(t *testing.T) {
 	argsFile, inFile := filepath.Join(dir, "args"), filepath.Join(dir, "stdin")
 	fake := filepath.Join(dir, "claude")
 	_ = os.WriteFile(fake, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > '"+argsFile+"'\ncat > '"+inFile+"'\necho '{\"ok\":true}'\n"), 0o755)
-	h := newHub(map[string]string{"claude": fake}, "")
+	h := testHub(t, map[string]string{"claude": fake}, "")
 	a := wallSession(t, h, Meta{Title: "cloud", Cwd: dir, Cloud: &CloudRef{Kind: "claude", ID: "session_1"}})
 	if err := h.cloudSend(a, "--dangerously-skip-permissions please"); err != nil {
 		t.Fatal(err)
@@ -185,7 +185,7 @@ func TestCloudFlagLikeTextSentAsText(t *testing.T) {
 	repoDir := t.TempDir()
 	_, _ = git(repoDir, nil, "init", "-q")
 	_, _ = git(repoDir, nil, "remote", "add", "origin", "https://github.com/acme/app.git")
-	h2 := newHub(map[string]string{"codex": codex}, "")
+	h2 := testHub(t, map[string]string{"codex": codex}, "")
 	h2.UpdateSettings(func(s *Settings) {
 		s.Cloud.CodexEnv, s.Cloud.CodexRepos = "env_1", []string{"https://github.com/acme/app"}
 	})
@@ -200,7 +200,7 @@ func TestCloudFlagLikeTextSentAsText(t *testing.T) {
 }
 
 func TestSnapshotCloudStateIsCopy(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	a := wallSession(t, h, Meta{Title: "up", Cwd: t.TempDir(), Cloud: &CloudRef{Kind: "codex", ID: "t1"}})
 	s := a.Snapshot()
 	a.mu.Lock()
@@ -224,7 +224,7 @@ func TestFollowUpReportsPushOnMove(t *testing.T) {
 	run(dir, "clone", "-q", origin, clone)
 	run(clone, "commit", "-q", "--allow-empty", "-m", "first round")
 	run(clone, "push", "-q", "origin", "HEAD:refs/heads/claude/x")
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	a := wallSession(t, h, Meta{Title: "up", Cwd: clone, Cloud: &CloudRef{Kind: "claude", ID: "s1", Want: "claude/x", Branch: "claude/x", Done: true}})
 	h.cloudFollowedUp(a, "and the tests too")
 	h.checkCloud(a)
@@ -253,7 +253,7 @@ func pushNotes(a *Agent) int {
 func TestUnlistedCodexTaskNotAtWork(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "codex")
 	_ = os.WriteFile(bin, []byte("#!/bin/sh\necho '{\"tasks\":[]}'\n"), 0o755)
-	h := newHub(map[string]string{"codex": bin}, "")
+	h := testHub(t, map[string]string{"codex": bin}, "")
 	h.UpdateSettings(func(s *Settings) { s.Cloud.CodexEnv = "env1" })
 	fresh := wallSession(t, h, Meta{Title: "fresh", Provider: "codex", Cwd: t.TempDir(), Cloud: &CloudRef{Kind: "codex", ID: "t-new", Sent: time.Now()}})
 	old := wallSession(t, h, Meta{Title: "old", Provider: "codex", Cwd: t.TempDir(), Cloud: &CloudRef{Kind: "codex", ID: "t-old", Sent: time.Now().Add(-2 * time.Hour)}})
@@ -288,7 +288,7 @@ func TestFollowUpUnreadBranchWaits(t *testing.T) {
 	run(dir, "clone", "-q", origin, clone)
 	run(clone, "commit", "-q", "--allow-empty", "-m", "first round")
 	run(clone, "push", "-q", "origin", "HEAD:refs/heads/claude/x")
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	a := wallSession(t, h, Meta{Title: "up", Cwd: clone, Cloud: &CloudRef{Kind: "claude", ID: "s1", Want: "claude/x", Branch: "claude/x", Done: true}})
 	run(clone, "remote", "set-url", "origin", filepath.Join(dir, "missing.git"))
 	h.cloudFollowedUp(a, "and the tests too")
@@ -328,7 +328,7 @@ func TestCloudUnsetupRepoRefused(t *testing.T) {
 		`git init -q -b main && git remote add origin git@github.com:acme/other.git`}}); err != nil {
 		t.Fatal(err)
 	}
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	h.UpdateSettings(func(s *Settings) {
 		s.Cloud.CodexEnv, s.Cloud.CodexRepos = "env_1", []string{"https://github.com/acme/app"}
 	})
@@ -375,7 +375,7 @@ func TestStartedHandOffGetsTile(t *testing.T) {
 		bin, _ := fakeCloudCodex(t, false)
 		dir := codexRepo(t)
 		_ = os.WriteFile(filepath.Join(dir, policyFile), []byte(`{"allowedModes":["plan"]}`), 0o644)
-		h := newHub(map[string]string{"codex": bin}, "")
+		h := testHub(t, map[string]string{"codex": bin}, "")
 		h.UpdateSettings(func(s *Settings) {
 			s.Cloud.CodexEnv, s.Cloud.CodexRepos = "env_1", []string{"https://github.com/acme/app"}
 		})
@@ -387,7 +387,7 @@ func TestStartedHandOffGetsTile(t *testing.T) {
 	t.Run("a task list that fails after the task is sent", func(t *testing.T) {
 		bin, tasks := fakeCloudCodex(t, true)
 		dir := codexRepo(t)
-		h := newHub(map[string]string{"codex": bin}, "")
+		h := testHub(t, map[string]string{"codex": bin}, "")
 		h.UpdateSettings(func(s *Settings) {
 			s.Cloud.CodexEnv, s.Cloud.CodexRepos = "env_1", []string{"https://github.com/acme/app"}
 		})

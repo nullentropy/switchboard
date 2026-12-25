@@ -109,6 +109,9 @@ func (p *Proc) Reaped() bool { return p.reaped }
 func (p *Proc) Stderr() string { return p.stderr.String() }
 
 func (p *Proc) WriteJSON(v any) error {
+	if p == nil {
+		return errExited
+	}
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err

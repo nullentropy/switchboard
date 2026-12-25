@@ -115,9 +115,10 @@ func (h *Hub) save() {
 }
 
 func (h *Hub) saveNow() {
-	if h.path == "" || h.saves.off {
+	if h.path == "" || h.saves.off || !h.chores.enter() {
 		return
 	}
+	defer h.chores.leave()
 	h.saves.mu.Lock()
 	defer h.saves.mu.Unlock()
 	h.saves.timerMu.Lock()

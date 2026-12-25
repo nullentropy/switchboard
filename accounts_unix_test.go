@@ -22,7 +22,7 @@ func TestBinForUsesAccountPath(t *testing.T) {
 	writeFake(t, own, "exit 0\n")
 	hosts.put(&switchHost{name: "magrathea", st: host.Connected})
 	t.Cleanup(func() { hosts.drop("magrathea") })
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	if got := h.binFor("magrathea", []string{"PATH=" + own + ":/usr/bin:/bin"}, "claude"); got != "claude" {
 		t.Fatalf("an account whose PATH has its own claude launches %q", got)
 	}

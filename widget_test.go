@@ -145,7 +145,7 @@ func toolNames(r map[string]any) []string {
 }
 
 func TestSessionTools(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	arthur := wallSession(t, h, Meta{Title: "Arthur", Cwd: t.TempDir()})
 	ford := wallSession(t, h, Meta{Title: "Ford", Cwd: t.TempDir()})
 	m := &mcpServer{hub: h, base: "http://x/mcp/", disp: "disp", tokens: map[string]*Agent{}, byAgent: map[*Agent]string{}}
@@ -189,7 +189,7 @@ func TestSessionTools(t *testing.T) {
 func TestWidgetsRebuiltFromLog(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	a := wallSession(t, h, Meta{Title: "Marvin", Cwd: "/tmp/heart-of-gold"})
 	lines := []map[string]any{
 		{"type": "user", "message": map[string]any{"role": "user", "content": "Pick a planet"}},

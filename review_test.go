@@ -86,7 +86,9 @@ func TestHugeDiffHidesNotes(t *testing.T) {
 
 func TestClaudeReviewCannotWrite(t *testing.T) {
 	h, zaphod, _, c := talkSetup(t)
+	zaphod.mu.Lock()
 	zaphod.Meta.Provider = ""
+	zaphod.mu.Unlock()
 	talk, err := h.StartTalk(zaphod, "Critique", "", drivePath, c.files[0].Lines)
 	if err != nil {
 		t.Fatal(err)
@@ -131,7 +133,7 @@ func TestDismissedNoteStaysDismissed(t *testing.T) {
 		t.Fatalf("replace of a dismissed note: %v", err)
 	}
 	mustAnnotate(t, zaphod, noteArgs("path", drivePath, "side", "old", "start", 10.0, "note", "Seconds were 60 times too short."))
-	again := newHub(map[string]string{}, h.path)
+	again := testHub(t, map[string]string{}, h.path)
 	if a := again.agentByID(zaphod.Meta.ID); a == nil || len(a.Meta.Dismissed) != 1 {
 		t.Fatal("the dismissal was not saved")
 	}

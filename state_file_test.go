@@ -27,13 +27,13 @@ func claimsTowel(h *Hub, id string) bool {
 }
 
 func TestUnreadableStateIsKept(t *testing.T) {
-	dir := settledDir(t)
+	dir := t.TempDir()
 	path := filepath.Join(dir, "state.json")
 	junk := `{"settings": {"theme": "Vogon"`
 	if err := os.WriteFile(path, []byte(junk), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h := newHub(nil, path)
+	h := testHub(t, nil, path)
 	h.save()
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
@@ -45,29 +45,29 @@ func TestUnreadableStateIsKept(t *testing.T) {
 }
 
 func TestShellClaimsStayOutOfState(t *testing.T) {
-	path := filepath.Join(settledDir(t), "state.json")
-	h := newHub(map[string]string{}, path)
+	path := filepath.Join(t.TempDir(), "state.json")
+	h := testHub(t, map[string]string{}, path)
 	ford := wallSession(t, h, Meta{Title: "Ford", Cwd: "/galaxy", Repo: "/galaxy"})
 	ford.claimShell(towelClaim())
 	h.save()
 	if b, _ := os.ReadFile(path); strings.Contains(string(b), towelLine) {
 		t.Fatal("state.json holds the text of a line a shell command changed")
 	}
-	if !claimsTowel(newHub(map[string]string{}, path), ford.Meta.ID) {
+	if !claimsTowel(testHub(t, map[string]string{}, path), ford.Meta.ID) {
 		t.Fatal("the claimed line is gone after a restart")
 	}
 }
 
 func TestStateFallsBackToBackup(t *testing.T) {
-	path := filepath.Join(settledDir(t), "state.json")
-	h := newHub(map[string]string{}, path)
+	path := filepath.Join(t.TempDir(), "state.json")
+	h := testHub(t, map[string]string{}, path)
 	wallSession(t, h, Meta{Title: "Marvin", Cwd: t.TempDir()})
 	h.save()
 	h.save()
 	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	again := newHub(map[string]string{}, path)
+	again := testHub(t, map[string]string{}, path)
 	if list := again.Agents(); len(list) != 1 || list[0].meta().Title != "Marvin" {
 		t.Fatalf("the backup was not used: %d sessions", len(list))
 	}
@@ -80,13 +80,13 @@ func TestStateFallsBackToBackup(t *testing.T) {
 }
 
 func TestOldShellClaimsMoveOut(t *testing.T) {
-	path := filepath.Join(settledDir(t), "state.json")
+	path := filepath.Join(t.TempDir(), "state.json")
 	old := `{"settings":{},"sessions":[{"id":"ford","title":"Ford","cwd":"/galaxy","repo":"/galaxy","mode":"default",` +
 		`"created":"2026-01-01T00:00:00Z","launched":false,"shell":{"/galaxy/towel.go":{"added":{"` + towelLine + `":true}}}}]}`
 	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h := newHub(map[string]string{}, path)
+	h := testHub(t, map[string]string{}, path)
 	if !claimsTowel(h, "ford") {
 		t.Fatal("claims saved inside state.json were dropped")
 	}
@@ -94,14 +94,14 @@ func TestOldShellClaimsMoveOut(t *testing.T) {
 	if b, _ := os.ReadFile(path); strings.Contains(string(b), towelLine) {
 		t.Fatal("the save still writes claimed lines into state.json")
 	}
-	if !claimsTowel(newHub(map[string]string{}, path), "ford") {
+	if !claimsTowel(testHub(t, map[string]string{}, path), "ford") {
 		t.Fatal("the moved claims are gone after a second restart")
 	}
 }
 
 func TestForget(t *testing.T) {
 	for _, leave := range []string{"remove", "archive"} {
-		h := newHub(nil, "")
+		h := testHub(t, nil, "")
 		a := wallSession(t, h, Meta{Title: "Marvin", Cwd: t.TempDir()})
 		h.pickSprite(a, time.Now(), Settings{})
 		holdChanges(a, &changeState{have: true})

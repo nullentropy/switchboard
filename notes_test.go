@@ -17,14 +17,14 @@ import (
 )
 
 func TestNotesSurviveRestart(t *testing.T) {
-	path := filepath.Join(settledDir(t), "state.json")
-	h := newHub(map[string]string{}, path)
+	path := filepath.Join(t.TempDir(), "state.json")
+	h := testHub(t, map[string]string{}, path)
 	zaphod := wallSession(t, h, Meta{Title: "Zaphod", Cwd: t.TempDir()})
 	zaphod.Meta.Notes = []Note{{ID: "n1", Path: "src/drive/improbability.go", Side: "new", Start: 10,
 		Lines: []string{"\treturn time.Duration(cfg.JumpMinutes) * time.Minute"}, Text: "The config is in minutes, not seconds."}}
 	h.save()
 
-	again := newHub(map[string]string{}, path)
+	again := testHub(t, map[string]string{}, path)
 	got := again.Agents()
 	if len(got) != 1 || len(got[0].Meta.Notes) != 1 {
 		t.Fatalf("after a restart: %+v", got)
@@ -36,8 +36,8 @@ func TestNotesSurviveRestart(t *testing.T) {
 
 func TestRemovingSessionDropsNotes(t *testing.T) {
 	dir := testRepo(t)
-	path := filepath.Join(settledDir(t), "state.json")
-	h := newHub(map[string]string{}, path)
+	path := filepath.Join(t.TempDir(), "state.json")
+	h := testHub(t, map[string]string{}, path)
 	zaphod := wallSession(t, h, Meta{Title: "Zaphod", Cwd: dir, Repo: dir})
 	zaphod.Meta.Checkpoints = []string{mustCheckpoint(t, dir, zaphod.Meta.ID)}
 	zaphod.Meta.Notes = []Note{{ID: "n1", Path: "magrathea/a.txt", Side: "new", Start: 1, Lines: []string{"fjords"}, Text: "Slartibartfast likes them."}}
@@ -69,7 +69,7 @@ func driveSession(t *testing.T, title string) (*Hub, *Agent, string) {
 	dir := testRepo(t)
 	os.MkdirAll(filepath.Join(dir, "src", "drive"), 0o755)
 	os.WriteFile(filepath.Join(dir, drivePath), []byte(driveBefore), 0o644)
-	h := newHub(map[string]string{}, filepath.Join(settledDir(t), "state.json"))
+	h := testHub(t, map[string]string{}, filepath.Join(t.TempDir(), "state.json"))
 	a := wallSession(t, h, Meta{Title: title, Cwd: dir, Repo: dir})
 	a.Meta.Checkpoints = []string{mustCheckpoint(t, dir, a.Meta.ID)}
 	os.WriteFile(filepath.Join(dir, drivePath), []byte(driveAfter), 0o644)
@@ -247,7 +247,7 @@ func TestOtherSessionNotesLocked(t *testing.T) {
 }
 
 func TestAnnotateNeedsGitCheckpoint(t *testing.T) {
-	h := newHub(map[string]string{}, "")
+	h := testHub(t, map[string]string{}, "")
 	marvin := wallSession(t, h, Meta{Title: "Marvin", Cwd: t.TempDir()})
 	if _, err := marvin.Annotate(noteArgs("path", "brain.txt", "start", 1.0, "note", "Life. Don't talk to me about life.")); err == nil || !strings.Contains(err.Error(), "git") {
 		t.Fatalf("outside git: %v", err)
@@ -447,7 +447,7 @@ func TestDismissedNoteStaysGone(t *testing.T) {
 	if len(noteRows(p.dv)) != 0 {
 		t.Fatal("the dismissed note still shows")
 	}
-	again := newHub(map[string]string{}, h.path).agentByID(zaphod.Meta.ID)
+	again := testHub(t, map[string]string{}, h.path).agentByID(zaphod.Meta.ID)
 	if len(again.Meta.Notes) != 0 || len(again.Meta.Dismissed) != 1 {
 		t.Fatalf("saved after dismiss: notes %+v dismissed %+v", again.Meta.Notes, again.Meta.Dismissed)
 	}

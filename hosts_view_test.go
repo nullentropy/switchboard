@@ -82,7 +82,7 @@ func TestRemoteFolderCheckNonBlocking(t *testing.T) {
 }
 
 func TestBusyHostCannotRename(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	c := HostConfig{Name: "box", Kind: "ssh", Target: "x"}
 	h.UpdateSettings(func(s *Settings) { s.Hosts = []HostConfig{c} })
 	renamed := c
@@ -97,7 +97,7 @@ func TestBusyHostCannotRename(t *testing.T) {
 }
 
 func TestHelperHostNoPlainSSH(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	c := HostConfig{Name: "box", Kind: "ssh", Target: "x"}
 	h.UpdateSettings(func(s *Settings) { s.Hosts = []HostConfig{c} })
 	plain := c
@@ -115,7 +115,7 @@ func TestHelperHostNoPlainSSH(t *testing.T) {
 }
 
 func TestHostSetupFailureRetried(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	h.UpdateSettings(func(s *Settings) { s.Hosts = []HostConfig{{Name: "broken", Kind: "nonsense"}} })
 	h.applyHosts()
 	t.Cleanup(func() { hosts.drop("broken") })
@@ -135,7 +135,7 @@ func TestHostSetupFailureRetried(t *testing.T) {
 }
 
 func TestDispAsksUnplaceableHost(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	h.UpdateSettings(func(s *Settings) {
 		s.Hosts = []HostConfig{{Name: "box", Kind: "ssh", Target: "x"}, {Name: "open", Kind: "ssh", Target: "y", Placeable: true}}
 	})
@@ -151,7 +151,7 @@ func TestDispAsksUnplaceableHost(t *testing.T) {
 }
 
 func TestRecentFoldersSkipHosts(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	wallSession(t, h, Meta{Title: "far", Cwd: "/home/u/proj", Host: "box"})
 	wallSession(t, h, Meta{Title: "near", Cwd: "/Users/u/app"})
 	if got := h.recentFolders(""); slices.Contains(got, "/home/u/proj") || !slices.Contains(got, "/Users/u/app") {
@@ -160,7 +160,7 @@ func TestRecentFoldersSkipHosts(t *testing.T) {
 }
 
 func TestFlakyHostOfflineOnce(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	h.Dispatcher.mu.Lock()
 	h.Dispatcher.State = Working
 	h.Dispatcher.mu.Unlock()
@@ -202,7 +202,7 @@ func TestBusyHostCannotRemove(t *testing.T) {
 	sh := &switchHost{name: "busybox", st: host.Connected}
 	hosts.put(sh)
 	t.Cleanup(func() { hosts.drop("busybox") })
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	c := HostConfig{Name: "busybox", Kind: "ssh", Target: "x"}
 	h.UpdateSettings(func(s *Settings) { s.Hosts = []HostConfig{c} })
 	a := wallSession(t, h, Meta{Title: "far", Cwd: "/srv", Host: "busybox", HostProc: "b:p1"})
@@ -234,7 +234,7 @@ func TestRemovingHostRechecks(t *testing.T) {
 	sh := &switchHost{name: "laterbusy", st: host.Connected}
 	hosts.put(sh)
 	t.Cleanup(func() { hosts.drop("laterbusy") })
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	h.UpdateSettings(func(s *Settings) { s.Hosts = []HostConfig{{Name: "laterbusy", Kind: "ssh", Target: "x"}} })
 	a := wallSession(t, h, Meta{Title: "far", Cwd: "/srv", Host: "laterbusy", HostProc: "b:p1"})
 	a.mu.Lock()
@@ -263,7 +263,7 @@ func TestLimitedResumeUsesOwnHostLoad(t *testing.T) {
 	hosts.put(&loadHost{name: "calmbox", load: sys.Load{Cores: 8, Load1: 0.5, MemFree: 60}})
 	hosts.put(&loadHost{name: "hotbox", load: sys.Load{Cores: 1, Load1: 9, MemFree: 60}})
 	t.Cleanup(func() { hosts.drop("calmbox"); hosts.drop("hotbox") })
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	past := time.Now().Add(-time.Minute)
 	calm := wallSession(t, h, Meta{Title: "calm", Cwd: "/srv", Host: "calmbox", ResumeAt: past})
 	hot := wallSession(t, h, Meta{Title: "hot", Cwd: "/srv", Host: "hotbox", ResumeAt: past})
@@ -283,7 +283,7 @@ func TestLimitedResumeUsesOwnHostLoad(t *testing.T) {
 }
 
 func TestStopWaitingKeepsHostOffSSH(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	c := HostConfig{Name: "away2", Kind: "ssh", Target: "x"}
 	h.UpdateSettings(func(s *Settings) { s.Hosts = []HostConfig{c} })
 	h.queueCleanupLoaded(pendingCleanup{Meta: Meta{ID: "s1", Host: "away2"}, Proc: "b:p1"})
@@ -298,7 +298,7 @@ func TestStaleStopKept(t *testing.T) {
 	sh := &switchHost{name: "plainnow", st: host.Connected}
 	hosts.put(sh)
 	t.Cleanup(func() { hosts.drop("plainnow") })
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	h.queueCleanupLoaded(pendingCleanup{Meta: Meta{ID: "s1", Host: "plainnow"}, Proc: "b:p1", Remove: true, Worktree: true})
 	time.Sleep(300 * time.Millisecond)
 	h.mu.Lock()

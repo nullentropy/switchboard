@@ -10,7 +10,7 @@ import (
 
 func draftView(t *testing.T, path string) (*View, *Agent, *Agent) {
 	t.Helper()
-	h := newHub(map[string]string{}, path)
+	h := testHub(t, map[string]string{}, path)
 	a := newAgent(h, Meta{ID: "arthur", Title: "Arthur", Cwd: t.TempDir(), Created: time.Now()})
 	b := newAgent(h, Meta{ID: "ford", Title: "Ford", Cwd: t.TempDir(), Created: time.Now()})
 	h.mu.Lock()
@@ -133,7 +133,7 @@ func TestDraftTextSurvivesRestart(t *testing.T) {
 	v.hub.SetBarDraft(Draft{Text: "find the question"})
 	v.hub.save()
 
-	h := newHub(map[string]string{}, path)
+	h := testHub(t, map[string]string{}, path)
 	var a2, b2 *Agent
 	for _, x := range h.Agents() {
 		switch x.Snapshot().Meta.ID {
@@ -163,7 +163,7 @@ func TestAHugeDraftIsCappedWhenSaved(t *testing.T) {
 	}
 	v.hub.SetDraft(a, Draft{Text: string(big)})
 	v.hub.save()
-	h := newHub(map[string]string{}, path)
+	h := testHub(t, map[string]string{}, path)
 	got := h.Draft(h.Agents()[0]).Text
 	if len(got) > maxDraftSave || len(got) < maxDraftSave-1 {
 		t.Fatalf("saved draft is %d bytes, cap is %d", len(got), maxDraftSave)

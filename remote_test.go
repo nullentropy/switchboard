@@ -74,7 +74,7 @@ func remoteHubAt(t *testing.T, helper bool, state string) (*Hub, string, HostCon
 			p.Close()
 		}
 	})
-	h := newHub(map[string]string{}, state)
+	h := testHub(t, map[string]string{}, state)
 	if err := h.startMCP(); err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestHelperSessionOutlivesQuit(t *testing.T) {
 }
 
 func quitAndAdopt(t *testing.T, provider string) {
-	state := filepath.Join(settledDir(t), "state.json")
+	state := filepath.Join(t.TempDir(), "state.json")
 	h, repoDir, _ := remoteHubAt(t, true, state)
 	a, err := h.New(Meta{Title: "kept", Provider: provider, Cwd: repoDir, Host: "vm", Account: "fake", Mode: "default"}, false)
 	if err != nil {
@@ -314,7 +314,7 @@ func quitAndAdopt(t *testing.T, provider string) {
 	h.StopAll()
 	relaunchDrop("vm")
 
-	h2 := newHub(map[string]string{}, state)
+	h2 := testHub(t, map[string]string{}, state)
 	if err := h2.startMCP(); err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +374,7 @@ func containerHubAt(t *testing.T, state string) (*Hub, string) {
 	if _, err := host.Output(ctx, d, host.Cmd{Argv: []string{"sh", "-c", `mkdir -p "$1" && cd "$1" && git init -q -b main && git config user.email t@t && git config user.name t && echo one > a.txt && git add . && git commit -qm init`, "sh", repoDir}}); err != nil {
 		t.Fatal(err)
 	}
-	h := newHub(map[string]string{}, state)
+	h := testHub(t, map[string]string{}, state)
 	if err := h.startMCP(); err != nil {
 		t.Fatal(err)
 	}
@@ -473,7 +473,7 @@ func TestSentRepoCarriesUncommitted(t *testing.T) {
 }
 
 func TestOlderHelperSessionAdopted(t *testing.T) {
-	state := filepath.Join(settledDir(t), "state.json")
+	state := filepath.Join(t.TempDir(), "state.json")
 	h, repoDir, _ := remoteHubAt(t, true, state)
 	a, err := h.New(Meta{Title: "old build", Cwd: repoDir, Host: "vm", Account: "fake", Mode: "default"}, false)
 	if err != nil {
@@ -494,7 +494,7 @@ func TestOlderHelperSessionAdopted(t *testing.T) {
 	}
 	t.Setenv("SWITCHBOARD_HOSTD_DIR", dir)
 
-	h2 := newHub(map[string]string{}, state)
+	h2 := testHub(t, map[string]string{}, state)
 	if err := h2.startMCP(); err != nil {
 		t.Fatal(err)
 	}
@@ -637,7 +637,7 @@ func TestIdleCloseSSHResumesOnMessage(t *testing.T) {
 func TestStoppedAwayNotAdopted(t *testing.T) {
 	for _, how := range []string{"stop", "remove"} {
 		t.Run(how, func(t *testing.T) {
-			state := filepath.Join(settledDir(t), "state.json")
+			state := filepath.Join(t.TempDir(), "state.json")
 			h, repoDir, _ := remoteHubAt(t, true, state)
 			a, err := h.New(Meta{Title: "left", Cwd: repoDir, Host: "vm", Account: "fake", Mode: "default"}, false)
 			if err != nil {
@@ -650,7 +650,7 @@ func TestStoppedAwayNotAdopted(t *testing.T) {
 			h.StopAll()
 			relaunchDrop("vm")
 
-			h2 := newHub(map[string]string{}, state)
+			h2 := testHub(t, map[string]string{}, state)
 			if err := h2.startMCP(); err != nil {
 				t.Fatal(err)
 			}
@@ -742,7 +742,7 @@ func TestFailedSendLeavesNothing(t *testing.T) {
 }
 
 func TestContainerOlderHelperAdopted(t *testing.T) {
-	state := filepath.Join(settledDir(t), "state.json")
+	state := filepath.Join(t.TempDir(), "state.json")
 	h, repoDir := containerHubAt(t, state)
 	a, err := h.New(Meta{Title: "boxed", Cwd: repoDir, Host: "vm", Account: "fake", Mode: "default"}, false)
 	if err != nil {
@@ -761,7 +761,7 @@ func TestContainerOlderHelperAdopted(t *testing.T) {
 		_ = os.WriteFile(filepath.Join(dir, e.Name()), append(b, []byte("update")...), 0o755)
 	}
 	t.Setenv("SWITCHBOARD_HOSTD_DIR", dir)
-	h2 := newHub(map[string]string{}, state)
+	h2 := testHub(t, map[string]string{}, state)
 	if err := h2.startMCP(); err != nil {
 		t.Fatal(err)
 	}
@@ -814,7 +814,7 @@ func TestCutLogAdoptedWithGapMarked(t *testing.T) {
 }
 
 func TestStopOnQuitEndsAgentsOnReturn(t *testing.T) {
-	state := filepath.Join(settledDir(t), "state.json")
+	state := filepath.Join(t.TempDir(), "state.json")
 	h, repoDir, _ := remoteHubAt(t, true, state)
 	h.UpdateSettings(func(s *Settings) { s.Hosts[0].StopOnQuit = true })
 	h.applyHosts()
@@ -832,7 +832,7 @@ func TestStopOnQuitEndsAgentsOnReturn(t *testing.T) {
 	h.StopAll()
 	relaunchDrop("vm")
 
-	h2 := newHub(map[string]string{}, state)
+	h2 := testHub(t, map[string]string{}, state)
 	if err := h2.startMCP(); err != nil {
 		t.Fatal(err)
 	}
@@ -951,7 +951,7 @@ func relaunchDrop(name string) {
 func TestStoppedAwayStaysEndedOnQuit(t *testing.T) {
 	for _, how := range []string{"stop", "remove"} {
 		t.Run(how, func(t *testing.T) {
-			state := filepath.Join(settledDir(t), "state.json")
+			state := filepath.Join(t.TempDir(), "state.json")
 			h, repoDir, _ := remoteHubAt(t, true, state)
 			a, err := h.New(Meta{Title: "ended", Cwd: repoDir, Host: "vm", Account: "fake", Mode: "default"}, false)
 			if err != nil {
@@ -973,7 +973,7 @@ func TestStoppedAwayStaysEndedOnQuit(t *testing.T) {
 			h.StopAll()
 			relaunchDrop("vm")
 
-			h2 := newHub(map[string]string{}, state)
+			h2 := testHub(t, map[string]string{}, state)
 			if err := h2.startMCP(); err != nil {
 				t.Fatal(err)
 			}
@@ -1054,7 +1054,7 @@ func TestFetchLeavesCheckedOutBranch(t *testing.T) {
 	if err := h.SendRepo("vm", src, dest); err != nil {
 		t.Fatal(err)
 	}
-	wt := filepath.Join(settledDir(t), "wt")
+	wt := filepath.Join(t.TempDir(), "wt")
 	if _, err := host.Output(ctx, &host.Local{}, host.Cmd{Dir: src, Argv: []string{"sh", "-c",
 		`git reset -q --hard HEAD~1 && git checkout -qb other && git worktree add -q "$0" main`, wt}}); err != nil {
 		t.Fatal(err)
@@ -1079,7 +1079,7 @@ func TestFetchLeavesCheckedOutBranch(t *testing.T) {
 }
 
 func TestAdoptSkipsReportedBeforeQuit(t *testing.T) {
-	state := filepath.Join(settledDir(t), "state.json")
+	state := filepath.Join(t.TempDir(), "state.json")
 	h, repoDir, _ := remoteHubAt(t, true, state)
 	h.Dispatcher.mu.Lock()
 	h.Dispatcher.State = Working
@@ -1096,7 +1096,7 @@ func TestAdoptSkipsReportedBeforeQuit(t *testing.T) {
 	h.StopAll()
 	relaunchDrop("vm")
 
-	h2 := newHub(map[string]string{}, state)
+	h2 := testHub(t, map[string]string{}, state)
 	h2.Dispatcher.mu.Lock()
 	h2.Dispatcher.State = Working
 	h2.Dispatcher.mu.Unlock()
@@ -1186,7 +1186,7 @@ func TestQuitClosesHostConnections(t *testing.T) {
 }
 
 func TestPickedUpWithoutHelperEnds(t *testing.T) {
-	state := filepath.Join(settledDir(t), "state.json")
+	state := filepath.Join(t.TempDir(), "state.json")
 	h, repoDir, _ := remoteHubAt(t, true, state)
 	a, err := h.New(Meta{Title: "kept", Cwd: repoDir, Host: "vm", Account: "fake", Mode: "default"}, false)
 	if err != nil {
@@ -1200,7 +1200,7 @@ func TestPickedUpWithoutHelperEnds(t *testing.T) {
 	h.StopAll()
 	relaunchDrop("vm")
 
-	h2 := newHub(map[string]string{}, state)
+	h2 := testHub(t, map[string]string{}, state)
 	h2.UpdateSettings(func(s *Settings) { s.Hosts[0].PlainSSH = true })
 	if err := h2.startMCP(); err != nil {
 		t.Fatal(err)

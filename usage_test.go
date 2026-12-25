@@ -17,7 +17,7 @@ func msg(t *testing.T, s string) map[string]any {
 }
 
 func TestProviderLimitsAndContext(t *testing.T) {
-	h := newHub(map[string]string{}, "")
+	h := testHub(t, map[string]string{}, "")
 	a := newAgent(h, Meta{ID: driver.NewID(), Title: "Arthur Dent"})
 	claudeSays(a, msg(t, `{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{
 		"five_hour":{"utilization":0.29,"resetsAt":1795467600},"seven_day":{"utilization":0.11,"resetsAt":1795842000}}}}`))

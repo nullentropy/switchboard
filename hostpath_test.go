@@ -80,7 +80,7 @@ func (l *loginEnvHost) Info(context.Context) (host.Info, error) {
 func TestHostClaudeDirFollowsLogin(t *testing.T) {
 	hosts.put(&loginEnvHost{name: "envbox", env: []string{"CLAUDE_CONFIG_DIR=/home/u/.claude-2"}})
 	t.Cleanup(func() { hosts.drop("envbox") })
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	if got := claudeConfigDir(h, Meta{Host: "envbox"}); got != "/home/u/.claude-2" {
 		t.Fatalf("claude's folder on the host: %q", got)
 	}
@@ -122,7 +122,7 @@ func TestHelperUploadResumes(t *testing.T) {
 }
 
 func TestRelativeHostFolderRefused(t *testing.T) {
-	h := newHub(map[string]string{}, "")
+	h := testHub(t, map[string]string{}, "")
 	err := h.SendRepo("vm", t.TempDir(), "code/app")
 	if err == nil || !strings.Contains(err.Error(), "full path") {
 		t.Fatalf("err %v", err)

@@ -286,7 +286,7 @@ func TestSameSizeEditAfterCommitShows(t *testing.T) {
 func TestOpenChangesAwaitsCheckpoint(t *testing.T) {
 	dir := testRepo(t)
 	os.WriteFile(filepath.Join(dir, "vogon-poetry.md"), []byte("Oh freddled gruntbuggly\n"), 0o644)
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	trillian := wallSession(t, h, Meta{Title: "Trillian", Cwd: dir})
 	t.Cleanup(func() { h.forgetChanges(trillian) })
 	arthurs := changes{files: []repo.FileDiff{{Path: "vogon-poetry.md", Status: 'A', Added: 1}}, added: 1}

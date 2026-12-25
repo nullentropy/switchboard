@@ -79,7 +79,7 @@ func newOpenRig(t testing.TB, dispN, sessN int) *openRig {
 		r.others = append(r.others, a)
 	}
 	ready := make(chan *View, 1)
-	hub := newHub(nil, "")
+	hub := testHub(t, nil, "")
 	hub.loading.Wait()
 	hub.Dispatcher = r.disp
 	hub.agents = r.others

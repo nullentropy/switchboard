@@ -22,6 +22,7 @@ const (
 	sendImageBytes = 3<<20 + 3<<18
 	maxImageSide   = 2000
 	ThumbH         = 48
+	Max            = 10
 )
 
 type Image struct {

@@ -26,7 +26,7 @@ func TestStatePrivateAndFixed(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"settings":{"lastCwd":"/heart-of-gold"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	h := newHub(nil, path)
+	h := testHub(t, nil, path)
 	if m := mode(t, dir); m != 0o700 {
 		t.Fatalf("state dir is %o after start, want 700", m)
 	}
@@ -42,7 +42,7 @@ func TestStatePrivateAndFixed(t *testing.T) {
 func TestANewStateDirIsPrivate(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "magrathea")
 	path := filepath.Join(dir, "state.json")
-	newHub(nil, path).save()
+	testHub(t, nil, path).save()
 	if m := mode(t, dir); m != 0o700 {
 		t.Fatalf("state dir is %o, want 700", m)
 	}

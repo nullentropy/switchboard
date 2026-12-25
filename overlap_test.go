@@ -33,7 +33,7 @@ func hasTip(n *caution.PanelNode, parts ...string) bool {
 }
 
 func TestOverlapBadgesBothSessions(t *testing.T) {
-	h := newHub(map[string]string{}, "")
+	h := testHub(t, map[string]string{}, "")
 	repo := t.TempDir()
 	ford := wallSession(t, h, Meta{Title: "Ford", Cwd: repo, Repo: repo, Touched: map[string]string{"guide/earth.md": "a", "towel.txt": "b"}})
 	arthur := wallSession(t, h, Meta{Title: "Arthur", Cwd: filepath.Join(t.TempDir(), "wt"), Repo: repo, Worktree: filepath.Join(t.TempDir(), "wt"), Touched: map[string]string{"guide/earth.md": "c"}})
@@ -75,7 +75,7 @@ func TestBusyRepoCheckoutOnAsk(t *testing.T) {
 
 func TestMergeTreeFindsConflict(t *testing.T) {
 	repo := testRepo(t)
-	cwd, branch, err := addWorktree("", repo, settledDir(t), "improbability")
+	cwd, branch, err := addWorktree("", repo, t.TempDir(), "improbability")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestMergeTreeFindsConflict(t *testing.T) {
 }
 
 func TestOverlapsFollowEdits(t *testing.T) {
-	h := newHub(map[string]string{}, "")
+	h := testHub(t, map[string]string{}, "")
 	repo := testRepo(t)
 	ford := wallSession(t, h, Meta{Title: "Ford", Cwd: repo, Repo: repo, Touched: map[string]string{"magrathea/a.txt": "a"}})
 	arthur := wallSession(t, h, Meta{Title: "Arthur", Cwd: repo, Repo: repo})
@@ -143,7 +143,7 @@ func TestOverlapsFollowEdits(t *testing.T) {
 }
 
 func TestChangedCountFollowsClaims(t *testing.T) {
-	h := newHub(map[string]string{}, "")
+	h := testHub(t, map[string]string{}, "")
 	ford := wallSession(t, h, Meta{Title: "Ford", Cwd: "/galaxy", Repo: "/galaxy", Touched: map[string]string{"guide.md": "a"}})
 	if n := ford.changedFileCount(); n != 1 {
 		t.Fatalf("one touched file counts as %d", n)

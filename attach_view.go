@@ -80,8 +80,8 @@ func (t *tray) add(files []caution.File) {
 				if slices.ContainsFunc(t.imgs, func(x attach.Image) bool { return x.ID == im.ID }) {
 					continue
 				}
-				if len(t.imgs) >= maxImages {
-					errs = append(errs, fmt.Sprintf("A message can carry up to %d images.", maxImages))
+				if len(t.imgs) >= attach.Max {
+					errs = append(errs, fmt.Sprintf("A message can carry up to %d images.", attach.Max))
 					break
 				}
 				t.imgs = append(t.imgs, im)

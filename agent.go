@@ -115,6 +115,16 @@ type Entry struct {
 	joined    bool
 }
 
+func userLine(e Entry) string {
+	switch n := len(e.Images); {
+	case n == 1:
+		return strings.TrimSpace(e.Text + " [1 image]")
+	case n > 1:
+		return strings.TrimSpace(fmt.Sprintf("%s [%d images]", e.Text, n))
+	}
+	return e.Text
+}
+
 type Pending struct {
 	driver.Ask
 	decide   func(allow bool)
@@ -1247,9 +1257,10 @@ func (a *Agent) takeCheckpoint() string {
 	a.mu.Lock()
 	m := a.Meta
 	a.mu.Unlock()
-	if a == a.hub.Dispatcher || m.Repo == "" {
+	if a == a.hub.Dispatcher || m.Repo == "" || !a.hub.chores.enter() {
 		return ""
 	}
+	defer a.hub.chores.leave()
 	sha, err := checkpoint(m.Host, m.Cwd, checkpointRef(m.ID, len(m.Checkpoints)))
 	if err != nil {
 		log.Printf("checkpoint %s: %v", m.Title, err)
@@ -1761,6 +1772,10 @@ func (a *Agent) clearSubs() {
 }
 
 func (a *Agent) refreshBranch() {
+	if !a.hub.chores.enter() {
+		return
+	}
+	defer a.hub.chores.leave()
 	a.mu.Lock()
 	needRepo, on, cwd := a.Meta.Repo == "", a.Meta.Host, a.Meta.Cwd
 	a.mu.Unlock()

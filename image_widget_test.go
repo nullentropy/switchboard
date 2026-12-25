@@ -130,8 +130,8 @@ func TestConversationImageBudget64MB(t *testing.T) {
 func TestImageRestoresWithoutFile(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	state := filepath.Join(settledDir(t), "state.json")
-	h := newHub(nil, state)
+	state := filepath.Join(t.TempDir(), "state.json")
+	h := testHub(t, nil, state)
 	a := wallSession(t, h, Meta{Title: "Zaphod", Cwd: "/tmp/heart-of-gold"})
 	data := gifBytes(t, 10, 20)
 	p := writeFile(t, "improbability.gif", data)
@@ -159,7 +159,7 @@ func TestImageRestoresWithoutFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	back := newAgent(newHub(nil, state), a.Meta)
+	back := newAgent(testHub(t, nil, state), a.Meta)
 	driver.Claude{}.History(back)
 	es := back.Snapshot().Entries
 	if len(es) != 2 || es[1].Kind != EntryWidget {

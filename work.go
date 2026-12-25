@@ -45,6 +45,10 @@ var turnByName = map[string]string{
 }
 
 func (a *Agent) noteEdits(paths []string) {
+	if !a.hub.chores.enter() {
+		return
+	}
+	defer a.hub.chores.leave()
 	a.mu.Lock()
 	on, cwd := a.Meta.Host, a.Meta.Cwd
 	a.mu.Unlock()

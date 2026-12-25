@@ -23,7 +23,7 @@ func listedTitles(t *testing.T, m *mcpServer, state string) []string {
 }
 
 func TestStateFilterOldWords(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	m := &mcpServer{hub: h}
 	wallSession(t, h, Meta{Title: "Arthur", Cwd: t.TempDir()}).State = Done
 	wallSession(t, h, Meta{Title: "Marvin", Cwd: t.TempDir()}).State = Ended

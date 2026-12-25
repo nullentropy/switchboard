@@ -13,8 +13,8 @@ import (
 )
 
 func TestDispatcherSavesSprite(t *testing.T) {
-	path := filepath.Join(settledDir(t), "state.json")
-	h := newHub(map[string]string{}, path)
+	path := filepath.Join(t.TempDir(), "state.json")
+	h := testHub(t, map[string]string{}, path)
 	m := &mcpServer{hub: h}
 
 	if _, err := m.call("save_sprite", map[string]any{"name": "rocket", "frames": []any{[]any{"#"}}}); err == nil {
@@ -44,7 +44,7 @@ func TestDispatcherSavesSprite(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	set := newHub(map[string]string{}, path).Settings()
+	set := testHub(t, map[string]string{}, path).Settings()
 	sp, ok := spriteNamed(set, "Marvin")
 	if !ok || sp.frames != 2 || sp.still != 1 || !slices.Contains(spritesOn(set), "Marvin") {
 		t.Fatalf("after restart: found %v, %d frames, still %d, on %v", ok, sp.frames, sp.still, spritesOn(set))
@@ -58,7 +58,7 @@ func TestDispatcherSavesSprite(t *testing.T) {
 }
 
 func TestGetSpriteReturnsFrames(t *testing.T) {
-	h := newHub(map[string]string{}, "")
+	h := testHub(t, map[string]string{}, "")
 	m := &mcpServer{hub: h}
 	h.UpdateSettings(func(s *Settings) {
 		s.Sprites = map[string]SpriteDef{"Heart of Gold": {Frames: [][]string{{"aa"}}}}
@@ -117,11 +117,11 @@ func TestGetSpriteReturnsFrames(t *testing.T) {
 }
 
 func TestSavedSpritesSurviveBuiltIns(t *testing.T) {
-	path := filepath.Join(settledDir(t), "state.json")
+	path := filepath.Join(t.TempDir(), "state.json")
 	os.WriteFile(path, []byte(`{"settings": {"theme": "Paper",
 		"spritesOff": ["towel", "42", "rocket", "Heart of Gold"],
 		"sprites": {"Heart of Gold": {"frames": [["aa"]]}, "rocket": {"frames": [["nn"], ["ff"]]}, "my rocket": {"frames": [["rr"]]}}}}`), 0o644)
-	set := newHub(map[string]string{}, path).Settings()
+	set := testHub(t, map[string]string{}, path).Settings()
 
 	var want []string
 	for _, s := range sprites {
@@ -139,7 +139,7 @@ func TestSavedSpritesSurviveBuiltIns(t *testing.T) {
 }
 
 func TestDeleteSpriteCustomOnly(t *testing.T) {
-	h := newHub(map[string]string{}, "")
+	h := testHub(t, map[string]string{}, "")
 	m := &mcpServer{hub: h}
 	h.UpdateSettings(func(s *Settings) {
 		s.Sprites = map[string]SpriteDef{"Arthur": {Frames: [][]string{{"#"}}}}
@@ -190,7 +190,7 @@ func TestSpriteOffPicksStayOn(t *testing.T) {
 }
 
 func TestSpriteFileTransfers(t *testing.T) {
-	src := &mcpServer{hub: newHub(map[string]string{}, filepath.Join(settledDir(t), "state.json"))}
+	src := &mcpServer{hub: testHub(t, map[string]string{}, filepath.Join(t.TempDir(), "state.json"))}
 	frames := []any{[]any{"  ##", " a  "}, []any{"  ++", " w  "}}
 	if _, err := src.call("save_sprite", map[string]any{"name": "Marvin", "still": float64(1), "frames": frames}); err != nil {
 		t.Fatal(err)
@@ -200,13 +200,13 @@ func TestSpriteFileTransfers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	path := filepath.Join(settledDir(t), "state.json")
-	dst := &mcpServer{hub: newHub(map[string]string{}, path)}
+	path := filepath.Join(t.TempDir(), "state.json")
+	dst := &mcpServer{hub: testHub(t, map[string]string{}, path)}
 	dst.hub.UpdateSettings(func(s *Settings) { s.SpritesOff = []string{"Marvin"} })
 	if _, err := dst.call("import_sprite", map[string]any{"sprite": file}); err != nil {
 		t.Fatal(err)
 	}
-	set := newHub(map[string]string{}, path).Settings()
+	set := testHub(t, map[string]string{}, path).Settings()
 	want, _ := spriteNamed(src.hub.Settings(), "Marvin")
 	got, ok := spriteNamed(set, "Marvin")
 	if !ok || got.frames != want.frames || got.still != want.still || !slices.Contains(spritesOn(set), "Marvin") {

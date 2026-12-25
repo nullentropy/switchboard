@@ -14,7 +14,7 @@ func fakeDispatcherHub(t *testing.T) (*Hub, string) {
 	launches := filepath.Join(t.TempDir(), "launches")
 	t.Setenv("SWITCHBOARD_FAKE_ARGS", launches)
 	self, _ := os.Executable()
-	h := newHub(map[string]string{"claude": self}, filepath.Join(settledDir(t), "state.json"))
+	h := testHub(t, map[string]string{"claude": self}, filepath.Join(t.TempDir(), "state.json"))
 	h.Dispatcher.Meta.Cwd = t.TempDir()
 	t.Cleanup(h.StopAll)
 	return h, launches
@@ -49,20 +49,20 @@ func dispatcherTurn(t *testing.T, d *Agent, text string) {
 }
 
 func TestDispatcherModelPersists(t *testing.T) {
-	path := filepath.Join(settledDir(t), "state.json")
-	h := newHub(nil, path)
+	path := filepath.Join(t.TempDir(), "state.json")
+	h := testHub(t, nil, path)
 	h.SetDispatcherModel("heart-of-gold")
-	if got := newHub(nil, path).Dispatcher.Snapshot().Meta.Model; got != "heart-of-gold" {
+	if got := testHub(t, nil, path).Dispatcher.Snapshot().Meta.Model; got != "heart-of-gold" {
 		t.Fatalf("after a restart the dispatcher model is %q, want heart-of-gold", got)
 	}
 	h.SetDispatcherModel("")
-	if got := newHub(nil, path).Dispatcher.Snapshot().Meta.Model; got != "" {
+	if got := testHub(t, nil, path).Dispatcher.Snapshot().Meta.Model; got != "" {
 		t.Fatalf("after choosing Default and restarting the dispatcher model is %q, want the CLI default", got)
 	}
 }
 
 func TestSettingsOffersClaudeModels(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	h.claudeModels = []string{"deep-thought", "heart-of-gold"}
 	h.settings.Provider = "codex"
 

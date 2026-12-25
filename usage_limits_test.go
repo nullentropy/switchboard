@@ -10,7 +10,7 @@ import (
 
 func TestListHostsUsageOrUnknown(t *testing.T) {
 	self, _ := os.Executable()
-	h := newHub(map[string]string{"claude": self}, "")
+	h := testHub(t, map[string]string{"claude": self}, "")
 	h.UpdateSettings(func(s *Settings) {
 		s.Accounts = []Account{{Name: "work", Env: map[string]string{"CLAUDE_CONFIG_DIR": "~/.claude-work"}}}
 	})
@@ -36,11 +36,11 @@ func TestListHostsUsageOrUnknown(t *testing.T) {
 }
 
 func TestUsageReadingsSurviveARestart(t *testing.T) {
-	state := filepath.Join(settledDir(t), "state.json")
-	h := newHub(nil, state)
+	state := filepath.Join(t.TempDir(), "state.json")
+	h := testHub(t, nil, state)
 	h.setLimits("codex", func(l *Limits) { l.Week, l.HasWeek = 55, true })
 	h.save()
-	if l := newHub(nil, state).Limits()["codex"]; !l.HasWeek || l.Week != 55 || l.Read.IsZero() {
+	if l := testHub(t, nil, state).Limits()["codex"]; !l.HasWeek || l.Week != 55 || l.Read.IsZero() {
 		t.Fatalf("after a restart %+v", l)
 	}
 }
@@ -62,7 +62,7 @@ done
 	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	h := newHub(map[string]string{"codex": fake}, "")
+	h := testHub(t, map[string]string{"codex": fake}, "")
 	h.readCodexLimits("")
 	l, ok := h.Limits()["codex"]
 	if !ok || l.Five != 42 || l.Week != 7 {

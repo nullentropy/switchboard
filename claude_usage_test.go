@@ -37,7 +37,7 @@ func guideClaude(t *testing.T) *Hub {
 	if err := os.WriteFile(fake, []byte(fakeClaudeUsage), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return newHub(map[string]string{"claude": fake}, "")
+	return testHub(t, map[string]string{"claude": fake}, "")
 }
 
 func listedAccount(t *testing.T, h *Hub, name string) map[string]any {
@@ -114,7 +114,7 @@ func TestAddingAnAccountReadsItsUsage(t *testing.T) {
 }
 
 func TestFailedReadKeepsReading(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	key := accountKey(Meta{Provider: "claude", Account: "marvin"})
 	h.UpdateSettings(func(s *Settings) {
 		s.Accounts = []Account{{Name: "marvin", Env: map[string]string{"CLAUDE_CONFIG_DIR": "/tmp/paranoid"}}}
@@ -138,7 +138,7 @@ func TestFailedReadKeepsReading(t *testing.T) {
 }
 
 func TestUsageReadAtNextReset(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	h.usage.watching.Store(true)
 	t.Cleanup(func() {
 		h.mu.Lock()

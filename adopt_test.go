@@ -19,7 +19,7 @@ import (
 )
 
 func TestAdoptedCodexGetsEarlierTurns(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	a := wallSession(t, h, Meta{Title: "codex", Provider: "codex", Cwd: t.TempDir()})
 	lines := []hostd.LogLine{
 		{Seq: 1, In: true, Data: []byte(`{"id":1,"method":"initialize","params":{}}`)},
@@ -35,7 +35,7 @@ func TestAdoptedCodexGetsEarlierTurns(t *testing.T) {
 }
 
 func TestChangesKeepResultHostAway(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	a := wallSession(t, h, Meta{Title: "far", Cwd: "/srv/app", Host: "gone-host"})
 	holdChanges(a, &changeState{have: true, c: changes{on: "gone-host", files: []repo.FileDiff{{Path: "a.go"}}}})
 	t.Cleanup(func() { h.forgetChanges(a) })
@@ -75,7 +75,7 @@ func TestIdleMessageGoesOnReconnect(t *testing.T) {
 	sh := &switchHost{name: "flaky", st: host.Unreachable}
 	hosts.put(sh)
 	t.Cleanup(func() { hosts.drop("flaky") })
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	h.UpdateSettings(func(s *Settings) {
 		s.Hosts = []HostConfig{{Name: "flaky", Kind: "ssh", Target: "x", Accounts: []Account{{Name: "fake", Env: map[string]string{"PATH": bin + ":/usr/bin:/bin"}}}}}
 	})
@@ -100,7 +100,7 @@ func TestIdleMessageGoesOnReconnect(t *testing.T) {
 }
 
 func TestAdoptedGeminiRebuildsHistory(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	a := wallSession(t, h, Meta{Title: "gem", Provider: "gemini", Cwd: t.TempDir()})
 	d := a.drv.(*driver.Gemini)
 	lines := []hostd.LogLine{
@@ -137,7 +137,7 @@ func TestAdoptedGeminiRebuildsHistory(t *testing.T) {
 func TestRemoteRemoveDropsTranscript(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", "")
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	a := wallSession(t, h, Meta{Title: "far", Cwd: "/srv/app", Host: "gone-host"})
 	c := transcriptCache(a.Meta)
 	_ = os.MkdirAll(filepath.Dir(c), 0o700)
@@ -149,7 +149,7 @@ func TestRemoteRemoveDropsTranscript(t *testing.T) {
 }
 
 func TestLinkDropInterruptsBackground(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	for _, tc := range []struct {
 		before State
 		want   State
@@ -181,7 +181,7 @@ func TestHostSymlinkNeedsApproval(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(known, "link")); err != nil {
 		t.Fatal(err)
 	}
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	h.UpdateSettings(func(s *Settings) {
 		s.Hosts = []HostConfig{{Name: "linked", Kind: "ssh", Target: "x", Repos: []RepoMap{{Local: "/l", Remote: known}}}}
 	})
@@ -199,12 +199,12 @@ func TestHostSymlinkNeedsApproval(t *testing.T) {
 }
 
 func TestRemovedCleanupSurvivesQuit(t *testing.T) {
-	state := filepath.Join(settledDir(t), "state.json")
-	h := newHub(nil, state)
+	state := filepath.Join(t.TempDir(), "state.json")
+	h := testHub(t, nil, state)
 	a := wallSession(t, h, Meta{Title: "far", Cwd: "/srv/app/wt", Repo: "/srv/app", Worktree: "/srv/app/wt", WorkBranch: "switchboard/x", Host: "gone-host"})
 	h.Remove(a, true)
 	h.save()
-	h2 := newHub(nil, state)
+	h2 := testHub(t, nil, state)
 	h2.mu.Lock()
 	n := len(h2.cleanups)
 	h2.mu.Unlock()
@@ -217,7 +217,7 @@ func TestConnectedHostRunsQueuedWork(t *testing.T) {
 	sh := &switchHost{name: "near", st: host.Connected}
 	hosts.put(sh)
 	t.Cleanup(func() { hosts.drop("near") })
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	ran := make(chan struct{})
 	h.queueOnHost("near", func() { close(ran) })
 	select {
@@ -228,7 +228,7 @@ func TestConnectedHostRunsQueuedWork(t *testing.T) {
 }
 
 func TestAdoptAfterStopStaysStopped(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	a := wallSession(t, h, Meta{Title: "far", Cwd: "/srv/app", Host: "away", HostProc: "b:p1"})
 	a.Stop()
 	p := driver.NewProc(a, "", "", 0)
@@ -244,7 +244,7 @@ func TestUnreachableCleanupIsKept(t *testing.T) {
 	away := hostd.NewHost("gone-away", &switchHost{name: "gone-away", st: host.Unreachable}, "", nil)
 	hosts.put(away)
 	t.Cleanup(func() { hosts.drop("gone-away") })
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	h.queueCleanupLoaded(pendingCleanup{Meta: Meta{ID: "s1", Host: "gone-away"}, Proc: "b:p1"})
 	h.flushHostQueue("gone-away")
 	time.Sleep(500 * time.Millisecond)
@@ -257,7 +257,7 @@ func TestUnreachableCleanupIsKept(t *testing.T) {
 }
 
 func TestAdoptedLogTracksBackground(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	a := wallSession(t, h, Meta{Title: "far", Cwd: "/srv/app", Host: "away"})
 	a.mu.Lock()
 	a.replaying, a.liveReplay = true, true
@@ -273,7 +273,7 @@ func TestAdoptedLogTracksBackground(t *testing.T) {
 }
 
 func TestQuietHelperEndIsNotCrash(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	for _, tc := range []struct {
 		before State
 		want   State
@@ -297,7 +297,7 @@ func TestQuietHelperEndIsNotCrash(t *testing.T) {
 }
 
 func TestQuitBeforeHostKeepsHelpers(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	h.UpdateSettings(func(s *Settings) { s.Hosts = []HostConfig{{Name: "notyet", Kind: "ssh", Target: "x"}} })
 	a := wallSession(t, h, Meta{Title: "far", Cwd: "/srv", Host: "notyet", HostProc: "b:p1"})
 	h.StopAll()
@@ -318,7 +318,7 @@ func TestConcurrentAdoptsShareConn(t *testing.T) {
 		return hostd.NewHost(cur.Name(), &host.Local{}, build, nil), nil
 	}
 	t.Cleanup(func() { dialOldHelper = old })
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	cur := hostd.NewHost("twice", &host.Local{}, "", nil)
 	got := make(chan *hostd.Host, 2)
 	for range 2 {
@@ -343,7 +343,7 @@ func TestStoppedStaysStoppedOnReturn(t *testing.T) {
 	sh := &switchHost{name: "flaky2", st: host.Connected}
 	hosts.put(sh)
 	t.Cleanup(func() { hosts.drop("flaky2") })
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	h.UpdateSettings(func(s *Settings) {
 		s.Hosts = []HostConfig{{Name: "flaky2", Kind: "ssh", Target: "x", Accounts: []Account{{Name: "fake", Env: map[string]string{"PATH": bin + ":/usr/bin:/bin"}}}}}
 	})

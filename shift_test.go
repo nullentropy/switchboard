@@ -60,7 +60,7 @@ func shiftedGuide(t *testing.T) (*Hub, *Agent, string) {
 		}
 	}
 	write(guideFile(0, false, false))
-	h := newHub(map[string]string{"claude": "/usr/bin/false"}, filepath.Join(settledDir(t), "state.json"))
+	h := testHub(t, map[string]string{"claude": "/usr/bin/false"}, filepath.Join(t.TempDir(), "state.json"))
 	zaphod := wallSession(t, h, Meta{Title: "Zaphod", Cwd: dir, Repo: dir})
 	zaphod.Meta.Checkpoints = []string{mustCheckpoint(t, dir, zaphod.Meta.ID)}
 	var header []repo.DiffLine
@@ -208,7 +208,7 @@ func TestTalkOnHunkPastRows(t *testing.T) {
 	dir := testRepo(t)
 	os.MkdirAll(filepath.Join(dir, "guide"), 0o755)
 	os.WriteFile(filepath.Join(dir, guidePath), []byte(guideFile(0, false, false)), 0o644)
-	h := newHub(map[string]string{"claude": "/usr/bin/false"}, filepath.Join(settledDir(t), "state.json"))
+	h := testHub(t, map[string]string{"claude": "/usr/bin/false"}, filepath.Join(t.TempDir(), "state.json"))
 	zaphod := wallSession(t, h, Meta{Title: "Zaphod", Cwd: dir, Repo: dir})
 	zaphod.Meta.Checkpoints = []string{mustCheckpoint(t, dir, zaphod.Meta.ID)}
 	header := []any{" entry 1: Mostly harmless."}

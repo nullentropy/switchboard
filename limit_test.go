@@ -113,7 +113,7 @@ func TestClaudeLimitWaitsAndResumes(t *testing.T) {
 }
 
 func TestEarliestDueResumesFirst(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	now := time.Now()
 	mk := func(st State, at time.Time) *Agent {
 		a, _ := h.New(Meta{Cwd: t.TempDir(), Mode: "default"}, false)

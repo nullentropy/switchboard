@@ -40,7 +40,7 @@ func TestPRSummaryContents(t *testing.T) {
 }
 
 func TestDispatcherFetchesPRSummary(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	wallSession(t, h, Meta{Title: "Zaphod", Cwd: t.TempDir(), Goal: "Steal the Heart of Gold", Cost: costOf(1)})
 	out, err := (&mcpServer{hub: h}).call("session_summary", map[string]any{"session": "Zaphod"})
 	if err != nil || !strings.Contains(out, "Steal the Heart of Gold") {

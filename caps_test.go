@@ -114,7 +114,7 @@ func writePolicy(t *testing.T, repo, body string) {
 
 func TestRepoPolicyOnlyTightens(t *testing.T) {
 	repo := testRepo(t)
-	h := newHub(map[string]string{}, "")
+	h := testHub(t, map[string]string{}, "")
 	h.settings.SessionCap, h.settings.GoalCapUSD = 2, 20
 	wallSession(t, h, Meta{Title: "Slartibartfast", Cwd: repo, Repo: repoRoot("", repo), Goal: "Build Earth"})
 
@@ -173,7 +173,7 @@ func TestRepoPolicyHoldsDispatcher(t *testing.T) {
 func TestRepoPolicyRefusesOwnMode(t *testing.T) {
 	repo := testRepo(t)
 	writePolicy(t, repo, `{"allowedModes": ["plan"]}`)
-	h := newHub(map[string]string{}, "")
+	h := testHub(t, map[string]string{}, "")
 	if _, err := h.New(Meta{Title: "Vogon", Cwd: repo, Mode: "acceptEdits"}, false); err == nil {
 		t.Fatal("a forbidden mode started a session")
 	}
@@ -193,7 +193,7 @@ func TestGoalDollarCapRefusesCloud(t *testing.T) {
 }
 
 func TestAwayHostModeChangeChecked(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	for _, m := range []Meta{
 		{Title: "no repo", Cwd: "/srv/app", Host: "gone-policy"},
 		{Title: "repo", Cwd: "/srv/app", Repo: "/srv/app", Host: "gone-policy"},
@@ -227,7 +227,7 @@ func TestUnreadableRepoCapHolds(t *testing.T) {
 	away := true
 	hosts.put(policyHost{missingHost{name: "far"}, &away})
 	t.Cleanup(func() { relaunchDrop("far") })
-	h := newHub(map[string]string{}, "")
+	h := testHub(t, map[string]string{}, "")
 	root := "/srv/r-" + driver.NewID()[:8]
 	if why := h.slotFor("far", root); why == "" {
 		t.Fatal("a repo whose policy cannot be read gave a slot")
@@ -242,7 +242,7 @@ func TestUnreadableGoalCapRefuses(t *testing.T) {
 	away := true
 	hosts.put(policyHost{missingHost{name: "far"}, &away})
 	t.Cleanup(func() { relaunchDrop("far") })
-	h := newHub(map[string]string{}, "")
+	h := testHub(t, map[string]string{}, "")
 	root := "/srv/r-" + driver.NewID()[:8]
 	if capped, why := h.goalCapped("Build Earth", repoAt{"far", root}); !capped || !strings.Contains(why, "cannot be read") {
 		t.Fatalf("capped %v %q", capped, why)
@@ -254,7 +254,7 @@ func TestUnreadableGoalCapRefuses(t *testing.T) {
 }
 
 func TestDeletedHostGoalNotRefused(t *testing.T) {
-	h := newHub(map[string]string{}, "")
+	h := testHub(t, map[string]string{}, "")
 	if capped, why := h.goalCapped("Build Earth", repoAt{"deleted-" + driver.NewID()[:6], "/srv/r"}); capped {
 		t.Fatalf("refused for a host that does not exist: %s", why)
 	}

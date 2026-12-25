@@ -99,7 +99,7 @@ func endTurn(a *Agent) { a.Event(func() bool { a.TurnEnd(""); return true }) }
 
 func stubAgent(t *testing.T) (*Agent, *stubDriver) {
 	t.Helper()
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	a, _ := h.New(Meta{Cwd: t.TempDir(), Mode: "default"}, false)
 	d := &stubDriver{}
 	a.drv = d
@@ -290,7 +290,7 @@ func TestDispatcherQueuedIsMarked(t *testing.T) {
 }
 
 func TestMessageAfterStopWaitsForExit(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	a := wallSession(t, h, Meta{Title: "Marvin", Cwd: t.TempDir()})
 	d := &stubDriver{}
 	a.drv = d
@@ -319,7 +319,7 @@ func TestMessageAfterStopWaitsForExit(t *testing.T) {
 }
 
 func TestStopDropsEarlierQueue(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	a := wallSession(t, h, Meta{Title: "Marvin", Cwd: t.TempDir()})
 	d := &stubDriver{}
 	a.drv = d

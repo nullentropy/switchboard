@@ -44,7 +44,7 @@ func mcpConfigFile(t *testing.T, args []string) (string, string) {
 }
 
 func TestToolURLsStayOutOfArgv(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	arthur := wallSession(t, h, Meta{Title: "Arthur Dent", Cwd: t.TempDir()})
 	m := &mcpServer{hub: h, base: "http://x/mcp/", disp: "disp", tokens: map[string]*Agent{}, byAgent: map[*Agent]string{}}
 	h.mcp = m
@@ -67,7 +67,7 @@ func TestToolURLsStayOutOfArgv(t *testing.T) {
 }
 
 func TestLaunchTokenRotates(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	ford := wallSession(t, h, Meta{Title: "Ford Prefect", Cwd: t.TempDir()})
 	m := &mcpServer{hub: h, base: "http://x/mcp/", disp: "disp", tokens: map[string]*Agent{}, byAgent: map[*Agent]string{}}
 	h.mcp = m

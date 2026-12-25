@@ -18,7 +18,7 @@ func scriptHub(t *testing.T, init string) (*Hub, *scriptHost) {
 			t.Fatal(err)
 		}
 	}
-	h := newHub(nil, filepath.Join(dir, "state.json"))
+	h := testHub(t, nil, filepath.Join(dir, "state.json"))
 	sh := h.scripts
 	sh.start()
 	if _, ok := scriptWaitFor(sh, func() bool { return true }); !ok {

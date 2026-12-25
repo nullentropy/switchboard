@@ -5,28 +5,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
-
-func settledDir(t *testing.T) string {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "sbtest-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		for i := 0; i < 50 && os.RemoveAll(dir) != nil; i++ {
-			time.Sleep(100 * time.Millisecond)
-		}
-		time.Sleep(200 * time.Millisecond)
-		_ = os.RemoveAll(dir)
-	})
-	return dir
-}
 
 func testRepo(t *testing.T) string {
 	t.Helper()
-	dir := settledDir(t)
+	dir := t.TempDir()
 	run := func(args ...string) {
 		if _, err := git(dir, []string{"GIT_AUTHOR_NAME=Arthur Dent", "GIT_AUTHOR_EMAIL=arthur@example.example",
 			"GIT_COMMITTER_NAME=Arthur Dent", "GIT_COMMITTER_EMAIL=arthur@example.example"}, args...); err != nil {
@@ -138,7 +121,7 @@ func TestIgnoredFilesNamedLeftovers(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, ".git", "info", "exclude"), []byte(".env\nbabel-fish/\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cwd, branch, err := addWorktree("", dir, settledDir(t), "deep-thought")
+	cwd, branch, err := addWorktree("", dir, t.TempDir(), "deep-thought")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,9 +145,9 @@ func TestIgnoredFilesNamedLeftovers(t *testing.T) {
 
 func TestSetupGate(t *testing.T) {
 	h, record := fakeAgentHub(t, "claude")
-	t.Setenv("HOME", settledDir(t))
+	t.Setenv("HOME", t.TempDir())
 	repo := testRepo(t)
-	gate := filepath.Join(settledDir(t), "gate")
+	gate := filepath.Join(t.TempDir(), "gate")
 	os.WriteFile(filepath.Join(repo, ".switchboard.json"), []byte(`{"worktree": {"setup": "while [ ! -f '`+gate+`' ]; do sleep 0.05; done; echo boom; exit 1"}}`), 0o644)
 	a, err := h.New(Meta{Title: "Ford", Cwd: repo, Mode: "default"}, true)
 	if err != nil {
@@ -202,4 +185,11 @@ func TestSetupGate(t *testing.T) {
 func addWorktree(on, dir, home, name string) (path, branch string, err error) {
 	a, err := opsOn(on).AddWorktree(dir, home, name, "")
 	return a.Path, a.Branch, err
+}
+
+func testHub(t testing.TB, bins map[string]string, path string) *Hub {
+	t.Helper()
+	h := newHub(bins, path)
+	t.Cleanup(h.Close)
+	return h
 }

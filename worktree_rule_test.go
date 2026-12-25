@@ -17,7 +17,7 @@ func TestWorktreeRule(t *testing.T) {
 		{"always", "whenBusy", false, false},
 	} {
 		repo := testRepo(t)
-		h := newHub(map[string]string{}, "")
+		h := testHub(t, map[string]string{}, "")
 		h.settings.Worktrees = c.global
 		if c.repo != "" {
 			writePolicy(t, repo, `{"worktree": {"use": "`+c.repo+`"}}`)
@@ -32,7 +32,7 @@ func TestWorktreeRule(t *testing.T) {
 }
 
 func TestWorktreeOutsideRepo(t *testing.T) {
-	h := newHub(map[string]string{}, "")
+	h := testHub(t, map[string]string{}, "")
 	h.settings.Worktrees = "always"
 	if got, err := h.wantsWorktree("", t.TempDir()); got || err != nil {
 		t.Fatal(got, err)
@@ -42,7 +42,7 @@ func TestWorktreeOutsideRepo(t *testing.T) {
 func TestWorktreeBadRule(t *testing.T) {
 	repo := testRepo(t)
 	writePolicy(t, repo, `{"worktree": {"use": "sometimes"}}`)
-	if _, err := newHub(map[string]string{}, "").wantsWorktree("", repo); err == nil {
+	if _, err := testHub(t, map[string]string{}, "").wantsWorktree("", repo); err == nil {
 		t.Fatal("no error")
 	}
 }

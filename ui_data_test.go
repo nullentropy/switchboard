@@ -21,7 +21,7 @@ func uiFixture(t *testing.T) (*Hub, time.Time) {
 	uiLoadRead = func() sys.Load { return sys.Load{Load1: 7.5, Load5: 4, Cores: 10, MemFree: 42} }
 	uiLoadAt = time.Time{}
 	t.Cleanup(func() { uiLoadRead = sys.ReadLoad; uiLoadAt = time.Time{} })
-	return newHub(map[string]string{}, filepath.Join(settledDir(t), "state.json")), now
+	return testHub(t, map[string]string{}, filepath.Join(t.TempDir(), "state.json")), now
 }
 
 func uiSet(a *Agent, st State, cost float64) *Agent {

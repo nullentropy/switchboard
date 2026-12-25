@@ -210,7 +210,7 @@ func listRows(t *testing.T, m *mcpServer, args map[string]any) []string {
 }
 
 func TestListSessionsHidesDoneGoals(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	m := &mcpServer{hub: h}
 	heart, vogon := t.TempDir(), t.TempDir()
 	wallSession(t, h, Meta{Title: "Arthur Dent", Goal: "Find the Question", Cwd: heart})
@@ -291,7 +291,7 @@ func sessionWrites(t *testing.T, a *Agent, dir string, files map[string]string) 
 
 func TestChangesCommittedOnSharedTree(t *testing.T) {
 	dir := testRepo(t)
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	a, err := h.New(Meta{Title: "Deep Thought", Cwd: dir, Mode: "default"}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -328,11 +328,11 @@ func TestChangesCommittedOnSharedTree(t *testing.T) {
 
 func TestWorktreeChangesWaitForMerge(t *testing.T) {
 	dir := testRepo(t)
-	cwd, branch, err := addWorktree("", dir, settledDir(t), "Trillian")
+	cwd, branch, err := addWorktree("", dir, t.TempDir(), "Trillian")
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	a := wallSession(t, h, Meta{Title: "Trillian", Cwd: cwd, Repo: repoRoot("", dir), Worktree: cwd, WorkBranch: branch, Mode: "default"})
 	a.drv = &stubDriver{}
 	m := &mcpServer{hub: h}

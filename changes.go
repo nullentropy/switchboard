@@ -156,9 +156,14 @@ func (h *Hub) refreshChanges(a *Agent) {
 		h.changes.mu.Unlock()
 		return
 	}
+	if !h.chores.enter() {
+		h.changes.mu.Unlock()
+		return
+	}
 	st.running = true
 	h.changes.mu.Unlock()
 	go func() {
+		defer h.chores.leave()
 		for {
 			c := h.computeFor(a)
 			h.changes.mu.Lock()

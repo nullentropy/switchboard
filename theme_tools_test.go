@@ -16,8 +16,8 @@ func TestDispatcherSavesTheme(t *testing.T) {
 			}
 		}
 	}
-	path := filepath.Join(settledDir(t), "state.json")
-	h := newHub(map[string]string{}, path)
+	path := filepath.Join(t.TempDir(), "state.json")
+	h := testHub(t, map[string]string{}, path)
 	m := &mcpServer{hub: h}
 
 	if _, err := m.call("save_theme", map[string]any{"name": "Paper", "colors": map[string]any{}}); err == nil {
@@ -33,7 +33,7 @@ func TestDispatcherSavesTheme(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal(err)
 	}
-	set := newHub(map[string]string{}, path).Settings()
+	set := testHub(t, map[string]string{}, path).Settings()
 	got := themeTokens(set, set.Theme)
 	if set.Theme != "Magrathea" || got["bg"] != "#002b36" || got["ink"] != themes["Paper"]["ink"] {
 		t.Fatalf("after restart theme %s bg %s ink %s", set.Theme, got["bg"], got["ink"])
@@ -41,7 +41,7 @@ func TestDispatcherSavesTheme(t *testing.T) {
 }
 
 func TestThemeFileTransfers(t *testing.T) {
-	src := &mcpServer{hub: newHub(map[string]string{}, filepath.Join(settledDir(t), "state.json"))}
+	src := &mcpServer{hub: testHub(t, map[string]string{}, filepath.Join(t.TempDir(), "state.json"))}
 	if _, err := src.call("save_theme", map[string]any{"name": "Magrathea", "base": "Amber", "colors": map[string]any{"bg": "#002b36", "hover": "#ffffff20"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -50,13 +50,13 @@ func TestThemeFileTransfers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	path := filepath.Join(settledDir(t), "state.json")
-	dst := &mcpServer{hub: newHub(map[string]string{}, path)}
+	path := filepath.Join(t.TempDir(), "state.json")
+	dst := &mcpServer{hub: testHub(t, map[string]string{}, path)}
 	if _, err := dst.call("import_theme", map[string]any{"theme": file}); err != nil {
 		t.Fatal(err)
 	}
 	want := themeTokens(src.hub.Settings(), "Magrathea")
-	set := newHub(map[string]string{}, path).Settings()
+	set := testHub(t, map[string]string{}, path).Settings()
 	got := themeTokens(set, "Magrathea")
 	if set.Theme != "Magrathea" || len(got) != len(tokenRoles) {
 		t.Fatalf("imported theme %s with %d tokens", set.Theme, len(got))

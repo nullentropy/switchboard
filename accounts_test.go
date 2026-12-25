@@ -13,7 +13,7 @@ func TestClaudeHistoryFromAccountDir(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude-own"))
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	h.UpdateSettings(func(s *Settings) {
 		s.Accounts = []Account{{Name: "work", Env: map[string]string{"CLAUDE_CONFIG_DIR": "~/.claude-work"}}}
 	})
@@ -59,7 +59,7 @@ func TestAnAccountRefusesTokens(t *testing.T) {
 func TestAccountHomeFolderExpanded(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	h.UpdateSettings(func(s *Settings) {
 		s.Accounts = []Account{{Name: "work", Env: map[string]string{"CLAUDE_CONFIG_DIR": "~/.claude-work"}}}
 	})
@@ -108,7 +108,7 @@ func TestAccountEditorMakesEnvVars(t *testing.T) {
 
 func TestUsageSkipsUncoveredAgents(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	h.UpdateSettings(func(s *Settings) {
 		s.Accounts = []Account{{Name: "work2", Env: map[string]string{"CLAUDE_CONFIG_DIR": "~/.claude-work2"}}}
 	})

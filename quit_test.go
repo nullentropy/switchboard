@@ -65,7 +65,7 @@ func TestQuitMidTurnEndsCommands(t *testing.T) {
 		"sleep 600 &\necho $! > "+dir+"/tool\n"+
 		"perl -e 'use POSIX; POSIX::setsid(); $SIG{TERM} = \"IGNORE\"; exec @ARGV' sleep 601 &\necho $! > "+dir+"/detached\n"+
 		"echo $$ > "+dir+"/agent\ncat > /dev/null\nwait\n")
-	h := newHub(map[string]string{"claude": bin}, "")
+	h := testHub(t, map[string]string{"claude": bin}, "")
 	a, err := h.New(Meta{Cwd: dir, Mode: "default"}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func TestQuitMidTurnEndsCommands(t *testing.T) {
 func TestQuitEndsModelProbe(t *testing.T) {
 	dir := t.TempDir()
 	bin := writeFake(t, dir, "echo $$ > "+dir+"/probe\nexec sleep 600\n")
-	h := newHub(map[string]string{"claude": bin}, "")
+	h := testHub(t, map[string]string{"claude": bin}, "")
 	go h.loadClaudeModels()
 	probe := readPid(t, filepath.Join(dir, "probe"))
 	t.Cleanup(func() { _ = syscall.Kill(probe, syscall.SIGKILL) })
@@ -112,7 +112,7 @@ func TestQuitEndsModelProbe(t *testing.T) {
 }
 
 func TestQuitIdleIsImmediate(t *testing.T) {
-	h := newHub(map[string]string{"claude": "true"}, "")
+	h := testHub(t, map[string]string{"claude": "true"}, "")
 	start := time.Now()
 	h.StopAll()
 	if took := time.Since(start); took > 100*time.Millisecond {
@@ -166,7 +166,7 @@ func TestQuitSlowHostsTogether(t *testing.T) {
 	sh := &slowKillHost{switchHost{name: "magrathea", st: host.Connected}}
 	hosts.put(sh)
 	t.Cleanup(func() { hosts.drop("magrathea") })
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	pids := sleeperOn(t, h, "magrathea", "arthur", "ford", "trillian")
 
 	start := time.Now()
@@ -183,7 +183,7 @@ func TestQuitSlowHostsTogether(t *testing.T) {
 
 func TestStoppedBeforeQuitOnHost(t *testing.T) {
 	hh := localHelperHost(t, "heart-of-gold")
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	pids := sleeperOn(t, h, "heart-of-gold", "zaphod", "marvin")
 	waitFor(t, h.Agents()[0], "the session's helper process", func(s Snapshot) bool { return s.Meta.HostProc != "" })
 	waitFor(t, h.Agents()[1], "the session's helper process", func(s Snapshot) bool { return s.Meta.HostProc != "" })

@@ -12,8 +12,8 @@ import (
 )
 
 func TestRemoveGoalClearsSessions(t *testing.T) {
-	path := filepath.Join(settledDir(t), "state.json")
-	h := newHub(map[string]string{}, path)
+	path := filepath.Join(t.TempDir(), "state.json")
+	h := testHub(t, map[string]string{}, path)
 	arthur := wallSession(t, h, Meta{Title: "Arthur", Cwd: t.TempDir(), Goal: "Find the Question", Parent: "dispatcher"})
 	ford := wallSession(t, h, Meta{Title: "Ford", Cwd: t.TempDir(), Goal: "Find the Question"})
 	zaphod := wallSession(t, h, Meta{Title: "Zaphod", Cwd: t.TempDir(), Goal: "Steal the Heart of Gold"})
@@ -43,7 +43,7 @@ func TestRemoveGoalClearsSessions(t *testing.T) {
 func TestRemoveGoalWorktrees(t *testing.T) {
 	dir := testRepo(t)
 	home := t.TempDir()
-	h := newHub(map[string]string{}, filepath.Join(settledDir(t), "state.json"))
+	h := testHub(t, map[string]string{}, filepath.Join(t.TempDir(), "state.json"))
 	session := func(title, goal string) Meta {
 		cwd, branch, err := addWorktree("", dir, home, title)
 		if err != nil {
@@ -81,9 +81,9 @@ func TestRemoveGoalWorktrees(t *testing.T) {
 
 func TestDispRemoveGoalAllOrNone(t *testing.T) {
 	dir := testRepo(t)
-	h := newHub(map[string]string{}, filepath.Join(settledDir(t), "state.json"))
+	h := testHub(t, map[string]string{}, filepath.Join(t.TempDir(), "state.json"))
 	m := &mcpServer{hub: h}
-	cwd, branch, err := addWorktree("", dir, settledDir(t), "slartibartfast")
+	cwd, branch, err := addWorktree("", dir, t.TempDir(), "slartibartfast")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestDispRemoveGoalAllOrNone(t *testing.T) {
 
 func TestDoneGoalsSortNewestFirst(t *testing.T) {
 	now := time.Now()
-	h := newHub(map[string]string{}, "")
+	h := testHub(t, map[string]string{}, "")
 	v := &View{hub: h, tiles: map[*Agent]*tile{}, body: caution.Panel()}
 	v.wall = caution.Scroll().Kids(v.buildWall(), keepHidden(v.wallHidden))
 	session := func(goal string, active time.Time) {
@@ -155,8 +155,8 @@ func TestDoneGoalsSortNewestFirst(t *testing.T) {
 }
 
 func TestReopenGoalClearsDoneTime(t *testing.T) {
-	path := filepath.Join(settledDir(t), "state.json")
-	h := newHub(map[string]string{}, path)
+	path := filepath.Join(t.TempDir(), "state.json")
+	h := testHub(t, map[string]string{}, path)
 	wallSession(t, h, Meta{Title: "Arthur", Cwd: t.TempDir(), Goal: "Find the Question"})
 
 	before := time.Now()
@@ -168,7 +168,7 @@ func TestReopenGoalClearsDoneTime(t *testing.T) {
 	if h.SetGoalDone("Find the Question", true, false) || !h.GoalDoneAt("Find the Question").Equal(first) {
 		t.Fatal("marking a done goal done again changed its time")
 	}
-	if at := newHub(map[string]string{}, path).GoalDoneAt("Find the Question"); !at.Equal(first) {
+	if at := testHub(t, map[string]string{}, path).GoalDoneAt("Find the Question"); !at.Equal(first) {
 		t.Fatalf("after a restart done at %v, want %v", at, first)
 	}
 
@@ -211,7 +211,7 @@ func TestChipsWrapWhenFull(t *testing.T) {
 }
 
 func TestDispKeepsGoalOnDownHost(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	m := &mcpServer{hub: h}
 	wallSession(t, h, Meta{Title: "Far", Cwd: "/srv/app", Host: "gone-box", Goal: "Away"})
 	if _, err := m.call("remove_goal", map[string]any{"goal": "Away"}); err == nil || !strings.Contains(err.Error(), "unreachable") {

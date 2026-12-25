@@ -40,7 +40,7 @@ func idleDispatcher(t *testing.T) (*Hub, *stubDriver) {
 	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
 	clock = func() time.Time { return now }
 	t.Cleanup(func() { clock = time.Now })
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	d := h.Dispatcher
 	drv := stubDispatcher(h)
 	d.Send("Plan the improbability drive")
@@ -148,7 +148,7 @@ func TestMessagesWaitForCompact(t *testing.T) {
 func TestReplayShowsCompactionAsANote(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	cwd := t.TempDir()
-	a := newAgent(newHub(nil, ""), Meta{ID: "cmp", Cwd: cwd})
+	a := newAgent(testHub(t, nil, ""), Meta{ID: "cmp", Cwd: cwd})
 	dir := claudeProjectDir(cwd)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)

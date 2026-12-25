@@ -12,6 +12,7 @@ import (
 	"switchboard/driver"
 	"switchboard/opmem"
 	"switchboard/platform"
+	"switchboard/repo"
 	"switchboard/widget"
 )
 
@@ -1381,6 +1382,14 @@ func (f *focusView) showStat(sh *shown, e Entry) {
 	sh.stat.SetSpans(append(statSpans(added, deleted), noteSpans(notes)...)...).Width(w)
 	sh.sum.Anchor(caution.A{Left: px(84), Right: px(60 + w + 10), CenterY: px(0)})
 	sh.hit.Tip("Show the change")
+}
+
+func diffTotals(ds []repo.FileDiff) (added, deleted int) {
+	for _, d := range ds {
+		added += d.Added
+		deleted += d.Deleted
+	}
+	return added, deleted
 }
 
 func (f *focusView) showDiff(sh *shown, e Entry) *diffView {

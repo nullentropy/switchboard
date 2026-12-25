@@ -31,8 +31,8 @@ func TestRestartKeepsLastStates(t *testing.T) {
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
 	self, _ := os.Executable()
 	bins := map[string]string{"claude": self}
-	path := filepath.Join(settledDir(t), "state.json")
-	h := newHub(bins, path)
+	path := filepath.Join(t.TempDir(), "state.json")
+	h := testHub(t, bins, path)
 	m := &mcpServer{hub: h}
 
 	arthur, _ := h.New(Meta{Title: "Arthur Dent", Cwd: t.TempDir(), Mode: "default"}, false)
@@ -63,7 +63,7 @@ func TestRestartKeepsLastStates(t *testing.T) {
 	waitFor(t, trillian, "process gone", func(Snapshot) bool { return !trillian.running() })
 	h.save()
 
-	h2 := newHub(bins, path)
+	h2 := testHub(t, bins, path)
 	for title, want := range map[string]State{
 		"Arthur Dent": Done, "Trillian": Done, "Ford Prefect": Interrupted,
 		"Marvin": Failed, "Zaphod Beeblebrox": Ended,
@@ -80,12 +80,12 @@ func TestRestartKeepsLastStates(t *testing.T) {
 }
 
 func TestOlderBuildSessionReady(t *testing.T) {
-	path := filepath.Join(settledDir(t), "state.json")
+	path := filepath.Join(t.TempDir(), "state.json")
 	old := `{"settings": {"theme": "Gruvbox"}, "sessions": [{"id": "42424242-0000-4000-8000-000000000042", "title": "Slartibartfast", "cwd": "` + t.TempDir() + `", "mode": "default", "launched": false}]}`
 	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	h := newHub(map[string]string{}, path)
+	h := testHub(t, map[string]string{}, path)
 	if s := byTitle(t, h, "Slartibartfast").Snapshot().State; s != Done {
 		t.Fatalf("an older build's session shows %s, want Ready", s)
 	}
@@ -98,8 +98,8 @@ func TestResumeContinuesInterrupted(t *testing.T) {
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
 	self, _ := os.Executable()
 	bins := map[string]string{"claude": self}
-	path := filepath.Join(settledDir(t), "state.json")
-	h := newHub(bins, path)
+	path := filepath.Join(t.TempDir(), "state.json")
+	h := testHub(t, bins, path)
 	for _, title := range []string{"Ford Prefect", "Deep Thought"} {
 		a, _ := h.New(Meta{Title: title, Cwd: t.TempDir(), Mode: "default"}, false)
 		setState(a, Working)
@@ -109,7 +109,7 @@ func TestResumeContinuesInterrupted(t *testing.T) {
 	h.StopAll()
 	h.save()
 
-	h2 := newHub(bins, path)
+	h2 := testHub(t, bins, path)
 	defer h2.StopAll()
 	list := h2.takeInterrupted()
 	var names []string
@@ -144,7 +144,7 @@ func TestResumeContinuesInterrupted(t *testing.T) {
 func TestDispMessagesInterrupted(t *testing.T) {
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
 	self, _ := os.Executable()
-	h := newHub(map[string]string{"claude": self}, "")
+	h := testHub(t, map[string]string{"claude": self}, "")
 	defer h.StopAll()
 	a := wallSession(t, h, Meta{Title: "Eddie", Cwd: t.TempDir(), Mode: "default"})
 	a.State = Interrupted
@@ -166,8 +166,8 @@ func TestCostSurvivesRestartResume(t *testing.T) {
 	t.Setenv("SWITCHBOARD_FAKE", "claude")
 	self, _ := os.Executable()
 	bins := map[string]string{"claude": self}
-	path := filepath.Join(settledDir(t), "state.json")
-	h := newHub(bins, path)
+	path := filepath.Join(t.TempDir(), "state.json")
+	h := testHub(t, bins, path)
 
 	zaphod, _ := h.New(Meta{Title: "Zaphod Beeblebrox", Cwd: t.TempDir(), Mode: "default"}, false)
 	if s := tea(t, zaphod); s.Cost != 0.25 {
@@ -178,7 +178,7 @@ func TestCostSurvivesRestartResume(t *testing.T) {
 	waitFor(t, zaphod, "process gone", func(Snapshot) bool { return !zaphod.running() })
 	h.save()
 
-	h2 := newHub(bins, path)
+	h2 := testHub(t, bins, path)
 	defer h2.StopAll()
 	if s := h2.Dispatcher.Snapshot(); s.Cost != 0.42 || s.CostUnknown {
 		t.Fatalf("dispatcher cost after restart %v (unknown %v), want 0.42", s.Cost, s.CostUnknown)
@@ -193,7 +193,7 @@ func TestCostSurvivesRestartResume(t *testing.T) {
 }
 
 func TestNoCostShowsNoAmount(t *testing.T) {
-	path := filepath.Join(settledDir(t), "state.json")
+	path := filepath.Join(t.TempDir(), "state.json")
 	session := func(id, title, provider string, launched bool) string {
 		return fmt.Sprintf(`{"id": "%s", "title": "%s", "provider": "%s", "cwd": "%s", "mode": "default", "goal": "Find the Question", "launched": %v}`, id, title, provider, t.TempDir(), launched)
 	}
@@ -204,7 +204,7 @@ func TestNoCostShowsNoAmount(t *testing.T) {
 	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	h := newHub(map[string]string{}, path)
+	h := testHub(t, map[string]string{}, path)
 	for title, unknown := range map[string]bool{"Deep Thought": true, "Eddie": false, "Hactar": true} {
 		if got := byTitle(t, h, title).Snapshot().CostUnknown; got != unknown {
 			t.Errorf("%s cost unknown %v, want %v", title, got, unknown)
@@ -240,7 +240,7 @@ func TestHistoryFollowsSymlinkFolder(t *testing.T) {
 	if err := os.Symlink(magrathea, heartOfGold); err != nil {
 		t.Fatal(err)
 	}
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	a := wallSession(t, h, Meta{Title: "Deep Thought", Cwd: heartOfGold})
 	dir := filepath.Join(home, ".claude", "projects", slugRE.ReplaceAllString(magrathea, "-"))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -258,7 +258,7 @@ func TestHistoryFollowsSymlinkFolder(t *testing.T) {
 
 func TestJoinedSendRestoreIndex(t *testing.T) {
 	dir := testRepo(t)
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	a, err := h.New(Meta{Cwd: dir, Repo: dir, Mode: "default"}, false)
 	if err != nil {
 		t.Fatal(err)

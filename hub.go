@@ -163,6 +163,7 @@ type Hub struct {
 	cleanups     []pendingCleanup
 	link         *installLink
 	saves        stateSaves
+	chores       chores
 	usage        usageReads
 	remote       remoteHosts
 }
@@ -174,6 +175,38 @@ type stateSaves struct {
 	err         string
 	off         bool
 	loadNote    string
+}
+
+type chores struct {
+	mu     sync.Mutex
+	wg     sync.WaitGroup
+	closed bool
+}
+
+func (w *chores) enter() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return false
+	}
+	w.wg.Add(1)
+	return true
+}
+
+func (w *chores) leave() { w.wg.Done() }
+
+func (h *Hub) Close() {
+	h.chores.mu.Lock()
+	h.chores.closed = true
+	h.chores.mu.Unlock()
+	h.saves.timerMu.Lock()
+	if h.saves.timer != nil {
+		h.saves.timer.Stop()
+		h.saves.timer = nil
+	}
+	h.saves.timerMu.Unlock()
+	h.loading.Wait()
+	h.chores.wg.Wait()
 }
 
 type usageReads struct {
@@ -437,6 +470,10 @@ func (h *Hub) New(m Meta, worktree bool) (*Agent, error) {
 }
 
 func (a *Agent) setUp() {
+	if !a.hub.chores.enter() {
+		return
+	}
+	defer a.hub.chores.leave()
 	m := a.meta()
 	in := repo.SetupIn{Repo: m.Repo, Top: m.Worktree, Copy: []string{".claude/settings.local.json"}}
 	var out repo.SetupOut

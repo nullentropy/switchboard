@@ -34,7 +34,7 @@ func cloudEntry(uuid, typ string, content any) map[string]any {
 }
 
 func TestCloudSessionReachesTile(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	h.Dispatcher.State = Working
 	a := wallSession(t, h, Meta{Title: "graph readers", Cwd: t.TempDir(), Parent: "dispatcher",
 		Cloud: &CloudRef{Kind: "claude", ID: "session_1", URL: "https://claude.ai/code/session_1", Status: "pending"}})
@@ -131,7 +131,7 @@ func TestCloudSessionReachesTile(t *testing.T) {
 }
 
 func TestCloudPromptWithoutTool(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	a := wallSession(t, h, Meta{Title: "up", Cwd: t.TempDir(), Cloud: &CloudRef{Kind: "claude", ID: "session_1", Status: "running"}})
 	s := &cloudSession{Status: "requires_action"}
 	s.Summary.NeedsAction = "Approve the network request"

@@ -20,7 +20,7 @@ func (*slowStat) Stat(context.Context, string) (host.FileInfo, error) {
 }
 
 func TestSendToUncheckableFolder(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	h.UpdateSettings(func(s *Settings) { s.Hosts = []HostConfig{{Name: "slow", Kind: "ssh", Target: "x"}} })
 	hosts.put(&slowStat{})
 	t.Cleanup(func() { hosts.drop("slow") })
@@ -55,7 +55,7 @@ func (*noInit) Run(context.Context, host.Cmd) (host.Result, error) {
 }
 
 func TestDetachedHeadSendNoBranch(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	h.UpdateSettings(func(s *Settings) { s.Hosts = []HostConfig{{Name: "noinit", Kind: "ssh", Target: "x"}} })
 	hosts.put(&noInit{})
 	t.Cleanup(func() { hosts.drop("noinit") })

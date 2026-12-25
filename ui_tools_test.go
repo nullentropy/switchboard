@@ -64,7 +64,7 @@ func TestSaveUIStoresAndSwitches(t *testing.T) {
 		t.Fatalf("stored %s: %v", raw, errs)
 	}
 
-	set := newHub(map[string]string{}, w.h.path).Settings()
+	set := testHub(t, map[string]string{}, w.h.path).Settings()
 	if set.Interface != "Heart of Gold" || set.Interfaces["Heart of Gold"] == nil {
 		t.Fatalf("after restart interface %q, saved %v", set.Interface, len(set.Interfaces))
 	}

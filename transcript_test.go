@@ -98,7 +98,7 @@ func decodedInFull(a *Agent, transcript string, until time.Time) {
 }
 
 func TestTranscriptReplay(t *testing.T) {
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	transcript := guideTranscript(t)
 	for _, until := range []time.Time{{}, time.Date(2042, 5, 11, 10, 0, 4, 0, time.UTC)} {
 		meta := Meta{ID: "deep-thought", Title: "Deep Thought", Cwd: "/heart-of-gold", Mode: "default"}
@@ -157,9 +157,10 @@ func savedSession(t *testing.T, transcript string) (state string, meta Meta) {
 		t.Fatal(err)
 	}
 	state = filepath.Join(t.TempDir(), "state.json")
-	h := newHub(nil, state)
+	h := testHub(t, nil, state)
 	a := wallSession(t, h, Meta{Title: "Deep Thought", Cwd: cwd, Mode: "default", Launched: true, Last: "done"})
 	h.saveNow()
+	h.Close()
 	dir := claudeProjectDirIn(filepath.Join(home, ".claude"), cwd)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -174,7 +175,7 @@ const answerLine = `{"type":"user","message":{"role":"user","content":"What is t
 
 func TestHistoryLoadsAfterStart(t *testing.T) {
 	state, _ := savedSession(t, answerLine)
-	h := newHub(nil, state)
+	h := testHub(t, nil, state)
 	a := byTitle(t, h, "Deep Thought")
 	h.loading.Wait()
 	if s := a.Snapshot(); !slices.Equal(userTexts(s), []string{"What is the answer?"}) || s.State != Done {
@@ -184,7 +185,7 @@ func TestHistoryLoadsAfterStart(t *testing.T) {
 
 func TestHistoryComesBeforeNewEntries(t *testing.T) {
 	_, meta := savedSession(t, answerLine)
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	a := newAgent(h, meta)
 	a.mu.Lock()
 	a.historyDue = true

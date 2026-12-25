@@ -13,7 +13,7 @@ func fakeAgentHub(t *testing.T, provider string) (*Hub, string) {
 	record := filepath.Join(t.TempDir(), "record")
 	t.Setenv("SWITCHBOARD_FAKE_ARGS", record)
 	self, _ := os.Executable()
-	return newHub(map[string]string{"claude": self, "codex": self, "gemini": self}, ""), record
+	return testHub(t, map[string]string{"claude": self, "codex": self, "gemini": self}, ""), record
 }
 
 func reported(effort string) func(Snapshot) bool {

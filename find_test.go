@@ -35,7 +35,7 @@ func TestFindMarks(t *testing.T) {
 
 func findIn3(t *testing.T, entries ...Entry) (*View, *Agent, *findBar) {
 	t.Helper()
-	h := newHub(nil, "")
+	h := testHub(t, nil, "")
 	a := wallSession(t, h, Meta{Title: "Deep Thought", Cwd: t.TempDir()})
 	for _, e := range entries {
 		a.mu.Lock()
