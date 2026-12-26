@@ -176,6 +176,33 @@ func (s Store) put(e Entry) (Entry, error) {
 	return e, nil
 }
 
+func (s Store) Import(e Entry) error {
+	mu.Lock()
+	defer mu.Unlock()
+	e.Body = strings.TrimSpace(e.Body)
+	switch {
+	case e.Body == "":
+		return errors.New("a memory entry needs text")
+	case e.Scope == Repo && e.Repo == "":
+		return errors.New("a repo entry needs a repo")
+	case e.Scope != Repo:
+		e.Scope, e.Repo = General, ""
+	}
+	p, err := s.entryPath(e.ID)
+	if err != nil {
+		return err
+	}
+	if old, err := s.Get(e.ID); err == nil {
+		e.Recalls = old.Recalls
+	}
+	e.Session = ""
+	if err := writeFile(p, formatEntry(e)); err != nil {
+		return err
+	}
+	changes.Add(1)
+	return nil
+}
+
 func (s Store) Delete(id string) error {
 	mu.Lock()
 	defer mu.Unlock()

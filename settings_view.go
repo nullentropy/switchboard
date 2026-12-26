@@ -114,6 +114,7 @@ type settingsView struct {
 	link          *installLink
 	linkPreviewed bool
 	tests         map[string]*hostTest
+	carry         setupCarry
 }
 
 type settingsPane struct {
@@ -404,6 +405,7 @@ func (p *settingsPane) general() {
 	u.ctl = caution.HStack().Gap(8).Align("center")
 	p.s.v.drawUpdateInline()
 	p.rowWith(rowText("Version", "Switchboard "+strings.TrimPrefix(version, "v")).Add(u.box), u.ctl)
+	p.moveSetup()
 }
 
 func appearanceShape(set Settings) string {
@@ -545,6 +547,10 @@ func (s *settingsView) importFile(data []byte) {
 	var keys map[string]json.RawMessage
 	if err := json.Unmarshal(data, &keys); err != nil {
 		s.noteShare("", fmt.Errorf("not a theme or animation file: %v", err))
+		return
+	}
+	if _, ok := keys["switchboard"]; ok {
+		s.openSetup(data)
 		return
 	}
 	_, frames := keys["frames"]
