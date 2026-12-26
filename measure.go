@@ -5,13 +5,18 @@ import (
 )
 
 func drawnW(s string, size float64, opts caution.TextOpts) float64 {
+	t := currentText()
+	scale := t.uiScale
+	if opts.Mono {
+		scale = t.monoScale
+	}
 	if opts.Family == "" {
-		opts.Family = "Inter"
+		opts.Family = t.ui
 		if opts.Mono {
-			opts.Family = "JetBrains Mono"
+			opts.Family = t.code
 		}
 	}
-	w, _ := caution.MeasureText(s, size, opts)
+	w, _ := caution.MeasureText(s, size*scale, opts)
 	return w
 }
 

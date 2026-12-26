@@ -45,8 +45,7 @@ func spanW(s caution.Span, size float64) float64 {
 	if s.Bold {
 		w = 700
 	}
-	n, _ := caution.MeasureText(s.Text, size, caution.TextOpts{Mono: s.Mono, Italic: s.Italic, Weight: w, Family: s.Font})
-	return n
+	return drawnW(s.Text, size, caution.TextOpts{Mono: s.Mono, Italic: s.Italic, Weight: w, Family: s.Font})
 }
 
 func spansW(spans []caution.Span, size float64) float64 {

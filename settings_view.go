@@ -458,6 +458,7 @@ func (p *settingsPane) appearance() {
 	p.row("Interface", interfaceHelp(), pickUI)
 	p.row("", "Go back to the built-in layout.",
 		caution.Button("Reset to Default").OnClick(func() { v.useUI("") }))
+	p.fonts()
 }
 
 func (p *settingsPane) shareTheme() {

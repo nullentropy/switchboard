@@ -13,6 +13,7 @@ import (
 func setupSample() Settings {
 	return Settings{
 		Theme:      "Dusk",
+		UIFont:     "Inter",
 		Themes:     map[string]map[string]string{"Dusk": {"bg": "#101010"}},
 		Sprites:    map[string]SpriteDef{"Blink": {Frames: [][]string{{"o"}}}},
 		Interfaces: map[string]json.RawMessage{"Tall": json.RawMessage(`{"kind":"column"}`)},
@@ -71,7 +72,7 @@ func TestSetupRoundTrip(t *testing.T) {
 	if len(plan) == 0 {
 		t.Fatal("empty plan")
 	}
-	if dst.Theme != "Dusk" || dst.Interface != "Tall" || dst.Model != "opus" ||
+	if dst.Theme != "Dusk" || dst.UIFont != "Inter" || dst.Interface != "Tall" || dst.Model != "opus" ||
 		!reflect.DeepEqual(dst.Keys, src.Keys) || !reflect.DeepEqual(dst.Sprites, src.Sprites) ||
 		!reflect.DeepEqual(dst.NotifyOff, src.NotifyOff) || dst.Themes["Mine"] == nil || dst.WindowW != 900 {
 		t.Fatalf("merged %+v", dst)

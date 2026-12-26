@@ -22,7 +22,7 @@ const (
 	grpAppearance = "Appearance"
 	grpAnimations = "Animations"
 	grpInterfaces = "Interfaces"
-	grpKeys       = "Shortcuts"
+	grpKeys       = "Fonts and shortcuts"
 	grpGeneral    = "General"
 	grpOperators  = "Operators"
 	grpScripts    = "Scripts"
@@ -60,6 +60,8 @@ type setupInterfaces struct {
 }
 
 type setupKeys struct {
+	UIFont    string              `json:"uiFont"`
+	CodeFont  string              `json:"codeFont"`
 	Shortcuts map[string][]string `json:"shortcuts,omitempty"`
 }
 
@@ -139,7 +141,7 @@ func buildSetup(set Settings, scripts map[string]string, memory func(id string) 
 	f.Appearance = &setupAppearance{Theme: set.Theme, Themes: maps.Clone(set.Themes), Looks: maps.Clone(set.ThemeLooks)}
 	f.Animations = &setupAnimations{Sprites: maps.Clone(set.Sprites), Off: slices.Clone(set.SpritesOff)}
 	f.Interfaces = &setupInterfaces{Current: set.Interface, Layouts: maps.Clone(set.Interfaces)}
-	f.Keys = &setupKeys{Shortcuts: maps.Clone(set.Keys)}
+	f.Keys = &setupKeys{UIFont: set.UIFont, CodeFont: set.CodeFont, Shortcuts: maps.Clone(set.Keys)}
 	g := setupGeneral{}.of(set)
 	f.General = &g
 	for _, o := range set.Operators {
@@ -278,6 +280,14 @@ func mergeSetup(s *Settings, f setupFile, on func(string) bool) (setupPlan, map[
 		}
 	}
 	if k := f.Keys; k != nil && on(grpKeys) {
+		if k.UIFont != s.UIFont {
+			p.add(grpKeys, "Interface font: %s", cmpOr(k.UIFont, "System"))
+			s.UIFont = k.UIFont
+		}
+		if k.CodeFont != s.CodeFont {
+			p.add(grpKeys, "Code font: %s", cmpOr(k.CodeFont, "System"))
+			s.CodeFont = k.CodeFont
+		}
 		s.Keys = maps.Clone(s.Keys)
 		titles := map[string]string{}
 		for _, a := range keyTable() {

@@ -57,9 +57,10 @@ func icon(glyph string, size float64, color string) *caution.LabelNode {
 }
 
 func textW(s string, size float64, mono bool) float64 {
-	per := size * 0.56
+	t := currentText()
+	per := size * 0.56 * t.uiScale
 	if mono {
-		per = size * 0.62
+		per = size * 0.62 * t.monoScale
 	}
 	return float64(len([]rune(expandTabs(s)))) * per
 }

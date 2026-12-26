@@ -27,6 +27,11 @@ import (
 
 type Settings struct {
 	Theme             string                       `json:"theme"`
+	UIFont            string                       `json:"uiFont,omitempty"`
+	CodeFont          string                       `json:"codeFont,omitempty"`
+	UIFontSize        int                          `json:"uiFontSize,omitempty"`
+	CodeFontSize      int                          `json:"codeFontSize,omitempty"`
+	Zoom              float64                      `json:"zoom,omitempty"`
 	Sounds            bool                         `json:"sounds"`
 	Mode              string                       `json:"mode"`
 	Model             string                       `json:"model"`

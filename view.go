@@ -329,6 +329,9 @@ func (v *View) menus() []caution.Menu {
 		{Title: "View", Items: []caution.MenuItem{
 			{Title: "Commands…", Shortcut: v.km().menuKey("palette"), OnPick: v.unlessTour(v.openPalette)},
 			{Title: "All Sessions", Shortcut: v.km().menuKey("all"), OnPick: v.unlessTour(v.closeFocus)},
+			{Title: "Zoom In", Shortcut: v.km().menuKey("zoomIn"), OnPick: func() { v.zoomBy(1) }},
+			{Title: "Zoom Out", Shortcut: v.km().menuKey("zoomOut"), OnPick: func() { v.zoomBy(-1) }},
+			{Title: "Actual Size", Shortcut: v.km().menuKey("zoomReset"), OnPick: func() { v.zoomBy(0) }},
 		}},
 		{Title: "Help", Items: []caution.MenuItem{
 			{Title: "Keyboard Shortcuts", OnPick: v.unlessTour(v.openShortcuts)},
@@ -356,7 +359,7 @@ func (v *View) build() *caution.PanelNode {
 		s.AddFont("Inter", interURI)
 		s.AddFont("JetBrains Mono", monoURI)
 		s.AddFont("Lucide", iconURI)
-		s.SetFonts("Inter", "JetBrains Mono")
+		v.applyFonts(v.set)
 		s.SetMenu(v.menus()...)
 		v.bindKeys()
 		v.bindScriptKeys()
@@ -924,10 +927,15 @@ func (v *View) settingsChanged() {
 	set := v.hub.Settings()
 	v.s.Update(func() {
 		themeChanged := set.Theme != v.set.Theme || !maps.Equal(themeTokens(set, set.Theme), themeTokens(v.set, set.Theme))
+		fontsChanged := textLook(set) != textLook(v.set)
 		keysChanged := !maps.EqualFunc(set.Keys, v.set.Keys, slices.Equal[[]string])
 		v.set = set
 		if keysChanged && !v.sample {
 			v.rebindKeys()
+		}
+		if fontsChanged && !v.sample {
+			v.applyFonts(set)
+			v.refitText()
 		}
 		v.drawUpdate()
 		v.syncOperatorUI()
