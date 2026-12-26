@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.40.0
+
+- Added font support and shortcuts for zoom in/out
+- Added support for custom shortcuts
+- Added transcript exports
+- Added searching through all sessions
+- Added a review screen and moved the ask/etc diff bits there (mod+r)
+- Various small fixes
+
 ## 0.39.0
 
 - Perf should be better now
