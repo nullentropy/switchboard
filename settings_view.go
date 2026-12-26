@@ -48,6 +48,7 @@ var settingsTabs = []settingsTab{
 	{"Hosts", icServer},
 	{"Operators", icHeadset},
 	{"Scripts", icSparkles},
+	{"Shortcuts", icKeys},
 }
 
 func (p *settingsPane) build(tab string) {
@@ -66,6 +67,8 @@ func (p *settingsPane) build(tab string) {
 		p.operators()
 	case "Scripts":
 		p.scripts()
+	case "Shortcuts":
+		p.shortcuts()
 	}
 }
 
@@ -83,6 +86,8 @@ func paneShape(v *View, tab string, set Settings) string {
 		return operatorsShape(set)
 	case "Scripts":
 		return scriptsShape(v, set)
+	case "Shortcuts":
+		return shortcutsShape(v)
 	}
 	return ""
 }
@@ -114,6 +119,7 @@ type settingsView struct {
 	link          *installLink
 	linkPreviewed bool
 	tests         map[string]*hostTest
+	capCancel     func()
 	carry         setupCarry
 }
 
@@ -123,6 +129,7 @@ type settingsPane struct {
 	body     *caution.StackNode
 	syncs    []func(Settings)
 	previews []func()
+	keyRows  []*keyRowUI
 }
 
 func settingsSize(vw, vh float64) (w, h float64) {
@@ -159,6 +166,7 @@ func (v *View) openSettings() {
 }
 
 func (s *settingsView) close() {
+	s.stopCapture()
 	s.animGen++
 	s.endPreview()
 	s.v.settings = nil
@@ -221,7 +229,7 @@ func (s *settingsView) sideRow(i int, t settingsTab) *caution.PanelNode {
 	if on {
 		ink, glyph, weight, bg = "$ink", "$accent", 600, "$control"
 	}
-	key := platform.ModLabel + fmt.Sprint(i+1)
+	key := keyLabel(fmt.Sprintf("tab%d", i+1))
 	row := caution.Panel().Height(32).Radius(6)
 	if bg != "" {
 		row.Bg(bg)
@@ -260,6 +268,7 @@ func (s *settingsView) pick(i int) {
 }
 
 func (s *settingsView) show() {
+	s.stopCapture()
 	s.animGen++
 	s.animFrames = nil
 	s.cols = s.columns()

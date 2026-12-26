@@ -9,8 +9,6 @@ import (
 
 	caution "github.com/nullentropy/caution"
 	"github.com/nullentropy/cterm/term"
-
-	"switchboard/platform"
 )
 
 const termLabel = "Terminal"
@@ -57,7 +55,7 @@ func newTermPane(f *focusView) *termPane {
 			caution.Label(termLabel).FontSize(12).Weight(550).Color("$inkDim"),
 		),
 		caution.Glass().HoverFill("$hover").Anchor(fill()).
-			Tip("A shell in this session's folder ("+platform.ModLabel+"T)").
+			Tip(withKey("A shell in this session's folder", "term")).
 			OnPick(func(_, _ float64, _ caution.Node) { p.toggle() }),
 	)
 	return p

@@ -5,7 +5,7 @@ go 1.27
 require (
 	github.com/chromedp/cdproto v0.160.12
 	github.com/chromedp/chromedp v0.24.4
-	github.com/nullentropy/caution v1.10.0
+	github.com/nullentropy/caution v1.11.0
 	github.com/nullentropy/cterm v0.4.0
 	golang.org/x/image v0.45.0
 	golang.org/x/sys v0.47.0

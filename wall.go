@@ -12,7 +12,6 @@ import (
 	caution "github.com/nullentropy/caution"
 
 	"switchboard/host"
-	"switchboard/platform"
 )
 
 type section struct {
@@ -140,7 +139,7 @@ func (v *View) buildWall() *caution.StackNode {
 			s.head.Tip(help)
 		}
 		if s.inbox {
-			s.head.Add(hints([][2]string{{"A  " + platform.ModLabel + "Y", "allow"}, {"D  " + platform.ShiftLabel + platform.ModLabel + "D", "deny"}, {platform.ShiftLabel + "A  " + platform.ShiftLabel + platform.ModLabel + "Y", "always"}, {platform.ModLabel + "J", "next"}, {"Enter", "open"}}))
+			s.head.Add(inboxHints())
 		}
 		switch {
 		case s.inbox:
@@ -149,7 +148,7 @@ func (v *View) buildWall() *caution.StackNode {
 			s.more = caution.Panel().Height(40).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Kids(
 				caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { v.nextWaiting() }),
 				caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(16), CenterY: px(0)}).Kids(
-					s.moreText, kbd(platform.ModLabel+"J")),
+					s.moreText, kbd(keyLabel("need"))),
 			)
 		case miniGroup(sc.key):
 			s.body = caution.Grid(gridCols(v.cols + 1)).ColGap(10).RowGap(10)
@@ -824,73 +823,6 @@ func (v *View) nextWaiting() {
 	v.selectSession(next)
 }
 
-type keyBinding struct {
-	combo string
-	run   func()
-}
-
-func (v *View) bindKeys() {
-	for _, k := range v.keyBindings() {
-		reserveKey(k.combo)
-		v.s.OnShortcut(k.combo, k.run)
-	}
-}
-
-func (v *View) keyBindings() []keyBinding {
-	var keys []keyBinding
-	on := func(combo string, fn func()) {
-		keys = append(keys, keyBinding{combo, func() {
-			if v.tour == nil && !v.termOpen() && !v.browserOpen() {
-				fn()
-			}
-		}})
-	}
-	mod := platform.ModKey
-	for i := 1; i <= 9; i++ {
-		on(fmt.Sprintf("%s+%d", mod, i), func() { v.pickSettingsTab(i - 1) })
-	}
-	on(mod+"+0", v.closeFocus)
-	on(mod+"+n", v.openNew)
-	on(mod+"+t", v.openTerm)
-	on(mod+"+k", v.openPalette)
-	on(mod+"+f", v.openFind)
-	on(mod+"+g", func() { v.stepFind(1) })
-	on(mod+"+shift+g", func() { v.stepFind(-1) })
-	on(mod+"+l", v.focusInput)
-	on(mod+"+d", v.goToDispatcher)
-	on(mod+"+j", v.nextWaiting)
-	on(mod+"+.", v.interruptTarget)
-	on(mod+"+e", v.editNewestQueued)
-	on(mod+"+shift+e", v.sendQueuedNow)
-	on(mod+"+backspace", v.removeTarget)
-	for _, k := range []string{"j", "down"} {
-		on(k, func() { v.step(1) })
-	}
-	for _, k := range []string{"k", "up"} {
-		on(k, func() { v.step(-1) })
-	}
-	for _, k := range []string{"enter", "o"} {
-		on(k, v.openSelected)
-	}
-	on("a", func() { v.answer(true, false) })
-	on("shift+a", func() { v.answer(true, true) })
-	on("d", func() { v.answer(false, false) })
-	on(mod+"+y", func() { v.answer(true, false) })
-	on(mod+"+shift+y", func() { v.answer(true, true) })
-	on(mod+"+shift+d", func() { v.answer(false, false) })
-	on(".", v.interruptTarget)
-	on("r", v.renameTarget)
-	on("c", v.toggleChanges)
-	on("n", func() { v.nextNote(1) })
-	on("shift+n", func() { v.nextNote(-1) })
-	on(mod+"+shift+c", v.toggleChanges)
-	on("/", v.openPalette)
-	for _, k := range []string{"shift+/", "?", "shift+?"} {
-		on(k, v.openShortcuts)
-	}
-	return append(keys, keyBinding{"escape", v.escape})
-}
-
 func (v *View) pickSettingsTab(i int) {
 	if v.settings != nil {
 		v.settings.pick(i)
@@ -1073,17 +1005,17 @@ func (v *View) resumeDialog(list []*Agent, head, what string, resume func()) {
 
 func (v *View) paletteItems() []paletteItem {
 	items := []paletteItem{
-		{"New session", platform.ModLabel + "N", icPlus, v.openNew, "Actions"},
+		{"New session", v.keyLabel("new"), icPlus, v.openNew, "Actions"},
 		{"Ask the dispatcher", "", icSparkles, v.focusCommand, "Actions"},
-		{"Write a message", platform.ModLabel + "L", icSend, v.focusInput, "Actions"},
-		{"Next session that needs you", platform.ModLabel + "J", icHand, v.nextWaiting, "Actions"},
-		{"All sessions", platform.ModLabel + "0", icLayers, v.closeFocus, "Actions"},
+		{"Write a message", v.keyLabel("write"), icSend, v.focusInput, "Actions"},
+		{"Next session that needs you", v.keyLabel("need"), icHand, v.nextWaiting, "Actions"},
+		{"All sessions", v.keyLabel("all"), icLayers, v.closeFocus, "Actions"},
 		{"Show done goals", "", icCheck, v.openDoneGoals, "Actions"},
 		{"Archived sessions", "", icArchive, v.openArchived, "Actions"},
-		{"Search all sessions", "", icSearch, v.openSearch, "Actions"},
-		{"Keyboard shortcuts", "?", icKeys, v.openShortcuts, "Actions"},
+		{"Search all sessions", v.keyLabel("search"), icSearch, v.openSearch, "Actions"},
+		{"Keyboard shortcuts", v.keyLabel("shortcuts"), icKeys, v.openShortcuts, "Actions"},
 		{"Show the tour", "", icSparkles, v.startTour, "Actions"},
-		{"Settings", platform.ModLabel + ",", icSettings, v.openSettings, "Actions"},
+		{"Settings", v.keyLabel("settings"), icSettings, v.openSettings, "Actions"},
 		{"Check for updates", "", icRetry, v.checkForUpdates, "Actions"},
 		{"Report a problem", "", icAlert, v.reportProblem, "Actions"},
 	}
@@ -1100,21 +1032,21 @@ func (v *View) paletteItems() []paletteItem {
 		title := a.meta().Title
 		g := "On " + title
 		items = append(items,
-			paletteItem{"Allow what it asks", "A  " + platform.ModLabel + "Y", icCheck, func() { v.answer(true, false) }, g},
-			paletteItem{"Deny what it asks", "D  " + platform.ShiftLabel + platform.ModLabel + "D", icFail, func() { v.answer(false, false) }, g},
-			paletteItem{"Interrupt the turn", platform.ModLabel + ".", icPause, a.Interrupt, g},
-			paletteItem{"Rename", "R", icCircle, func() { v.openRename(a) }, g},
+			paletteItem{"Allow what it asks", v.keyLabel("allow"), icCheck, func() { v.answer(true, false) }, g},
+			paletteItem{"Deny what it asks", v.keyLabel("deny"), icFail, func() { v.answer(false, false) }, g},
+			paletteItem{"Interrupt the turn", v.keyLabel("interrupt"), icPause, a.Interrupt, g},
+			paletteItem{"Rename", v.keyLabel("rename"), icCircle, func() { v.openRename(a) }, g},
 			paletteItem{"Copy as Markdown", "", icCircle, func() { go v.copyTranscript(a) }, g},
 			paletteItem{"Save as Markdown", "", icCircle, func() { go v.saveTranscript(a) }, g},
 		)
 		if ref, ok := v.hub.reviewFor(a); ok {
-			items = append(items, paletteItem{"Review", "", icSearch, func() { v.openReview(ref, a) }, g})
+			items = append(items, paletteItem{"Review", v.keyLabel("review"), icSearch, func() { v.openReview(ref, a) }, g})
 		}
 		if a != v.hub.Dispatcher {
 			items = append(items,
 				paletteItem{"End the session", "", icCircle, func() { v.confirmEnd(a) }, g},
 				paletteItem{"Archive the session", "", icArchive, func() { v.archiveSession(a) }, g},
-				paletteItem{"Remove from the wall", platform.ModLabel + platform.BackspaceLabel, icCircle, func() { v.confirmRemove(a) }, g},
+				paletteItem{"Remove from the wall", v.keyLabel("remove"), icCircle, func() { v.confirmRemove(a) }, g},
 			)
 		}
 		items = append(items, v.hostItems(a, g)...)
@@ -1551,7 +1483,7 @@ func (v *View) buildEmpty() *caution.ScrollNode {
 			lead,
 		),
 		caution.HStack().Gap(8).Align("center").Kids(
-			caution.Button("New session").Primary().OnClick(v.openNew), kbd(platform.ModLabel+"N"), shortcutsHint(v.openShortcuts),
+			caution.Button("New session").Primary().OnClick(v.openNew), kbd(v.keyLabel("new")), shortcutsHint(v.openShortcuts),
 		),
 		v.start.archived,
 		caution.Label("AGENTS").FontSize(11).Weight(650).Color("$inkFaint"),
@@ -1615,21 +1547,4 @@ func (v *View) centerEmpty(h float64) {
 		}
 		v.start.top.Height(max(0, (h-bh)/2-emptyPad-20))
 	})
-}
-
-func (v *View) openShortcuts() {
-	rows := caution.Grid([]caution.GridCol{{Fixed: 120}, {Grow: 1, Align: "stretch"}}).ColGap(14).RowGap(10).
-		Anchor(caution.A{Left: px(24), Right: px(24), Top: px(18)})
-	for _, h := range [][2]string{
-		{platform.ModLabel + "K", "Commands: every action and session"}, {platform.ModLabel + "F", "Find text in the open session"}, {platform.ModLabel + "G  " + platform.ShiftLabel + platform.ModLabel + "G", "Next or previous match"}, {platform.ModLabel + "N", "New session"}, {platform.ModLabel + "L", "Write in the open session, or ask the dispatcher"}, {platform.ModLabel + "D", "Switch to the dispatcher"},
-		{"J  K", "Move between sessions"}, {"Enter", "Open the selected session, write in the open one, or send the answers to a question"}, {platform.ModLabel + "1 … " + platform.ModLabel + "9", "A tab in Settings"},
-		{"A  " + platform.ModLabel + "Y", "Allow what the selected or first waiting session asks"}, {platform.ShiftLabel + "A  " + platform.ShiftLabel + platform.ModLabel + "Y", "Always allow it for that session"},
-		{"D  " + platform.ShiftLabel + platform.ModLabel + "D", "Deny it"}, {platform.ModLabel + "J", "Jump to the next session that needs you"}, {".", "Interrupt the turn"},
-		{platform.ModLabel + "E", "Edit the newest pending message"}, {platform.ShiftLabel + platform.ModLabel + "E", "Interrupt and send pending messages now"},
-		{"C  " + platform.ShiftLabel + platform.ModLabel + "C", "Show what the session changed in its folder"}, {"↑  ↓  J  K", "In Changes, move between files"}, {"N  " + platform.ShiftLabel + "N", "In Changes, go to the next note, or the previous one"}, {"R", "Rename"}, {platform.ModLabel + platform.BackspaceLabel, "Remove"}, {"Esc", "Leave the message box, then back to all sessions"}, {platform.ModLabel + ",", "Settings"},
-	} {
-		rows.Add(caution.HStack().Kids(kbd(h[0])))
-		rows.Add(caution.Label(h[1]).FontSize(13).Color("$inkDim"))
-	}
-	v.showDialog(caution.Dialog("Keyboard shortcuts").CardSize(520, 710).Kids(rows))
 }

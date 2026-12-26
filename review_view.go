@@ -1299,6 +1299,7 @@ func (v *View) reviewChip(a *Agent) *caution.PanelNode {
 	case ref.Goal != "":
 		tip = "Review what every session in " + ref.Goal + " changed"
 	}
+	tip = withKey(tip, "review")
 	label := "Review"
 	return caution.Panel().Height(28).Width(labelW(label, 12, 550)+37).Clips().Radius(7).Bg("$panelAlt").Border("$edgeSoft", 1).Kids(
 		caution.HStack().Gap(6).Align("center").Anchor(caution.A{Left: px(9), CenterY: px(0)}).Kids(

@@ -22,19 +22,21 @@ const (
 	grpAppearance = "Appearance"
 	grpAnimations = "Animations"
 	grpInterfaces = "Interfaces"
+	grpKeys       = "Shortcuts"
 	grpGeneral    = "General"
 	grpOperators  = "Operators"
 	grpScripts    = "Scripts"
 	grpHosts      = "Hosts"
 )
 
-var setupGroups = []string{grpAppearance, grpAnimations, grpInterfaces, grpGeneral, grpOperators, grpScripts, grpHosts}
+var setupGroups = []string{grpAppearance, grpAnimations, grpInterfaces, grpKeys, grpGeneral, grpOperators, grpScripts, grpHosts}
 
 type setupFile struct {
 	Switchboard string            `json:"switchboard"`
 	Appearance  *setupAppearance  `json:"appearance,omitempty"`
 	Animations  *setupAnimations  `json:"animations,omitempty"`
 	Interfaces  *setupInterfaces  `json:"interfaces,omitempty"`
+	Keys        *setupKeys        `json:"fontsAndShortcuts,omitempty"`
 	General     *setupGeneral     `json:"general,omitempty"`
 	Operators   []setupOperator   `json:"operators,omitempty"`
 	Scripts     map[string]string `json:"scripts,omitempty"`
@@ -55,6 +57,10 @@ type setupAnimations struct {
 type setupInterfaces struct {
 	Current string                     `json:"current"`
 	Layouts map[string]json.RawMessage `json:"layouts,omitempty"`
+}
+
+type setupKeys struct {
+	Shortcuts map[string][]string `json:"shortcuts,omitempty"`
 }
 
 type setupGeneral struct {
@@ -133,6 +139,7 @@ func buildSetup(set Settings, scripts map[string]string, memory func(id string) 
 	f.Appearance = &setupAppearance{Theme: set.Theme, Themes: maps.Clone(set.Themes), Looks: maps.Clone(set.ThemeLooks)}
 	f.Animations = &setupAnimations{Sprites: maps.Clone(set.Sprites), Off: slices.Clone(set.SpritesOff)}
 	f.Interfaces = &setupInterfaces{Current: set.Interface, Layouts: maps.Clone(set.Interfaces)}
+	f.Keys = &setupKeys{Shortcuts: maps.Clone(set.Keys)}
 	g := setupGeneral{}.of(set)
 	f.General = &g
 	for _, o := range set.Operators {
@@ -268,6 +275,30 @@ func mergeSetup(s *Settings, f setupFile, on func(string) bool) (setupPlan, map[
 				p.add(grpInterfaces, "Use interface %s", u.Current)
 			}
 			s.Interface = u.Current
+		}
+	}
+	if k := f.Keys; k != nil && on(grpKeys) {
+		s.Keys = maps.Clone(s.Keys)
+		titles := map[string]string{}
+		for _, a := range keyTable() {
+			if !a.fixed {
+				titles[a.id] = a.title
+			}
+		}
+		for _, id := range sortedKeys(k.Shortcuts) {
+			title, ok := titles[id]
+			if !ok || slices.Equal(s.Keys[id], k.Shortcuts[id]) {
+				continue
+			}
+			var labels []string
+			for _, c := range k.Shortcuts[id] {
+				labels = append(labels, comboLabel(normCombo(c)))
+			}
+			p.add(grpKeys, "%s, %s", title, cmpOr(strings.Join(labels, " or "), "no shortcut"))
+			if s.Keys == nil {
+				s.Keys = map[string][]string{}
+			}
+			s.Keys[id] = slices.Clone(k.Shortcuts[id])
 		}
 	}
 	if g := f.General; g != nil && on(grpGeneral) {

@@ -9,7 +9,6 @@ import (
 	caution "github.com/nullentropy/caution"
 
 	"switchboard/driver"
-	"switchboard/platform"
 	"switchboard/repo"
 )
 
@@ -169,9 +168,9 @@ func (p *changesPane) drawNotesButton() {
 				atW := textW(fmt.Sprintf("Note %d of %d", len(order), len(order)), 12, false) + 8
 				p.notePos = caution.Label("").FontSize(12).Color("$inkDim").Anchor(caution.A{CenterX: px(0), CenterY: px(0)})
 				row.Kids(
-					arrowButton("↑", "Previous note ("+platform.ShiftLabel+"N)", func() { p.nextNote(-1) }),
+					arrowButton("↑", withKey("Previous note", "notePrev"), func() { p.nextNote(-1) }),
 					caution.Panel().Width(atW).Height(28).Kids(p.notePos),
-					arrowButton("↓", "Next note (N)", func() { p.nextNote(1) }),
+					arrowButton("↓", withKey("Next note", "noteNext"), func() { p.nextNote(1) }),
 					caution.Panel().Width(4),
 				)
 				w += 28 + atW + 28 + 4 + 4*6

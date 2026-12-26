@@ -67,6 +67,7 @@ type Settings struct {
 	RepoScripts       []RepoScriptOK               `json:"repoScripts,omitempty"`
 	ScriptsMuted      []string                     `json:"scriptsMuted,omitempty"`
 	LastVersion       string                       `json:"lastVersion,omitempty"`
+	Keys              map[string][]string          `json:"keys,omitempty"`
 }
 
 func (s Settings) cleanArchives() bool { return s.CleanUp != "remove" }

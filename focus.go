@@ -11,7 +11,6 @@ import (
 
 	"switchboard/driver"
 	"switchboard/opmem"
-	"switchboard/platform"
 	"switchboard/repo"
 	"switchboard/widget"
 )
@@ -472,7 +471,7 @@ func (f *focusView) headEnds() []caution.Node {
 		f.web.chip,
 		f.picks.effort,
 		f.picks.mode,
-		iconButton(icPause, "Interrupt the turn ("+platform.ModLabel+".)", a.Interrupt),
+		iconButton(icPause, withKey("Interrupt the turn", "interrupt"), a.Interrupt),
 	}
 	if a == f.v.hub.Dispatcher {
 		return ends
@@ -639,16 +638,16 @@ func (f *focusView) showQueued(qs []Queued, st State) {
 		if q.From == "widget" {
 			actions = caution.HStack().Gap(6).Align("center").Kids(
 				caution.Button("Clear").Tip("Drop it; the widget can be answered again").OnClick(func() { go f.a.ClearQueued(id) }),
-				caution.Button("Send now").Tip("Interrupt the turn and deliver pending messages now ("+platform.ShiftLabel+platform.ModLabel+"E)").OnClick(func() { go f.a.SendNow("") }))
+				caution.Button("Send now").Tip(withKey("Interrupt the turn and deliver pending messages now", "sendNow")).OnClick(func() { go f.a.SendNow("") }))
 		} else if q.Editing {
 			actions = caution.HStack().Gap(6).Align("center").Kids(
 				caution.Label("Editing in the message box").FontSize(12).Color("$inkFaint"),
 				caution.Button("Cancel").Tip("Keep the original text (Esc)").OnClick(f.cancelEdit))
 		} else {
 			actions = caution.HStack().Gap(6).Align("center").Kids(
-				caution.Button("Edit").Tip("Change it before it is delivered ("+platform.ModLabel+"E edits the newest)").OnClick(func() { f.edit(id) }),
+				caution.Button("Edit").Tip("Change it before it is delivered"+editHint()).OnClick(func() { f.edit(id) }),
 				caution.Button("Clear").Tip("Drop it without delivering it").OnClick(func() { go f.a.ClearQueued(id) }),
-				caution.Button("Send now").Tip("Interrupt the turn and deliver pending messages now ("+platform.ShiftLabel+platform.ModLabel+"E)").OnClick(func() { go f.a.SendNow("") }))
+				caution.Button("Send now").Tip(withKey("Interrupt the turn and deliver pending messages now", "sendNow")).OnClick(func() { go f.a.SendNow("") }))
 		}
 		content := caution.VStack().Gap(8).Grow(1).Align("stretch")
 		if len(q.Images) > 0 {
@@ -1613,7 +1612,7 @@ func (f *focusView) buildCard(s Snapshot) {
 	f.cmdCut = cut
 	left := []caution.Node{icon(icHand, 16, "$stNeed"), caution.Label(lead).FontSize(13).Weight(600).Color("$stNeed"), chip}
 	if cut {
-		left = append(left, caution.Button("Show all").Tip(showAllTip).
+		left = append(left, caution.Button("Show all").Tip(showAllTip()).
 			OnClick(func() { f.expanded = p.ReqID; f.buildCard(f.a.Snapshot()) }))
 	}
 	right := caution.VStack().Gap(6).Align("end").Anchor(caution.A{Right: px(20), CenterY: px(0)}).Kids(
@@ -1635,12 +1634,6 @@ func (f *focusView) buildCard(s Snapshot) {
 		right,
 	)
 }
-
-var (
-	allowLabel  = "Allow  " + platform.ModLabel + "Y"
-	denyLabel   = "Deny  " + platform.ShiftLabel + platform.ModLabel + "D"
-	alwaysLabel = "Always  " + platform.ShiftLabel + platform.ModLabel + "Y"
-)
 
 const projectLabel = "Always in project"
 

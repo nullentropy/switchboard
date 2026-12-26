@@ -120,6 +120,7 @@ type View struct {
 	uiBar, uiHidden, rule *caution.PanelNode
 	uiNote                *caution.PanelNode
 	scriptKeys            []func()
+	keyOffs               []func()
 	scriptAsked           string
 	headBrand, headRight  *caution.StackNode
 	uiHeadOn              bool
@@ -315,19 +316,19 @@ func (v *View) menus() []caution.Menu {
 	return []caution.Menu{
 		{Title: "Switchboard", App: true, Items: []caution.MenuItem{
 			{Title: "Check for Updates…", OnPick: v.unlessTour(v.checkForUpdates)},
-			{Title: "Settings…", Shortcut: platform.ModKey + "+,", OnPick: v.unlessTour(v.openSettings)},
+			{Title: "Settings…", Shortcut: v.km().menuKey("settings"), OnPick: v.unlessTour(v.openSettings)},
 		}},
 		{Title: "File", Items: []caution.MenuItem{
-			{Title: "New Session…", Shortcut: platform.ModKey + "+n", OnPick: v.unlessTour(v.openNew)},
+			{Title: "New Session…", Shortcut: v.km().menuKey("new"), OnPick: v.unlessTour(v.openNew)},
 		}},
 		{Title: "Session", Items: []caution.MenuItem{
-			{Title: "Write a Message", Shortcut: platform.ModKey + "+l", OnPick: v.unlessTour(v.focusInput)},
-			{Title: "Next Session That Needs You", Shortcut: platform.ModKey + "+j", OnPick: v.unlessTour(v.nextWaiting)},
-			{Title: "Interrupt the Turn", Shortcut: platform.ModKey + "+.", OnPick: v.unlessTour(v.interruptTarget)},
+			{Title: "Write a Message", Shortcut: v.km().menuKey("write"), OnPick: v.unlessTour(v.focusInput)},
+			{Title: "Next Session That Needs You", Shortcut: v.km().menuKey("need"), OnPick: v.unlessTour(v.nextWaiting)},
+			{Title: "Interrupt the Turn", Shortcut: v.km().menuKey("interrupt"), OnPick: v.unlessTour(v.interruptTarget)},
 		}},
 		{Title: "View", Items: []caution.MenuItem{
-			{Title: "Commands…", Shortcut: platform.ModKey + "+k", OnPick: v.unlessTour(v.openPalette)},
-			{Title: "All Sessions", Shortcut: platform.ModKey + "+0", OnPick: v.unlessTour(v.closeFocus)},
+			{Title: "Commands…", Shortcut: v.km().menuKey("palette"), OnPick: v.unlessTour(v.openPalette)},
+			{Title: "All Sessions", Shortcut: v.km().menuKey("all"), OnPick: v.unlessTour(v.closeFocus)},
 		}},
 		{Title: "Help", Items: []caution.MenuItem{
 			{Title: "Keyboard Shortcuts", OnPick: v.unlessTour(v.openShortcuts)},
@@ -578,7 +579,7 @@ func (v *View) buildConsole() *caution.PanelNode {
 	return caution.Panel().Dock("bottom").Height(v.barH).Bg("$titlebar").Clips().Kids(
 		caution.Panel().Height(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}),
 		caution.HStack().Gap(10).Align("center").Anchor(caution.A{Left: px(16), Right: px(16), CenterY: px(0)}).Kids(
-			icon(icSparkles, 16, "$accent"), v.cmd.Base().Grow(1), kbd(platform.ModLabel+"L"), v.disp.actions,
+			icon(icSparkles, 16, "$accent"), v.cmd.Base().Grow(1), kbd(v.keyLabel("write")), v.disp.actions,
 			caution.Button("Send").Primary().OnClick(func() {
 				v.submitBar(valueOf(v.cmd))
 				v.cmd.Base().Focus()
@@ -923,7 +924,11 @@ func (v *View) settingsChanged() {
 	set := v.hub.Settings()
 	v.s.Update(func() {
 		themeChanged := set.Theme != v.set.Theme || !maps.Equal(themeTokens(set, set.Theme), themeTokens(v.set, set.Theme))
+		keysChanged := !maps.EqualFunc(set.Keys, v.set.Keys, slices.Equal[[]string])
 		v.set = set
+		if keysChanged && !v.sample {
+			v.rebindKeys()
+		}
 		v.drawUpdate()
 		v.syncOperatorUI()
 		v.syncMenuBar()

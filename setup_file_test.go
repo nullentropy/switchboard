@@ -17,6 +17,7 @@ func setupSample() Settings {
 		Sprites:    map[string]SpriteDef{"Blink": {Frames: [][]string{{"o"}}}},
 		Interfaces: map[string]json.RawMessage{"Tall": json.RawMessage(`{"kind":"column"}`)},
 		Interface:  "Tall",
+		Keys:       map[string][]string{"palette": {"cmd+p"}},
 		Model:      "opus",
 		NotifyOff:  []string{"done"},
 		LastCwd:    "/Users/someone/secret-project",
@@ -71,7 +72,7 @@ func TestSetupRoundTrip(t *testing.T) {
 		t.Fatal("empty plan")
 	}
 	if dst.Theme != "Dusk" || dst.Interface != "Tall" || dst.Model != "opus" ||
-		!reflect.DeepEqual(dst.Sprites, src.Sprites) ||
+		!reflect.DeepEqual(dst.Keys, src.Keys) || !reflect.DeepEqual(dst.Sprites, src.Sprites) ||
 		!reflect.DeepEqual(dst.NotifyOff, src.NotifyOff) || dst.Themes["Mine"] == nil || dst.WindowW != 900 {
 		t.Fatalf("merged %+v", dst)
 	}

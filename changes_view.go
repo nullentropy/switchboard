@@ -8,7 +8,6 @@ import (
 
 	caution "github.com/nullentropy/caution"
 
-	"switchboard/platform"
 	"switchboard/repo"
 )
 
@@ -133,7 +132,7 @@ func newChangesPane(f *focusView) *changesPane {
 			p.chipStat,
 		),
 		caution.Glass().HoverFill("$hover").Anchor(fill()).
-			Tip("What this session changed in its folder ("+platform.ShiftLabel+platform.ModLabel+"C)").
+			Tip(withKey("What this session changed in its folder", "changes")).
 			OnPick(func(_, _ float64, _ caution.Node) { p.toggle() }),
 	)
 	p.c, p.have = f.v.hub.changesOf(f.a)

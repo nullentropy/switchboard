@@ -10,7 +10,6 @@ import (
 
 	"switchboard/driver"
 	"switchboard/host"
-	"switchboard/platform"
 )
 
 type tile struct {
@@ -600,7 +599,7 @@ func (t *tile) inboxCard(s Status) *caution.PanelNode {
 		extra = h - 24
 		if cut {
 			cmd = caution.HStack().Gap(8).Align("start").Kids(cmd,
-				caution.Button("Show all").Tip(showAllTip).OnClick(t.expandCommand))
+				caution.Button("Show all").Tip(showAllTip()).OnClick(t.expandCommand))
 		}
 		if stacked {
 			ask = caution.VStack().Gap(4).Align("start").Kids(lead, cmd)
@@ -650,10 +649,7 @@ const (
 
 const minInlineCmd = 260.0
 
-var (
-	showAllW   = buttonW("Show all") + 8
-	showAllTip = "Show the whole command. A and " + platform.ShiftLabel + "A wait until you have seen it."
-)
+var showAllW = buttonW("Show all") + 8
 
 func fitCommand(cmd string, width float64, all bool) (caution.Node, float64, bool) {
 	chip, h, cut := commandChip(cmd, width, all)

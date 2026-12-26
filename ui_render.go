@@ -9,7 +9,6 @@ import (
 	caution "github.com/nullentropy/caution"
 	"github.com/nullentropy/caution/wire"
 
-	"switchboard/platform"
 	"switchboard/uiscript"
 )
 
@@ -858,14 +857,14 @@ func (r *uiRenderer) inbox(sc *uiscript.Scope) (*caution.StackNode, error) {
 		body.Add(caution.Panel().Height(40).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Kids(
 			caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { act.uiNextWaiting() }),
 			caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(16), CenterY: px(0)}).Kids(
-				caution.Label(fmt.Sprintf("%d more waiting", shown-5)).FontSize(13).Color("$inkDim"), kbd(platform.ModLabel+"J")),
+				caution.Label(fmt.Sprintf("%d more waiting", shown-5)).FontSize(13).Color("$inkDim"), kbd(keyLabel("need"))),
 		))
 	}
 	head := caution.HStack().Gap(8).Align("center").Kids(
 		caution.Label(strings.ToUpper(stateWords["need"])).FontSize(11).Weight(650).Color("$inkDim"),
 		caution.Label(fmt.Sprint(shown)).FontSize(11).Weight(600).Color("$inkFaint"),
 		caution.Panel().Grow(1),
-		hints([][2]string{{"A  " + platform.ModLabel + "Y", "allow"}, {"D  " + platform.ShiftLabel + platform.ModLabel + "D", "deny"}, {platform.ShiftLabel + "A  " + platform.ShiftLabel + platform.ModLabel + "Y", "always"}, {platform.ModLabel + "J", "next"}, {"Enter", "open"}}),
+		inboxHints(),
 	)
 	return box.Kids(head, body), nil
 }

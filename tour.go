@@ -7,8 +7,6 @@ import (
 	"time"
 
 	caution "github.com/nullentropy/caution"
-
-	"switchboard/platform"
 )
 
 const (
@@ -69,13 +67,13 @@ func tourSteps() []tourStep {
 		},
 		{
 			title: "The dispatcher",
-			body:  "Tell the dispatcher what you want and it starts and steers agents for you. " + modKey("L") + " gets you here.",
+			body:  "Tell the dispatcher what you want and it starts and steers agents for you. " + tipKey("write") + " gets you here.",
 			pose:  "stand", place: "above", align: "center", anchor: -1,
 			targets: func(sv *View) []caution.Node { return []caution.Node{sv.disp.msg, sv.console} },
 		},
 		{
 			title: "Needs you",
-			body:  "Agents wait here when they have a question or want permission. A allows, D denies, and " + modKey("J") + " jumps to the next one.",
+			body:  "Agents wait here when they have a question or want permission. A allows, D denies, and " + tipKey("need") + " jumps to the next one.",
 			pose:  "stand", place: "below", align: "start", anchor: 0,
 			targets: func(sv *View) []caution.Node {
 				out := sv.sectionNodes("need")
@@ -131,21 +129,19 @@ func tourSteps() []tourStep {
 		},
 		{
 			title: "Cleaning up",
-			body:  "The broom puts away finished sessions. If you want one back, it's in " + modKey("K") + ".",
+			body:  "The broom puts away finished sessions. If you want one back, it's in " + tipKey("palette") + ".",
 			pose:  "sit", place: "below", align: "end", anchor: 0,
 			targets: func(sv *View) []caution.Node { return []caution.Node{sv.clean.btn} },
 		},
 		{
 			title: "That's it",
-			body:  modKey("K") + " finds everything else, and ? lists the shortcuts.",
+			body:  tipKey("palette") + " finds everything else, and ? lists the shortcuts.",
 			pose:  "curl", place: "right", align: "center", anchor: 0,
 			setup:   func(sv *View) { sv.openPalette() },
 			targets: func(sv *View) []caution.Node { return dialogTarget(sv) },
 		},
 	}
 }
-
-func modKey(k string) string { return platform.ModLabel + k }
 
 type tour struct {
 	v                *View

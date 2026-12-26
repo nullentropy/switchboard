@@ -4,8 +4,6 @@ import (
 	"strings"
 
 	caution "github.com/nullentropy/caution"
-
-	"switchboard/platform"
 )
 
 const (
@@ -140,7 +138,7 @@ const newBtnW = cleanIconW
 func newSessionButton(open func()) *caution.PanelNode {
 	return caution.Panel().Width(newBtnW).Height(newBtnW).Radius(7).Bg("$accent").Kids(
 		icon(icPlus, 14, "#ffffff").Anchor(caution.A{CenterX: px(0), CenterY: px(0)}),
-		caution.Glass().HoverFill("#ffffff1a").Anchor(fill()).Tip("New session "+platform.ModLabel+"N").OnPick(func(_, _ float64, _ caution.Node) { open() }),
+		caution.Glass().HoverFill("#ffffff1a").Anchor(fill()).Tip(strings.TrimSpace("New session "+keyLabel("new"))).OnPick(func(_, _ float64, _ caution.Node) { open() }),
 	)
 }
 

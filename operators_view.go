@@ -9,7 +9,6 @@ import (
 	caution "github.com/nullentropy/caution"
 
 	"switchboard/opmem"
-	"switchboard/platform"
 )
 
 var operatorColors = []string{"$accent", "$stReady", "$stNeed", "$stFail", "$stBg", "$phRead", "$phEdit", "$inkDim"}
@@ -34,7 +33,7 @@ func operatorsShape(set Settings) string {
 
 func (p *settingsPane) operators() {
 	v := p.s.v
-	p.section("Profiles", "An operator is a standing identity with its own memory. Name one in the command bar, as in @Bob, or let the dispatcher pick one by specialty. To hand a session to one, use Send to operator in its menu, or "+platform.ModLabel+"K and @Bob while it is open.")
+	p.section("Profiles", "An operator is a standing identity with its own memory. Name one in the command bar, as in @Bob, or let the dispatcher pick one by specialty. To hand a session to one, use Send to operator in its menu, or "+tipKey("palette")+" and @Bob while it is open.")
 	for _, o := range p.set.Operators {
 		store := operatorStore(o.ID)
 		entries, _ := store.Entries()

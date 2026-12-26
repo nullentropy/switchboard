@@ -9,8 +9,6 @@ import (
 	"unicode/utf8"
 
 	caution "github.com/nullentropy/caution"
-
-	"switchboard/platform"
 )
 
 const icClose = "\ue1b2"
@@ -70,7 +68,7 @@ func newFindBar(f *focusView) *findBar {
 			b.field.Grow(1),
 			b.count,
 			arrowButton("↑", "Previous match (Enter)", func() { b.step(-1) }),
-			arrowButton("↓", "Next match ("+platform.ModLabel+"G)", func() { b.step(1) }),
+			arrowButton("↓", withKey("Next match", "findNext"), func() { b.step(1) }),
 			iconButton(icClose, "Close (Esc)", b.close),
 		),
 		caution.Panel().Height(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Bottom: px(0)}),

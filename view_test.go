@@ -14,13 +14,12 @@ func newTestView(h *Hub) *View {
 
 func pressKey(t *testing.T, v *View, combo string) {
 	t.Helper()
-	for _, k := range v.keyBindings() {
-		if k.combo == combo {
-			k.run()
-			return
-		}
+	_, by := v.km().combos()
+	ids, ok := by[normCombo(combo)]
+	if !ok {
+		t.Fatalf("no handler for %q", combo)
 	}
-	t.Fatalf("no handler for %q", combo)
+	v.runKey(ids)
 }
 
 func demoHeaderLayout(width, inset float64, slim bool) headerLayout {
