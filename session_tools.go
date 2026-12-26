@@ -38,6 +38,7 @@ func dispatcherCallTable() map[string]toolHandler {
 		"answer_question":   (*mcpServer).answerQuestion,
 		"session_changes":   (*mcpServer).sessionChanges,
 		"session_summary":   (*mcpServer).sessionSummary,
+		"open_review":       (*mcpServer).openReview,
 		"check_for_updates": (*mcpServer).checkForUpdates,
 		"interrupt_session": (*mcpServer).interruptSession,
 		"report_problem":    (*mcpServer).reportProblem,

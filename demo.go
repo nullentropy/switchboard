@@ -346,7 +346,7 @@ func (h *Hub) runDemo(n int) {
 		if i == 0 && !h.sample {
 			if dir := demoRepo(); dir != "" {
 				a.Meta.Cwd, a.Meta.Repo = dir, dir
-				a.Meta.Worktree, a.Meta.WorkBranch = dir, p.branch
+				a.Meta.Worktree, a.Meta.WorkBranch, a.Meta.Base = dir, p.branch, "main"
 				if sha, err := git(dir, nil, "rev-parse", "HEAD"); err == nil {
 					a.Meta.Checkpoints = []string{sha}
 				}
@@ -642,8 +642,8 @@ func (demoDriver) Send(s driver.Session, text string, _ []attach.Image) error {
 	switch {
 	case a == a.hub.Dispatcher:
 		go a.demoSwarm()
-	case a.meta().About != nil:
-		go a.demoTalk()
+	case a.meta().Review != nil:
+		go a.demoReview()
 	default:
 		go a.demoTurn(rand.New(rand.NewSource(int64(len(text) + len(a.meta().Title)))))
 	}
@@ -700,20 +700,6 @@ func (a *Agent) demoSwarm() {
 	}
 	time.Sleep(900 * time.Millisecond)
 	a.demoDone("Started " + strings.Join(names, ", ") + " on Speed up CI. Each one changes a different job, so none will wait on another. I'll tell you when they finish.")
-}
-
-func (a *Agent) demoTalk() {
-	about := a.meta().About
-	if !strings.HasSuffix(about.Path, demoRedirectPath) {
-		a.demoSay(1500*time.Millisecond, "Read "+about.Path, Entry{Kind: EntryTool, Tool: "Read", Text: about.Path, Detail: "ok"})
-		time.Sleep(1500 * time.Millisecond)
-		a.demoDone("The change does what the request asked, and I found nothing else in the file that depends on the old code.")
-		return
-	}
-	a.demoSay(1500*time.Millisecond, "Read "+demoRedirectPath, Entry{Kind: EntryTool, Tool: "Read", Text: demoRedirectPath, Detail: "ok"})
-	a.demoSay(1200*time.Millisecond, "Grep \"SafeRedirect\"", Entry{Kind: EntryTool, Tool: "Grep", Text: "\"SafeRedirect\"", Detail: "internal/auth/login.go:58:\thttp.Redirect(w, r, SafeRedirect(next), http.StatusFound)"})
-	time.Sleep(1500 * time.Millisecond)
-	a.demoDone("The fix is right, and the note's reason holds: `//evil.example` is rejected now. One gap: some browsers treat `/\\evil.example` as `//evil.example`, and it parses as a plain path. Reject a `next` that starts with `/\\` too, and add both cases to `TestSafeRedirect`.")
 }
 
 func demoSubTranscript(s driver.Sub) string {

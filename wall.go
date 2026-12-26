@@ -507,7 +507,7 @@ func (v *View) layoutGoals() {
 		if fin {
 			tip = name + "  ·  Every session has finished  ·  Click for the recap"
 		}
-		tip += "  ·  Right-click for Goal done or Remove"
+		tip += "  ·  Right-click for Review, Goal done or Remove"
 		title := clip(name, 28)
 		count := fmt.Sprint(len(g.states))
 		cost := ""
@@ -535,6 +535,7 @@ func (v *View) layoutGoals() {
 				c.glass.OnPick(func(_, _ float64, _ caution.Node) { pick(c.node) }),
 				c.row,
 			).Context(
+				caution.ContextItem{Title: "Review", OnPick: func() { v.openReview(ReviewRef{Goal: name}, nil) }},
 				caution.ContextItem{Title: "Goal done", OnPick: func() { v.markGoalDone(name) }},
 				caution.ContextItem{Title: "Remove", OnPick: func() { v.confirmRemoveGoal(name) }},
 			)
@@ -957,6 +958,8 @@ func (v *View) openSelected() {
 
 func (v *View) escape() {
 	switch {
+	case v.review != nil:
+		v.closeReview()
 	case v.termOpen():
 		v.focus.term.close()
 	case v.browserOpen():
@@ -1096,6 +1099,9 @@ func (v *View) paletteItems() []paletteItem {
 			paletteItem{"Interrupt the turn", platform.ModLabel + ".", icPause, a.Interrupt, g},
 			paletteItem{"Rename", "R", icCircle, func() { v.openRename(a) }, g},
 		)
+		if ref, ok := v.hub.reviewFor(a); ok {
+			items = append(items, paletteItem{"Review", "", icSearch, func() { v.openReview(ref, a) }, g})
+		}
 		if a != v.hub.Dispatcher {
 			items = append(items,
 				paletteItem{"End the session", "", icCircle, func() { v.confirmEnd(a) }, g},

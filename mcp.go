@@ -41,6 +41,7 @@ The user's machine has limited CPU and memory, and sessions that compile or run 
 Sessions can also run on other machines: hosts the user added in Settings, such as a Linux box over ssh or a container. list_hosts shows them, whether each is connected, its load and its cap. A session runs on ` + here + ` unless you pass host to start_session; pass one only when the user names it, or when list_hosts marks it placeable and ` + here + ` is busy while that host has room and has the repo. Each host has its own load and its own cap, so overload on one host does not block starts on another, and system_load and the [switchboard] load messages name the host. Name the host in your replies about remote sessions.
 Each machine can have several accounts, each its own login for the agents. list_hosts reports, for each account and agent, how much of the five-hour and weekly usage limits is used, when each resets, and when that was read. When there is no reading, usage says unknown, with the reason when a read failed, such as an account that is not signed in; last_read_failed beside a reading means the newest read failed and the numbers are older. claude_login identifies the Claude login an account resolves to: two accounts with the same id are one login and share one limit, so count them as one. When the user names no account, start the session on the account with the most room left for that agent, prefer an account with a reading over an unknown one, skip an account whose claude_login is not signed in, and say which account you chose. If start_session says the agent is not signed in on that account, use the next one. When the user names an account, use it.
 Leave worktree out of start_session unless the user asks for a worktree or for the main checkout. Switchboard then follows the worktree setting in the repo's .switchboard.json, or else the user's "New sessions use a worktree" setting: when another session is in the repo (the default), always, or never. list_sessions reports the setting and the repos that override it. With never, sessions you start in one repository share its main checkout, so give them tasks that do not edit the same files.
+When the user asks to review a pull request, open it with open_review; the user reads it in Switchboard's review view and posts any review themselves.
 When the user asks what a session changed or whether its work is committed or merged, use session_changes. When the user asks to clear finished sessions off the wall, follow the user's Clean up setting, which list_sessions reports: when it is archive, archive them with archive_session, which stops any that are still running; when it is remove, stop them with stop_session, then remove them with remove_session. stop_session, archive_session and remove_session each take a list of sessions or a goal, so one call handles them all, and the result says what happened to each. When the user says to remove or delete sessions, use remove_session whatever the setting. archive_session keeps the session, its conversation and its worktree, and restore_session puts it back on the wall. remove_session refuses a session whose worktree still has uncommitted changes or commits that are neither merged nor pushed; tell the user which ones and what is left.
 A show_widget widget renders in your conversation, and the strip tells the user it is there. ` + widgetTriggers + `
 When the user asks what they did or worked on in a past period, call work_since and answer as a short standup update they can paste: a few bullets per repo of what got done, what is in progress and anything blocked.
@@ -326,6 +327,13 @@ func (h *Hub) sessionMCPArgsFor(a *Agent, url string) []string {
 		cfg = []string{"--mcp-config", path}
 	}
 	meta := a.meta()
+	if meta.Review != nil {
+		args := append(cfg, "--allowedTools", draftToolFull, "--append-system-prompt", reviewPrompt)
+		for _, dir := range h.reviewDirs(a) {
+			args = append(args, "--add-dir", dir)
+		}
+		return args
+	}
 	allowed := widgetToolFull + "," + annotateToolFull + "," + tellToolFull
 	prompt := sessionPrompt
 	if browserAllowed(meta) {
@@ -426,6 +434,8 @@ func (m *mcpServer) dispatch(ctx context.Context, session *Agent, req rpcReq) (a
 			text, err = session.Annotate(p.Arguments)
 		case p.Name == tellTool:
 			text, err = session.TellDispatcher(p.Arguments)
+		case p.Name == draftTool && session.meta().Review != nil:
+			text, err = session.DraftComment(p.Arguments)
 		case p.Name == memoryTool && session.meta().Operator != "":
 			text, err = session.Memory(p.Arguments)
 		default:
@@ -552,6 +562,13 @@ var toolDefs = []map[string]any{
 		}, "session", "answers")},
 	{"name": "session_changes", "description": "The files a session edited since its first message, from Switchboard's checkpoints and the session's own edits, and whether its work is committed and merged. Each file's status is committed (the session's version of the file is in HEAD, in the main checkout's HEAD, or in a commit made since the session started), uncommitted (the working tree still has the session's version and it is not committed), or changed_since (someone else changed the file after the session and the session's version is not committed). merged is true when no file is uncommitted, since a changed_since file was replaced by later work, and, for a session in its own worktree, its branch has nothing left to merge, by ancestry or because every file it changed already has the same content in the main checkout's HEAD (a squash merge); worktree_left says what is left. conflicts lists the files where merging the worktree's branch into the main checkout's HEAD would conflict. For a session in the main checkout, files changed since its first checkpoint through shell commands are included unless another session in the repository edited them. Give a session, or a goal to check every session in it.",
 		"inputSchema": obj(map[string]any{"session": idProp, "goal": strProp("Every session in this goal, instead of one session.")})},
+	{"name": "open_review", "description": "Open a GitHub pull request in Switchboard's review view, where the user reads its diff, description and comments and asks a read-only agent about it. " +
+		"Switchboard checks out the pull request's head in a new worktree of a local clone, and clones the repository into its data folder when there is no clone. The review's agent shows on the wall as a session. " +
+		"Nothing is posted to GitHub: comments stay drafts until the user posts a review from the window. Needs gh signed in.",
+		"inputSchema": obj(map[string]any{
+			"repo": strProp("The repository: a local folder in a clone of it, owner/name, or a link to it. Leave out when pr is a link."),
+			"pr":   strProp("The pull request's number or link."),
+		}, "pr")},
 	{"name": "session_summary", "description": "A Markdown summary of one session for a pull request description: its goal, the prompts it was given, the files it changed and their status, its notes and its cost.",
 		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
 	{"name": "interrupt_session", "description": "Stop the session's current turn. The process stays up.",

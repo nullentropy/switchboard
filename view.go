@@ -89,6 +89,8 @@ type View struct {
 	doneScreen            *caution.PanelNode
 	doneList              *caution.StackNode
 	focus                 *focusView
+	review                *reviewView
+	reviewSplit           bool
 	shell, holder         *caution.PanelNode
 	railList              *caution.StackNode
 	project               string
@@ -790,11 +792,13 @@ func (v *View) agentAdded(a *Agent) {
 			v.refreshSummary()
 		}
 		v.refreshUI()
+		v.reviewSessionChanged(a)
 	})
 }
 
 func (v *View) agentRemoved(a *Agent) {
 	v.s.Update(func() {
+		v.reviewSessionChanged(a)
 		v.dropTerm(a)
 		delete(v.rows, a)
 		delete(v.prSeen, a)
@@ -881,6 +885,7 @@ func (v *View) showAgent(a *Agent, snap Status) {
 	}
 	v.updateTile(a, snap)
 	v.finishChanged(a, snap)
+	v.reviewAgentChanged(a, snap)
 	if v.focus != nil {
 		v.updateRow(a, snap)
 		if v.focus.a == a {

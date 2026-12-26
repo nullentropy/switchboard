@@ -35,6 +35,88 @@ type changesPane struct {
 	rows               map[string]*caution.PanelNode
 	notesBtn, selBar   *caution.PanelNode
 	titles             *caution.StackNode
+	kept               keptRows
+	headSig, notesSig  string
+	notePos, headWord  *caution.LabelNode
+	headStat           statView
+}
+
+type keptRows struct{ was, now map[any]keptRow }
+
+type keptRow struct {
+	sig string
+	val any
+}
+
+func (l *keptRows) next() { l.was, l.now = l.now, map[any]keptRow{} }
+
+func reuse[T any](l *keptRows, key any, sig string, build func() T) T {
+	if l.now == nil {
+		l.now = map[any]keptRow{}
+	}
+	if r, ok := l.was[key]; ok && r.sig == sig {
+		if v, ok := r.val.(T); ok {
+			l.now[key] = r
+			return v
+		}
+	}
+	v := build()
+	l.now[key] = keptRow{sig, v}
+	return v
+}
+
+type moreRow struct{}
+
+func statSig(fd repo.FileDiff) string {
+	return fmt.Sprintf("%c\x00%d\x00%d\x00%t\x00%t\x00%s", fd.Status, fd.Added, fd.Deleted, fd.Binary, fd.TooLarge, fileFlag(fd))
+}
+
+type statView struct {
+	node  *caution.RichTextNode
+	shown string
+}
+
+func (s *statView) show(fd repo.FileDiff) {
+	if sig := statSig(fd); sig != s.shown {
+		s.shown = sig
+		s.node.SetSpans(fileStatSpans(fd)...).Width(fileStatW(fd))
+	}
+}
+
+type fileItem struct {
+	node        *caution.PanelNode
+	letter      *caution.LabelNode
+	names       *caution.StackNode
+	stat        statView
+	left, right float64
+}
+
+func newFileItem(fd repo.FileDiff, left, right float64, pick func(), badge caution.Node) *fileItem {
+	dir, base := path.Split(fd.Path)
+	it := &fileItem{left: left, right: right}
+	it.letter = caution.Label("").FontSize(11).Weight(700).Mono().Anchor(caution.A{Left: px(left), CenterY: px(0)})
+	it.names = caution.HStack().Gap(6).Align("center").Clips().Kids(
+		caution.Label(base).FontSize(12).Weight(600),
+		caution.Label(dir).FontSize(11).Color("$inkFaint").Clips().Grow(1),
+	)
+	it.stat.node = caution.RichText().FontSize(11).Anchor(caution.A{Right: px(right), CenterY: px(0)})
+	it.node = caution.Panel().Height(30).Radius(6).Tip(fd.Path).Kids(
+		it.letter, it.names, it.stat.node,
+		caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { pick() }),
+		badge,
+	)
+	it.show(fd)
+	return it
+}
+
+func (it *fileItem) show(fd repo.FileDiff) {
+	if statSig(fd) == it.stat.shown {
+		return
+	}
+	word, tok := statusInfo(fd.Status)
+	it.letter.SetText(word[:1]).Color(tok)
+	it.names.Anchor(caution.A{Left: px(it.left + 18), Right: px(it.right + fileStatW(fd) + 6), CenterY: px(0)})
+	it.stat.show(fd)
 }
 
 func newChangesPane(f *focusView) *changesPane {
@@ -203,10 +285,14 @@ func (p *changesPane) show(c changes) {
 func (p *changesPane) render() {
 	c := p.c
 	p.drawNotesButton()
-	p.list.Clear()
 	p.rows = map[string]*caution.PanelNode{}
-	p.fileHead.Clear()
-	p.fileHead.Height(0)
+	p.kept.next()
+	if !p.have || c.noGit || c.err != "" || len(c.files) == 0 {
+		p.list.SetKids()
+		p.fileHead.Clear()
+		p.fileHead.Height(0)
+		p.headSig = ""
+	}
 	switch {
 	case !p.have:
 		p.sum.SetText("Reading the folder…")
@@ -234,13 +320,22 @@ func (p *changesPane) render() {
 		sum += " · as of before " + c.on + " went offline"
 	}
 	p.sum.SetText(sum)
+	var kids []caution.Node
 	for i, fd := range c.files {
 		if i == changesListMax {
-			p.list.Add(caution.Label(fmt.Sprintf("%d more files", len(c.files)-changesListMax)).FontSize(12).Color("$inkFaint"))
+			more := fmt.Sprintf("%d more files", len(c.files)-changesListMax)
+			kids = append(kids, reuse(&p.kept, moreRow{}, more, func() *caution.LabelNode {
+				return caution.Label(more).FontSize(12).Color("$inkFaint")
+			}))
 			break
 		}
-		p.list.Add(p.fileRow(fd))
+		notes := notesIn(c.notes, fd.Path)
+		it := reuse(&p.kept, fd.Path, fmt.Sprint(notes), func() *fileItem { return p.fileRow(fd, notes) })
+		it.show(fd)
+		p.rows[fd.Path] = it.node
+		kids = append(kids, it.node)
 	}
+	p.list.SetKids(kids...)
 	if i := p.findTail(p.want); i >= 0 {
 		p.sel, p.want = c.files[i].Path, ""
 	}
@@ -294,27 +389,12 @@ func statusInfo(s byte) (string, string) {
 	return "Modified", "$accent"
 }
 
-func (p *changesPane) fileRow(fd repo.FileDiff) *caution.PanelNode {
-	word, tok := statusInfo(fd.Status)
-	dir, base := path.Split(fd.Path)
-	statW := p.statWidth(fd)
-	notes := notesIn(p.c.notes, fd.Path)
+func (p *changesPane) fileRow(fd repo.FileDiff, notes int) *fileItem {
 	right := 8.0
 	if notes > 0 {
 		right += noteBadgeW(notes) + 6
 	}
-	row := caution.Panel().Height(30).Radius(6).Tip(fd.Path).Kids(
-		caution.Label(word[:1]).FontSize(11).Weight(700).Mono().Color(tok).Anchor(caution.A{Left: px(8), CenterY: px(0)}),
-		caution.HStack().Gap(6).Align("center").Clips().Anchor(caution.A{Left: px(26), Right: px(right + statW + 6), CenterY: px(0)}).Kids(
-			caution.Label(base).FontSize(12).Weight(600),
-			caution.Label(dir).FontSize(11).Color("$inkFaint").Clips().Grow(1),
-		),
-		p.statNode(fd).Anchor(caution.A{Right: px(right), CenterY: px(0)}).Width(statW),
-		caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { p.pick(fd.Path) }),
-		p.noteBadge(fd.Path, notes).Anchor(caution.A{Right: px(8), CenterY: px(0)}),
-	)
-	p.rows[fd.Path] = row
-	return row
+	return newFileItem(fd, 8, right, func() { p.pick(fd.Path) }, p.noteBadge(fd.Path, notes).Anchor(caution.A{Right: px(8), CenterY: px(0)}))
 }
 
 func fileFlag(fd repo.FileDiff) string {
@@ -345,7 +425,7 @@ func flagSpans(fd repo.FileDiff) []caution.Span {
 	return nil
 }
 
-func (p *changesPane) statWidth(fd repo.FileDiff) float64 {
+func fileStatW(fd repo.FileDiff) float64 {
 	n := 0.0
 	if f := fileFlag(fd); f != "" {
 		n += textW(f+"  ", 11, false)
@@ -356,12 +436,16 @@ func (p *changesPane) statWidth(fd repo.FileDiff) float64 {
 	return textW(diffStat(fd.Added, fd.Deleted), 11, true) + n + 4
 }
 
-func (p *changesPane) statNode(fd repo.FileDiff) *caution.RichTextNode {
+func fileStatSpans(fd repo.FileDiff) []caution.Span {
 	stat := statSpans(fd.Added, fd.Deleted)
 	if fd.Binary {
 		stat = []caution.Span{{Text: "binary", Mono: true, Color: "$inkFaint"}}
 	}
-	return caution.RichText(append(flagSpans(fd), stat...)...).FontSize(11)
+	return append(flagSpans(fd), stat...)
+}
+
+func fileStatNode(fd repo.FileDiff) *caution.RichTextNode {
+	return caution.RichText(fileStatSpans(fd)...).FontSize(11)
 }
 
 func (p *changesPane) pick(path string) {
@@ -369,10 +453,10 @@ func (p *changesPane) pick(path string) {
 	if i < 0 {
 		return
 	}
-	if old := p.rows[p.sel]; old != nil {
+	if old := p.rows[p.sel]; old != nil && p.sel != path {
 		old.Bg("")
 	}
-	same, top, focus := p.sel == path && p.dv.node.Parent() != nil, p.dv.top, p.dv.focus
+	same := p.sel == path && p.dv.node.Parent() != nil
 	p.sel = path
 	if row := p.rows[path]; row != nil {
 		row.Bg("$control")
@@ -383,15 +467,23 @@ func (p *changesPane) pick(path string) {
 	if fd.Status == 'R' && fd.OldPath != "" {
 		title = fd.OldPath + " → " + fd.Path
 	}
-	p.fileHead.Clear()
-	p.fileHead.Height(changesFileH).Kids(
-		caution.HStack().Gap(10).Align("center").Anchor(caution.A{Left: px(14), Right: px(14), CenterY: px(0)}).Kids(
-			caution.Label(word).FontSize(11).Weight(650).Color(tok),
-			caution.Label(title).FontSize(12).Mono().Clips().Grow(1),
-			p.statNode(fd).Width(p.statWidth(fd)),
-			p.noteBadge(fd.Path, notesIn(p.c.notes, fd.Path)),
-		),
-	)
+	notes := notesIn(p.c.notes, fd.Path)
+	if sig := fmt.Sprintf("%s\x00%d", title, notes); sig != p.headSig || p.fileHead.NumKids() == 0 {
+		p.headSig = sig
+		p.headWord = caution.Label("").FontSize(11).Weight(650)
+		p.headStat = statView{node: caution.RichText().FontSize(11)}
+		p.fileHead.Clear()
+		p.fileHead.Height(changesFileH).Kids(
+			caution.HStack().Gap(10).Align("center").Anchor(caution.A{Left: px(14), Right: px(14), CenterY: px(0)}).Kids(
+				p.headWord,
+				caution.Label(title).FontSize(12).Mono().Clips().Grow(1),
+				p.headStat.node,
+				p.noteBadge(fd.Path, notes),
+			),
+		)
+	}
+	p.headWord.SetText(word).Color(tok)
+	p.headStat.show(fd)
 	switch {
 	case fd.Binary:
 		p.message("Binary file, not shown.")
@@ -406,24 +498,24 @@ func (p *changesPane) pick(path string) {
 		if fd.More > 0 {
 			foot = fmt.Sprintf("%d more lines not shown. Open the file in your editor to see the rest.", fd.More)
 		}
-		p.diffArea.Clear()
-		p.diffArea.Kids(p.dv.node.Anchor(fill()), p.selBar)
+		p.diffArea.SetKids(p.dv.node.Anchor(fill()), p.selBar)
+		if same {
+			p.dv.update(fd.Lines, foot, p.spots(fd))
+			break
+		}
 		p.selected(nil)
 		p.dv.setLines(fd.Lines, foot)
 		p.dv.setNotes(p.spots(fd))
-		if same {
-			p.dv.top, p.dv.focus = top, focus
-			p.dv.bind()
-		}
 	}
 	p.drawNotesButton()
 }
 
 func (p *changesPane) message(text string) {
-	p.diffArea.Clear()
-	if text != "" {
-		p.diffArea.Add(p.msg.SetText(text))
+	if text == "" {
+		p.diffArea.SetKids()
+		return
 	}
+	p.diffArea.SetKids(p.msg.SetText(text))
 }
 
 func changeTag() *caution.RichTextNode {
@@ -455,6 +547,7 @@ func (v *View) changesReady(a *Agent) {
 		v.focus.chg.show(c)
 		v.focus.refreshInline()
 	}
+	v.reviewSessionChanged(a)
 }
 
 func (v *View) toggleChanges() {
@@ -469,4 +562,46 @@ func (v *View) toggleChanges() {
 	if v.focus != nil && v.focus.chg != nil {
 		v.focus.chg.toggle()
 	}
+}
+
+func hunkAt(lines []repo.DiffLine, i int) []repo.DiffLine {
+	end := i + 1
+	for end < len(lines) && lines[end].Kind != '@' {
+		end++
+	}
+	return lines[i:end]
+}
+
+func (p *changesPane) hunkActions(i int) []rowAction {
+	fi := p.find(p.sel)
+	if fi < 0 {
+		return nil
+	}
+	fd := p.c.files[fi]
+	if i >= len(fd.Lines) || fd.Lines[i].Kind != '@' {
+		return nil
+	}
+	if _, ok := p.f.v.hub.reviewFor(p.f.a); !ok {
+		return nil
+	}
+	hunk := hunkAt(fd.Lines, i)
+	return []rowAction{{"Review", func() { p.f.v.reviewLines(p.f.a, fd.Path, hunk, false) }}}
+}
+
+func (p *changesPane) selected(lines []repo.DiffLine) {
+	p.selBar.Clear()
+	if _, ok := p.f.v.hub.reviewFor(p.f.a); !ok || len(lines) == 0 {
+		p.selBar.Width(0)
+		return
+	}
+	label := fmt.Sprintf("Review %d selected lines", len(lines))
+	if len(lines) == 1 {
+		label = "Review the selected line"
+	}
+	file := p.sel
+	p.selBar.Width(textW(label, 13, false) + textW("Clear", 13, false) + 90).Kids(
+		caution.HStack().Gap(8).Pad(8).Align("center").Anchor(fill()).Kids(
+			caution.Button(label).Primary().OnClick(func() { p.f.v.reviewLines(p.f.a, file, lines, true) }),
+			caution.Button("Clear").OnClick(func() { p.dv.clearSelection(); p.selected(nil) }),
+		))
 }

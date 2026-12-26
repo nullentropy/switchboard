@@ -19,6 +19,9 @@ func sessionTools() []map[string]any {
 }
 
 func sessionToolsFor(m Meta) []map[string]any {
+	if m.Review != nil {
+		return []map[string]any{draftToolDef}
+	}
 	tools := sessionTools()
 	if browserAllowed(m) {
 		tools = append(tools, browserToolDefs...)

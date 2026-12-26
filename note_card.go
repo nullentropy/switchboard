@@ -33,7 +33,7 @@ type noteHit struct {
 }
 
 type noteCard struct {
-	id          string
+	id, key     string
 	from, first int
 	rows        int
 	node        *caution.PanelNode
@@ -153,6 +153,9 @@ func (sp noteSpot) label(src []repo.DiffLine) string {
 }
 
 func (d *diffView) cardLeft() float64 {
+	if d.split {
+		return d.gutterW() + d.numW + diffPadL + 2*diffCharW
+	}
 	return d.gutterW() + 2*d.numW + diffPadL + 2*diffCharW
 }
 
@@ -171,12 +174,47 @@ func (d *diffView) gutterW() float64 {
 	return noteGutterW
 }
 
-func (d *diffView) newCard(sp noteSpot, width float64) *noteCard {
+func (d *diffView) cardActs(sp noteSpot) []rowAction {
+	if sp.kind == "" && d.onDismiss != nil {
+		return []rowAction{{"Dismiss", func() { d.onDismiss(sp.id) }}}
+	}
+	return sp.acts
+}
+
+func (d *diffView) card(sp noteSpot, width float64, was map[string]*noteCard) *noteCard {
+	acts := d.cardActs(sp)
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\x00%s\x00%s\x00%s\x00%s\x00%g", sp.id, sp.kind, sp.who, sp.text, sp.label(d.src), width)
+	for _, a := range acts {
+		b.WriteString("\x00")
+		b.WriteString(a.label)
+	}
+	key := b.String()
+	if c := was[key]; c != nil {
+		delete(was, key)
+		for i, a := range acts {
+			c.hits[i].run = a.run
+		}
+		return c
+	}
+	c := d.newCard(sp, width, acts)
+	c.key = key
+	return c
+}
+
+func (d *diffView) newCard(sp noteSpot, width float64, acts []rowAction) *noteCard {
 	c := &noteCard{id: sp.id}
 	lines := wrapSpans(markdownSpans(strings.TrimSpace(sp.text)), diffFont, width-2*noteCardPad-4)
+	who, glyph := noteSource, "$accent"
+	if sp.kind != "" {
+		who = sp.who
+	}
+	if sp.kind == "thread" {
+		glyph = "$inkFaint"
+	}
 	head := []caution.Span{
-		{Text: icNote, Font: "Lucide", Color: "$accent"},
-		{Text: "  " + noteSource, Bold: true, Color: "$inkDim"},
+		{Text: icNote, Font: "Lucide", Color: glyph},
+		{Text: "  " + who, Bold: true, Color: "$inkDim"},
 	}
 	if at := sp.label(d.src); at != "" {
 		head = append(head, caution.Span{Text: "   " + at, Color: "$inkFaint"})
@@ -189,10 +227,12 @@ func (d *diffView) newCard(sp noteSpot, width float64) *noteCard {
 	textTop += (h-tall)/2 + 2
 	c.node = caution.Panel().Width(width).Height(h).Radius(6).Bg("$panel").Border("$controlEdge", 1).Clips().Kids(
 		caution.RichText(head...).FontSize(diffFont).Anchor(caution.A{Left: px(noteCardPad), Top: px(headTop)}))
-	if d.onDismiss != nil {
-		x := noteCardPad + spansW(head, diffFont) + 18
-		c.node.Add(caution.Label("Dismiss").FontSize(diffFont).Color("$accent").Anchor(caution.A{Left: px(x), Top: px(headTop)}))
-		c.hits = append(c.hits, noteHit{x - 6, x + spanW(caution.Span{Text: "Dismiss"}, diffFont) + 6, 0, textTop, func() { d.onDismiss(sp.id) }})
+	x := noteCardPad + spansW(head, diffFont) + 18
+	for _, a := range acts {
+		c.node.Add(caution.Label(a.label).FontSize(diffFont).Color("$accent").Anchor(caution.A{Left: px(x), Top: px(headTop)}))
+		w := spanW(caution.Span{Text: a.label}, diffFont)
+		c.hits = append(c.hits, noteHit{x - 6, x + w + 6, 0, textTop, a.run})
+		x += w + 16
 	}
 	for i, l := range lines {
 		y := textTop + float64(i)*noteLineH
@@ -232,19 +272,25 @@ func (d *diffView) placeTicks() {
 	if d.rail == nil {
 		return
 	}
-	if len(d.cards) == 0 || d.onTick == nil || d.h <= 0 || d.contentH() <= d.h {
-		d.rail.Clear()
-		d.railAt = [3]float64{}
+	shown := len(d.cards) > 0 && d.onTick != nil && d.h > 0 && d.contentH() > d.h
+	var at strings.Builder
+	ys := make([]float64, len(d.cards))
+	for i, c := range d.cards {
+		ys[i] = (d.h - noteTickH) * float64(c.from) / float64(max(d.total()-1, 1))
+		if shown {
+			fmt.Fprintf(&at, "%s@%g\x00", c.id, ys[i])
+		}
+	}
+	if at.String() == d.railAt {
 		return
 	}
-	at := [3]float64{d.h, d.contentH(), float64(len(d.cards))}
-	if d.railAt == at {
-		return
-	}
-	d.railAt = at
+	d.railAt = at.String()
 	d.rail.Clear()
-	for _, c := range d.cards {
-		y := (d.h - noteTickH) * float64(c.from) / float64(max(d.total()-1, 1))
+	if !shown {
+		return
+	}
+	for i, c := range d.cards {
+		y := ys[i]
 		d.rail.Add(caution.Panel().Height(noteTickH).Anchor(caution.A{Left: px(0), Right: px(0), Top: px(y)}).Kids(
 			caution.Panel().Height(4).Radius(1).Bg("$accent").Anchor(caution.A{Left: px(2), Right: px(1), CenterY: px(0)}),
 			caution.Glass().Anchor(fill()).Tip("Go to this note").OnPick(func(_, _ float64, _ caution.Node) { d.onTick(c.id) })))

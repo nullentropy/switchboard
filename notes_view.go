@@ -148,39 +148,50 @@ func (p *changesPane) toggleNotes() {
 }
 
 func (p *changesPane) drawNotesButton() {
-	p.notesBtn.Clear()
 	n := len(p.c.notes)
 	hidden := p.f.a.meta().NotesHidden
-	w := 0.0
+	var order []noteRef
 	if n > 0 || hidden {
-		label := "Hide notes"
-		if hidden {
-			label = fmt.Sprintf("Show notes (%d)", n)
-		}
-		row := caution.HStack().Gap(6).Align("center").Anchor(fill())
-		if order := p.noteOrder(); len(order) > 0 {
-			at := noteCount(len(order))
-			if i := p.noteAt(order); i >= 0 {
-				at = fmt.Sprintf("Note %d of %d", i+1, len(order))
-			}
-			atW := textW(fmt.Sprintf("Note %d of %d", len(order), len(order)), 12, false) + 8
-			row.Kids(
-				arrowButton("↑", "Previous note ("+platform.ShiftLabel+"N)", func() { p.nextNote(-1) }),
-				caution.Panel().Width(atW).Height(28).Kids(
-					caution.Label(at).FontSize(12).Color("$inkDim").Anchor(caution.A{CenterX: px(0), CenterY: px(0)})),
-				arrowButton("↓", "Next note (N)", func() { p.nextNote(1) }),
-				caution.Panel().Width(4),
-			)
-			w += 28 + atW + 28 + 4 + 4*6
-		}
-		btnW := textW(label, 13, false) + 28
-		row.Add(caution.Panel().Width(btnW).Height(28).Kids(
-			caution.Button(label).Tip("Notes the agent wrote on why it changed these lines").OnClick(p.toggleNotes).Anchor(fill())))
-		w += btnW
-		p.notesBtn.Add(row)
+		order = p.noteOrder()
 	}
-	p.notesBtn.Width(w)
-	p.titles.Anchor(caution.A{Left: px(58), Right: px(w + 110), CenterY: px(0)})
+	if sig := fmt.Sprintf("%d\x00%t\x00%d", n, hidden, len(order)); sig != p.notesSig {
+		p.notesSig = sig
+		p.notesBtn.Clear()
+		p.notePos = nil
+		w := 0.0
+		if n > 0 || hidden {
+			label := "Hide notes"
+			if hidden {
+				label = fmt.Sprintf("Show notes (%d)", n)
+			}
+			row := caution.HStack().Gap(6).Align("center").Anchor(fill())
+			if len(order) > 0 {
+				atW := textW(fmt.Sprintf("Note %d of %d", len(order), len(order)), 12, false) + 8
+				p.notePos = caution.Label("").FontSize(12).Color("$inkDim").Anchor(caution.A{CenterX: px(0), CenterY: px(0)})
+				row.Kids(
+					arrowButton("↑", "Previous note ("+platform.ShiftLabel+"N)", func() { p.nextNote(-1) }),
+					caution.Panel().Width(atW).Height(28).Kids(p.notePos),
+					arrowButton("↓", "Next note (N)", func() { p.nextNote(1) }),
+					caution.Panel().Width(4),
+				)
+				w += 28 + atW + 28 + 4 + 4*6
+			}
+			btnW := textW(label, 13, false) + 28
+			row.Add(caution.Panel().Width(btnW).Height(28).Kids(
+				caution.Button(label).Tip("Notes the agent wrote on why it changed these lines").OnClick(p.toggleNotes).Anchor(fill())))
+			w += btnW
+			p.notesBtn.Add(row)
+		}
+		p.notesBtn.Width(w)
+		p.titles.Anchor(caution.A{Left: px(58), Right: px(w + 110), CenterY: px(0)})
+	}
+	if p.notePos != nil {
+		at := noteCount(len(order))
+		if i := p.noteAt(order); i >= 0 {
+			at = fmt.Sprintf("Note %d of %d", i+1, len(order))
+		}
+		p.notePos.SetText(at)
+	}
 }
 
 func noteCount(n int) string {
@@ -241,8 +252,7 @@ func (f *focusView) refreshInline() {
 			f.showStat(sh, es[i])
 		}
 		if sh.open && sh.isDiff && i < len(es) {
-			sh.detail.Remove()
-			f.showDiff(sh, es[i])
+			f.refreshDiff(sh, es[i])
 		}
 	}
 }

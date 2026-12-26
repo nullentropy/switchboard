@@ -212,7 +212,6 @@ func (h *Hub) computeFor(a *Agent) changes {
 	}
 	c.base = firstCheckpoint(cps)
 	c = h.settleNotes(a, notes, c)
-	h.settleTalks(a, c)
 	return c
 }
 

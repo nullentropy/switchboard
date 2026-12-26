@@ -36,6 +36,8 @@ type Settings struct {
 	WindowH           int                          `json:"windowH,omitempty"`
 	Maximized         bool                         `json:"maximized,omitempty"`
 	SidebarW          int                          `json:"sidebarW,omitempty"`
+	ReviewListW       int                          `json:"reviewListW,omitempty"`
+	ReviewPaneW       int                          `json:"reviewPaneW,omitempty"`
 	LastCwd           string                       `json:"lastCwd"`
 	Themes            map[string]map[string]string `json:"themes,omitempty"`
 	ThemeLooks        map[string]themeLook         `json:"themeLooks,omitempty"`
@@ -147,6 +149,7 @@ type Hub struct {
 	scriptsOff   bool
 	drafts       map[*Agent]Draft
 	changes      heldChanges
+	reviews      heldReviews
 	checkouts    sharedCheckouts
 	sprites      spritePicks
 	policies     policies
@@ -448,7 +451,7 @@ func (h *Hub) New(m Meta, worktree bool) (*Agent, error) {
 		a.startNote = note
 		a.addEntry(Entry{Kind: EntryNote, Text: note})
 	}
-	if m.Worktree != "" {
+	if m.Worktree != "" && m.Review == nil {
 		a.settingUp, a.State, a.Activity = true, Starting, "Setting up"
 		go a.setUp()
 	}

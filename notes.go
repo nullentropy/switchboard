@@ -22,16 +22,6 @@ type Note struct {
 
 func (n Note) end() int { return n.Start + len(n.Lines) - 1 }
 
-type About struct {
-	Session string   `json:"session"`
-	Role    string   `json:"role"`
-	Path    string   `json:"path"`
-	New     [2]int   `json:"new,omitzero"`
-	Old     [2]int   `json:"old,omitzero"`
-	Rows    []string `json:"rows,omitempty"`
-	Pos     int      `json:"pos,omitempty"`
-}
-
 const (
 	noteMax          = 400
 	noteMargin       = 2

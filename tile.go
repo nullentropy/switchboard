@@ -111,6 +111,9 @@ func (v *View) sessionMenu(a *Agent) []caution.ContextItem {
 	if len(v.set.Operators) > 0 && a != v.hub.Dispatcher {
 		items = append(items, caution.ContextItem{Title: "Send to operator…", OnPick: func() { v.openSendTo(a, "") }})
 	}
+	if ref, ok := v.hub.reviewFor(a); ok {
+		items = append(items, caution.ContextItem{Title: "Review", OnPick: func() { v.openReview(ref, a) }})
+	}
 	if canStage(a.meta()) {
 		items = append(items, caution.ContextItem{Title: "Stage this session's changes", OnPick: func() { v.stageSession(a) }})
 	}

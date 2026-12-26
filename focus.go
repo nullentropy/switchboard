@@ -30,6 +30,7 @@ type shown struct {
 	stat     *caution.RichTextNode
 	hit      *caution.GlassNode
 	isDiff   bool
+	dv       *diffView
 	run      *toolRun
 	idx      int
 	wid      string
@@ -178,6 +179,7 @@ func (v *View) openFocus(a *Agent) {
 }
 
 func (v *View) showFocus(a *Agent) bool {
+	v.closeReview()
 	if v.focus != nil {
 		if v.focus.a == a {
 			return false
@@ -297,7 +299,7 @@ func (f *focusView) showMode(mode string) {
 		return
 	}
 	f.picks.modeKey = key
-	if f.a.meta().About != nil {
+	if f.a.meta().readOnly() {
 		f.picks.mode.Clear().Width(0)
 		return
 	}
@@ -368,7 +370,7 @@ func (f *focusView) build() {
 	f.find = newFindBar(f)
 	f.head.titleRow = f.op.after(f.head.title)
 	f.head.row = caution.HStack().Gap(headRowGap).Align("center").Kids(f.head.icon.box, f.head.titleRow, f.picks.agent, f.head.stateBox, f.flags.box)
-	f.head.ends = caution.HStack().Gap(headEndGap).Align("center").Anchor(caution.A{Right: px(headEdge), CenterY: px(0)}).Kids(f.headEnds(snap)...)
+	f.head.ends = caution.HStack().Gap(headEndGap).Align("center").Anchor(caution.A{Right: px(headEdge), CenterY: px(0)}).Kids(f.headEnds()...)
 	f.head.node = caution.VStack().Gap(3).Clips().Context(f.v.sessionMenu(a)...).Kids(f.head.row, f.head.sub)
 	f.head.back = caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(headEdge), CenterY: px(0)}).Kids(
 		iconButton(icBack, "All sessions (Esc)", f.v.closeFocus))
@@ -446,7 +448,7 @@ func (f *focusView) build() {
 	f.node = caution.Panel().Bg("$bg").Anchor(fill()).Kids(dock)
 }
 
-func (f *focusView) headEnds(snap Status) []caution.Node {
+func (f *focusView) headEnds() []caution.Node {
 	a := f.a
 	if f.archived {
 		return []caution.Node{f.chg.chip,
@@ -454,7 +456,8 @@ func (f *focusView) headEnds(snap Status) []caution.Node {
 			caution.Button("Remove…").Width(labelW("Remove…", 13, 600) + 32).OnClick(func() { f.v.confirmRemove(a) }),
 		}
 	}
-	ends := append(f.talkHeader(snap),
+	ends := []caution.Node{
+		f.v.reviewChip(a),
 		f.chg.chip,
 		f.finish,
 		f.term.chip,
@@ -462,7 +465,7 @@ func (f *focusView) headEnds(snap Status) []caution.Node {
 		f.picks.effort,
 		f.picks.mode,
 		iconButton(icPause, "Interrupt the turn ("+platform.ModLabel+".)", a.Interrupt),
-	)
+	}
 	if a == f.v.hub.Dispatcher {
 		return ends
 	}
@@ -1364,8 +1367,7 @@ func (f *focusView) refreshEntry(sh *shown, e Entry) {
 	}
 	f.showStat(sh, e)
 	if sh.open && sh.isDiff {
-		sh.detail.Remove()
-		f.showDiff(sh, e)
+		f.refreshDiff(sh, e)
 	}
 	if e.Failed && !sh.open && e.Detail != "" {
 		f.showDetail(sh, e)
@@ -1406,22 +1408,76 @@ func (f *focusView) showDiff(sh *shown, e Entry) *diffView {
 	dv.setNotes(spots)
 	dv.node.Height(dv.contentH()).Radius(6)
 	box := caution.VStack().Gap(4).Align("stretch").Grow(1).Kids(dv.node)
-	if len(e.Diff) > 0 && f.chg != nil && f.a != f.v.hub.Dispatcher {
-		box.Add(f.inlineTalks(e, dv))
+	sh.dv = dv
+	links := caution.HStack().Gap(4)
+	if _, ok := f.v.hub.reviewFor(f.a); ok && f.chg != nil {
+		links.Add(feedLink("Review", "Review this change", func() { f.reviewEdit(e, dv) }))
 	}
 	if more && f.chg != nil {
 		path := e.Diff[0].Path
-		box.Add(caution.HStack().Kids(
-			caution.Panel().Height(20).Kids(
-				caution.Label("Open in Changes").FontSize(12).Color("$accent").Anchor(caution.A{Left: px(4), Right: px(4), CenterY: px(0)}),
-				caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("See the whole change to "+driver.ShortPath(path)).
-					OnPick(func(_, _ float64, _ caution.Node) { f.chg.openAt(path) }),
-			).Width(textW("Open in Changes", 12, false) + 8)))
+		links.Add(feedLink("Open in Changes", "See the whole change to "+driver.ShortPath(path), func() { f.chg.openAt(path) }))
+	}
+	if links.NumKids() > 0 {
+		box.Add(links)
 	}
 	sh.detail = caution.HStack().Kids(caution.Panel().Width(76), box)
 	sh.body.Add(sh.detail)
 	sh.open, sh.isDiff = true, true
 	return dv
+}
+
+func feedLink(label, tip string, run func()) *caution.PanelNode {
+	return caution.Panel().Height(20).Width(labelW(label, 12, 0)+8).Kids(
+		caution.Label(label).FontSize(12).Color("$accent").Anchor(caution.A{Left: px(4), Right: px(4), CenterY: px(0)}),
+		caution.Glass().HoverFill("$hover").Anchor(fill()).Tip(tip).OnPick(func(_, _ float64, _ caution.Node) { run() }))
+}
+
+func (f *focusView) reviewEdit(e Entry, dv *diffView) {
+	sel := dv.selection()
+	if len(sel) == 0 {
+		d := e.Diff[0]
+		f.v.reviewLines(f.a, f.repoPath(d.Path), d.Lines, false)
+		return
+	}
+	lo := min(dv.sel[0], dv.sel[1])
+	for lo < len(dv.refs) && dv.refs[lo].src < 0 {
+		lo++
+	}
+	d := e.Diff[inlineFileAt(e.Diff, dv.refs[min(lo, len(dv.refs)-1)].src)]
+	f.v.reviewLines(f.a, f.repoPath(d.Path), sel, true)
+}
+
+func (f *focusView) repoPath(file string) string {
+	if c, ok := f.v.hub.changesOf(f.a); ok && c.top != "" {
+		if ps := diffPaths(c.top, f.a.meta().Cwd, file); len(ps) > 0 {
+			return ps[0]
+		}
+	}
+	return file
+}
+
+func inlineFileAt(ds []repo.FileDiff, src int) int {
+	at := 0
+	for i, d := range ds {
+		if len(ds) > 1 {
+			at++
+		}
+		at += len(d.Lines)
+		if src < at {
+			return i
+		}
+	}
+	return len(ds) - 1
+}
+
+func (f *focusView) refreshDiff(sh *shown, e Entry) {
+	if sh.dv == nil {
+		sh.detail.Remove()
+		f.showDiff(sh, e)
+		return
+	}
+	lines, spots, _ := inlineSpots(e.Diff, f.inlineNotes(e.Diff))
+	sh.dv.update(lines, "", spots)
 }
 
 func (f *focusView) dismissNote(id string) {
@@ -1441,7 +1497,7 @@ func (f *focusView) toggle(i int) {
 	sh := &f.shown[i]
 	if sh.open {
 		sh.detail.Remove()
-		sh.open, sh.out, sh.outSpans = false, nil, nil
+		sh.open, sh.out, sh.outSpans, sh.dv = false, nil, nil, nil
 		return
 	}
 	e, ok := f.a.entry(i)

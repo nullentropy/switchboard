@@ -67,6 +67,7 @@ func buildDemoRepo(dir string) error {
 		{"init", "-q", "-b", "fix-login-redirect"},
 		{"add", "-A"},
 		{"-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "Before the redirect fix"},
+		{"branch", "main"},
 		{"remote", "add", "origin", "https://github.com/example/heart-of-gold.git"},
 	} {
 		if _, err := git(dir, env, args...); err != nil {

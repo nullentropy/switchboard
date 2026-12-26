@@ -168,7 +168,8 @@ type Meta struct {
 	Notes        []Note            `json:"notes,omitempty"`
 	Dismissed    []Note            `json:"dismissed,omitempty"`
 	NotesHidden  bool              `json:"notesHidden,omitempty"`
-	About        *About            `json:"about,omitempty"`
+	Review       *ReviewRef        `json:"review,omitempty"`
+	Comments     []Comment         `json:"comments,omitempty"`
 	Cost         *float64          `json:"cost,omitempty"`
 	TurnBy       string            `json:"turnBy,omitempty"`
 	Touched      map[string]string `json:"touched,omitempty"`
@@ -1363,7 +1364,7 @@ func (a *Agent) SetMode(mode string) error {
 		return err
 	}
 	a.mu.Lock()
-	if a.Meta.About != nil && mode != "plan" {
+	if a.Meta.readOnly() && mode != "plan" {
 		a.mu.Unlock()
 		return nil
 	}
@@ -1550,7 +1551,7 @@ func (a *Agent) SetDiff(id string, d []repo.FileDiff) {
 const readOnlyRefusal = "This conversation is read-only. Switchboard refused this without asking the user. Do not try to change files or run commands; answer from what you can read."
 
 func (a *Agent) ask(p *Pending) {
-	if a.Meta.About != nil && len(p.Questions) == 0 {
+	if a.Meta.readOnly() && len(p.Questions) == 0 {
 		if a.replaying {
 			a.replayDeny = append(a.replayDeny, p)
 			return

@@ -19,7 +19,7 @@ import (
 const finishTimeout = 2 * time.Minute
 
 func (h *Hub) finishCLI(m Meta) string {
-	if !h.Settings().Finish || m.Worktree == "" || m.WorkBranch == "" || m.Repo == "" || m.Cloud != nil {
+	if !h.Settings().Finish || m.Worktree == "" || m.WorkBranch == "" || m.Repo == "" || m.Cloud != nil || m.Review != nil {
 		return ""
 	}
 	url, _ := metaOps(m).Git(m.Repo, nil, "remote", "get-url", "origin")

@@ -18,7 +18,7 @@ func (a *Agent) Unlock() { a.mu.Unlock() }
 func (a *Agent) Config() driver.Config {
 	m := a.Meta
 	return driver.Config{ID: m.ID, Host: m.Host, Account: m.Account, Cwd: m.Cwd, Title: m.Title,
-		Mode: m.Mode, Model: m.Model, Effort: m.Effort, Thread: m.Thread, Launched: m.Launched, ReadOnly: m.About != nil}
+		Mode: m.Mode, Model: m.Model, Effort: m.Effort, Thread: m.Thread, Launched: m.Launched, ReadOnly: m.readOnly()}
 }
 
 func (a *Agent) Proc() *driver.Proc { return a.p }
