@@ -143,6 +143,7 @@ type View struct {
 	tour                  *tour
 	newsChecked           bool
 	arch                  archiveScreen
+	srch                  searchScreen
 	start                 startPanel
 	recap                 goalRecaps
 	limits                usageHeader

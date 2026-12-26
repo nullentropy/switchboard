@@ -898,7 +898,10 @@ func (v *View) pickSettingsTab(i int) {
 }
 
 func (v *View) openFind() {
-	if v.focus != nil && v.focus.subv == nil {
+	switch {
+	case v.focus == nil:
+		v.openSearch()
+	case v.focus.subv == nil:
 		v.focus.find.open()
 	}
 }
@@ -976,6 +979,8 @@ func (v *View) escape() {
 		v.closeFocus()
 	case v.doneOpen():
 		v.closeDoneGoals()
+	case v.searchOpen():
+		v.closeSearch()
 	case v.archivedOpen():
 		v.closeArchived()
 	case v.recap.pop != nil:
@@ -1075,6 +1080,7 @@ func (v *View) paletteItems() []paletteItem {
 		{"All sessions", platform.ModLabel + "0", icLayers, v.closeFocus, "Actions"},
 		{"Show done goals", "", icCheck, v.openDoneGoals, "Actions"},
 		{"Archived sessions", "", icArchive, v.openArchived, "Actions"},
+		{"Search all sessions", "", icSearch, v.openSearch, "Actions"},
 		{"Keyboard shortcuts", "?", icKeys, v.openShortcuts, "Actions"},
 		{"Show the tour", "", icSparkles, v.startTour, "Actions"},
 		{"Settings", platform.ModLabel + ",", icSettings, v.openSettings, "Actions"},

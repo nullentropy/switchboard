@@ -52,11 +52,12 @@ type findBar struct {
 	hits             []findHit
 	total            int
 	cur              int
+	want             findHit
 	painted          map[int]findPaint
 }
 
 func newFindBar(f *focusView) *findBar {
-	b := &findBar{f: f, cur: -1, painted: map[int]findPaint{}}
+	b := &findBar{f: f, cur: -1, want: findHit{-1, -1}, painted: map[int]findPaint{}}
 	b.field = caution.TextField("").Placeholder("Find in this session").NavKeys(true).Debounce(0)
 	b.field.OnInput(b.search)
 	b.field.OnSubmit(func(string) { b.submit() })
@@ -93,6 +94,7 @@ func (b *findBar) close() {
 		return
 	}
 	b.on = false
+	b.want = findHit{-1, -1}
 	b.box.Height(0)
 	b.unpaint()
 	b.forget()
@@ -119,18 +121,26 @@ func toolOutput(e Entry) []string {
 	return strings.Split(trimLines(e.Detail, 14, 1600), "\n")
 }
 
-func indexEntry(e Entry) findText {
+func entryText(e Entry) (string, int) {
+	var sb strings.Builder
 	if e.Kind != EntryTool {
-		return findText{low: lowerText(entrySpans(e, nil)), title: -1}
+		for _, sp := range entrySpans(e, nil) {
+			sb.WriteString(sp.Text)
+		}
+		return sb.String(), -1
 	}
 	title := toolTitle(e)
-	var sb strings.Builder
 	sb.WriteString(title)
 	for _, ln := range toolOutput(e) {
 		sb.WriteByte('\n')
 		sb.WriteString(ln)
 	}
-	return findText{low: strings.Map(unicode.ToLower, sb.String()), title: utf8.RuneCountInString(title)}
+	return sb.String(), utf8.RuneCountInString(title)
+}
+
+func indexEntry(e Entry) findText {
+	text, title := entryText(e)
+	return findText{low: strings.Map(unicode.ToLower, text), title: title}
 }
 
 func (d entryDelta) index() []findText {
@@ -170,6 +180,7 @@ func (b *findBar) sync() (ready, changed bool) {
 				b.keep(d, texts)
 			}
 			if ready, _ := b.sync(); ready {
+				b.aim()
 				b.show()
 			}
 		})
@@ -270,7 +281,33 @@ func (b *findBar) search(q string) {
 	}
 	if ready, _ := b.sync(); ready {
 		b.cur = len(b.hits) - 1
+		b.aim()
 		b.show()
+	}
+}
+
+func (b *findBar) jump(q string, entry, n int) {
+	b.open()
+	b.want = findHit{entry, n}
+	b.field.SetValue(q)
+	b.search(q)
+}
+
+func (b *findBar) aim() {
+	if b.want.entry < 0 {
+		return
+	}
+	want := b.want
+	b.want = findHit{-1, -1}
+	if len(b.hits) == 0 {
+		return
+	}
+	b.cur = 0
+	for i, h := range b.hits {
+		if h.entry > want.entry || h.entry == want.entry && h.n > want.n {
+			break
+		}
+		b.cur = i
 	}
 }
 

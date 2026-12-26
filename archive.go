@@ -113,7 +113,7 @@ func (h *Hub) Restore(a *Agent) bool {
 
 func (h *Hub) readArchived(a *Agent) {
 	m := a.meta()
-	if _, ok := a.drv.(driver.Claude); !ok || !m.Launched {
+	if !m.Launched {
 		return
 	}
 	a.mu.Lock()
@@ -122,17 +122,34 @@ func (h *Hub) readArchived(a *Agent) {
 	if n > 0 {
 		return
 	}
-	lines, err := claudeHistory(h, m, time.Time{})
-	if err != nil {
-		return
-	}
-	a.Event(func() bool {
-		if len(a.Entries) > 0 {
-			return false
+	switch d := a.drv.(type) {
+	case driver.Claude:
+		lines, err := claudeHistory(h, m, time.Time{})
+		if err != nil {
+			return
 		}
-		a.Replay(lines)
-		return true
-	})
+		a.Event(func() bool {
+			if len(a.Entries) > 0 {
+				return false
+			}
+			a.Replay(lines)
+			return true
+		})
+	case *driver.Codex:
+		f, err := codexRollout(h, m)
+		if err != nil {
+			return
+		}
+		defer f.Close()
+		a.Event(func() bool {
+			if len(a.Entries) > 0 {
+				return false
+			}
+			d.ReplayRollout(a, f)
+			a.State, a.Activity = Ended, ""
+			return true
+		})
+	}
 }
 
 func (v *View) archiveSession(a *Agent) {

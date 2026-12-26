@@ -31,6 +31,7 @@ func dispatcherCallTable() map[string]toolHandler {
 	calls := map[string]toolHandler{
 		"list_sessions":     (*mcpServer).listSessions,
 		"read_session":      (*mcpServer).readSession,
+		"search_sessions":   (*mcpServer).searchSessions,
 		"start_session":     (*mcpServer).startSession,
 		"set_goal_done":     (*mcpServer).setGoalDone,
 		"remove_goal":       (*mcpServer).removeGoal,

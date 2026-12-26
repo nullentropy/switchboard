@@ -180,6 +180,9 @@ func (v *View) openFocus(a *Agent) {
 
 func (v *View) showFocus(a *Agent) bool {
 	v.closeReview()
+	if v.srch.from != a {
+		v.srch.from = nil
+	}
 	if v.focus != nil {
 		if v.focus.a == a {
 			return false
@@ -223,13 +226,18 @@ func (v *View) closeFocus() {
 	v.focus.web.stop()
 	v.focus.depart()
 	back := v.focus.archived
+	found := v.srch.from == v.focus.a
+	v.srch.from = nil
 	v.focus.node.Remove()
 	v.shell.Remove()
 	v.focus = nil
 	v.syncMenus()
 	v.setCompact(false)
 	v.syncIdle()
-	if back && !v.archivedOpen() {
+	switch {
+	case found:
+		v.openSearch()
+	case back && !v.archivedOpen():
 		v.openArchived()
 	}
 }
