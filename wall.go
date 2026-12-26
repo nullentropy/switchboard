@@ -1104,6 +1104,8 @@ func (v *View) paletteItems() []paletteItem {
 			paletteItem{"Deny what it asks", "D  " + platform.ShiftLabel + platform.ModLabel + "D", icFail, func() { v.answer(false, false) }, g},
 			paletteItem{"Interrupt the turn", platform.ModLabel + ".", icPause, a.Interrupt, g},
 			paletteItem{"Rename", "R", icCircle, func() { v.openRename(a) }, g},
+			paletteItem{"Copy as Markdown", "", icCircle, func() { go v.copyTranscript(a) }, g},
+			paletteItem{"Save as Markdown", "", icCircle, func() { go v.saveTranscript(a) }, g},
 		)
 		if ref, ok := v.hub.reviewFor(a); ok {
 			items = append(items, paletteItem{"Review", "", icSearch, func() { v.openReview(ref, a) }, g})

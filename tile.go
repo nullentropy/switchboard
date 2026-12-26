@@ -107,6 +107,8 @@ func (v *View) sessionMenu(a *Agent) []caution.ContextItem {
 		{Title: "Open", OnPick: func() { v.selectSession(a); v.openFocus(a) }},
 		{Title: "Rename…", OnPick: func() { v.openRename(a) }},
 		{Title: "Copy PR summary", OnPick: func() { go v.copySummary(a) }},
+		{Title: "Copy as Markdown", OnPick: func() { go v.copyTranscript(a) }},
+		{Title: "Save as Markdown…", OnPick: func() { go v.saveTranscript(a) }},
 	}
 	if len(v.set.Operators) > 0 && a != v.hub.Dispatcher {
 		items = append(items, caution.ContextItem{Title: "Send to operator…", OnPick: func() { v.openSendTo(a, "") }})

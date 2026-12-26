@@ -571,6 +571,8 @@ var toolDefs = []map[string]any{
 		}, "pr")},
 	{"name": "session_summary", "description": "A Markdown summary of one session for a pull request description: its goal, the prompts it was given, the files it changed and their status, its notes and its cost.",
 		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
+	{"name": "export_session", "description": "The session's whole conversation as Markdown, as Copy as Markdown gives it: the user's messages, the agent's replies, and one line for each tool call. Archived sessions work too.",
+		"inputSchema": obj(map[string]any{"session": idProp, "output": map[string]any{"type": "boolean", "description": "Also include each tool call's output, cut to its first 40 lines."}}, "session")},
 	{"name": "interrupt_session", "description": "Stop the session's current turn. The process stays up.",
 		"inputSchema": obj(map[string]any{"session": idProp}, "session")},
 	{"name": "rename_session", "description": "Give a session a new title. The tile shows it and it is kept across restarts.",

@@ -39,6 +39,7 @@ func dispatcherCallTable() map[string]toolHandler {
 		"answer_question":   (*mcpServer).answerQuestion,
 		"session_changes":   (*mcpServer).sessionChanges,
 		"session_summary":   (*mcpServer).sessionSummary,
+		"export_session":    (*mcpServer).exportSession,
 		"open_review":       (*mcpServer).openReview,
 		"check_for_updates": (*mcpServer).checkForUpdates,
 		"interrupt_session": (*mcpServer).interruptSession,
@@ -562,6 +563,16 @@ func (m *mcpServer) sessionSummary(_ context.Context, args toolArgs) (string, er
 		return "", err
 	}
 	return prSummary(a.Snapshot(), m.hub.work(a)), nil
+}
+
+func (m *mcpServer) exportSession(_ context.Context, args toolArgs) (string, error) {
+	a, err := m.findAny(args.str("session"))
+	if err != nil {
+		return "", err
+	}
+	m.hub.readArchived(a)
+	output, _ := args["output"].(bool)
+	return transcriptMarkdown(a.Snapshot(), output), nil
 }
 
 func (m *mcpServer) checkForUpdates(context.Context, toolArgs) (string, error) {
