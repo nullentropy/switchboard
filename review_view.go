@@ -50,6 +50,7 @@ type reviewView struct {
 	lines              []repo.DiffLine
 	whole              map[reviewKey]bool
 	sources            map[string][]string
+	blob               blobSlot
 	pane               *reviewPane
 	kept               keptRows
 	headSig, endsSig   string
@@ -696,7 +697,7 @@ func (rv *reviewView) pick(k reviewKey) {
 	rv.lines = nil
 	switch {
 	case fd.Binary:
-		rv.message("Binary file, not shown.")
+		rv.showBlob(k, g, fd)
 	case fd.TooLarge:
 		rv.message("This diff is too large to show here. Open the file in your editor.")
 	case len(fd.Lines) == 0 && fd.Status == 'R':
@@ -1051,6 +1052,10 @@ func (rv *reviewView) currentChange() []repo.DiffLine {
 }
 
 func (rv *reviewView) comment() {
+	if _, fd, ok := rv.lookup(rv.sel); ok && fd.Binary {
+		rv.commentOnFile()
+		return
+	}
 	lines := rv.dv.selection()
 	if len(lines) == 0 {
 		lines = rv.currentChange()

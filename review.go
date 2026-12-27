@@ -449,6 +449,9 @@ func commentSpot(lines []repo.DiffLine, c Comment) (from, after int, ok bool) {
 }
 
 func commentWhere(c Comment) string {
+	if isFileComment(c) {
+		return "the whole file"
+	}
 	word := "line"
 	if c.Side == "old" {
 		word = "removed line"

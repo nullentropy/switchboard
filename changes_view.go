@@ -38,6 +38,7 @@ type changesPane struct {
 	headSig, notesSig  string
 	notePos, headWord  *caution.LabelNode
 	headStat           statView
+	blob               blobSlot
 }
 
 type keptRows struct{ was, now map[any]keptRow }
@@ -485,7 +486,7 @@ func (p *changesPane) pick(path string) {
 	p.headStat.show(fd)
 	switch {
 	case fd.Binary:
-		p.message("Binary file, not shown.")
+		p.showBlob(fd)
 	case fd.TooLarge:
 		p.message("This diff is too large to show here. Open the file in your editor.")
 	case len(fd.Lines) == 0 && fd.Status == 'R':
@@ -507,6 +508,25 @@ func (p *changesPane) pick(path string) {
 		p.dv.setNotes(p.spots(fd))
 	}
 	p.drawNotesButton()
+}
+
+func (p *changesPane) showBlob(fd repo.FileDiff) {
+	l := p.blob.fetch(p.f.v, p.c, fd, func() {
+		if p.isOpen() && p.sel == fd.Path {
+			p.pick(fd.Path)
+		}
+	})
+	switch {
+	case l.pending:
+		p.message("Reading the file…")
+	case l.err != "":
+		p.message(l.err)
+	default:
+		w, h := p.diffSize()
+		p.blob.show(p.diffArea, fmt.Sprintf("%g\x00%g", w, h), func() caution.Node {
+			return p.f.v.blobNode(fd, l.sides, w, h, nil)
+		})
+	}
 }
 
 func (p *changesPane) message(text string) {

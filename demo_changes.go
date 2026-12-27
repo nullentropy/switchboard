@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"image/color"
 	"log"
 	"os"
 	"path/filepath"
@@ -55,6 +56,8 @@ func buildDemoRepo(dir string) error {
 		"internal/auth/allowlist.go": "package auth\n\nvar allowedHosts = []string{\"app.example.com\"}\n",
 		"web/src/LoginForm.tsx":      demoLoginForm,
 		".gitignore":                 "*.log\n",
+		"web/public/logo.png":        demoLogo(color.RGBA{90, 140, 255, 255}, 1),
+		"web/public/favicon.ico":     demoIcon(3),
 	}
 	for name, body := range before {
 		if err := write(name, body); err != nil {
@@ -75,12 +78,15 @@ func buildDemoRepo(dir string) error {
 		}
 	}
 	after := map[string]string{
-		demoRedirectPath:        demoRedirectAfter,
-		demoRedirectTestPath:    demoRedirectTest,
-		demoCasesPath:           casesNew.String(),
-		"docs/login.md":         demoLoginDoc + "\nThe `next` link must be a path on this site, such as `/settings`. Any other link goes to the home page.\n",
-		"web/src/LoginForm.tsx": strings.Replace(demoLoginForm, "window.location.href", "window.location.pathname + window.location.search", 1),
-		"server.log":            "ignored\n",
+		demoRedirectPath:         demoRedirectAfter,
+		demoRedirectTestPath:     demoRedirectTest,
+		demoCasesPath:            casesNew.String(),
+		"docs/login.md":          demoLoginDoc + "\nThe `next` link must be a path on this site, such as `/settings`. Any other link goes to the home page.\n",
+		"web/src/LoginForm.tsx":  strings.Replace(demoLoginForm, "window.location.href", "window.location.pathname + window.location.search", 1),
+		"server.log":             "ignored\n",
+		"web/public/logo.png":    demoLogo(color.RGBA{255, 150, 70, 255}, 3),
+		"web/public/spinner.gif": demoSpinner(),
+		"web/public/favicon.ico": demoIcon(5),
 	}
 	for name, body := range after {
 		if err := write(name, body); err != nil {
