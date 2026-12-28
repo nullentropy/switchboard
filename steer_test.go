@@ -100,6 +100,19 @@ func TestMidTurnRoutingTurnTracking(t *testing.T) {
 			t.Fatalf("state %s after the only result, want Ready", s.State)
 		}
 	})
+	t.Run("local command", func(t *testing.T) {
+		a := steerAgent(t, &steerDriver{})
+		endTurn(a)
+		if s := a.Snapshot(); s.State != Done {
+			t.Fatalf("state %s after a result with no echo, want Ready", s.State)
+		}
+		a.Send("Bring a towel")
+		echo(a)
+		endTurn(a)
+		if s := a.Snapshot(); s.State != Done {
+			t.Fatalf("state %s after the next turn, want Ready", s.State)
+		}
+	})
 	t.Run("read after the turn ends starts the next turn", func(t *testing.T) {
 		a := steerAgent(t, &steerDriver{})
 		echo(a)

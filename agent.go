@@ -209,6 +209,7 @@ type Agent struct {
 	queueID  int
 	editing  int
 	unread   [][]Queued
+	opening  bool
 	turnMsgs []Queued
 
 	extraArgs func() []string
@@ -627,6 +628,7 @@ func (a *Agent) Consumed() bool {
 	}
 	a.turnMsgs = append(a.turnMsgs, a.unread[0]...)
 	a.unread = a.unread[1:]
+	a.opening = false
 	by := turnSource(a.turnMsgs)
 	if by == "" || by == a.Meta.TurnBy {
 		return false
@@ -1129,6 +1131,7 @@ func (a *Agent) begin(d *delivery) {
 	}
 	if a.steers() {
 		a.unread = append(a.unread, d.msgs)
+		a.opening = true
 	}
 	a.turnMsgs = nil
 	a.State = Starting
@@ -1608,6 +1611,10 @@ func (a *Agent) TurnEnd(errText string) {
 	if a.hasBackground() {
 		a.State = Background
 	}
+	if a.opening && len(a.unread) > 0 {
+		a.unread = a.unread[1:]
+	}
+	a.opening = false
 	if a.replaying {
 		a.replayEnded = true
 		return
@@ -1622,6 +1629,7 @@ func (a *Agent) TurnEnd(errText string) {
 		a.files.rev++
 	}
 	if len(a.unread) > 0 {
+		a.opening = true
 		a.State, a.Activity, a.station = Working, "Thinking", "Think"
 		a.TurnFrom = time.Now()
 		a.Meta.TurnBy = turnSource(slices.Concat(a.unread...))
