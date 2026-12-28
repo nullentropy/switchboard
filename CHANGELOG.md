@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.41.0
+
+- Some UI tweaks and fixes
+- Fixes a bug where dispatcher could get stuck showing busy state 
+  after issuing /usage
+- Added a hyper focus view (hide the rest of the UI and just focus on one session)
+- Made diff views show images instead of saying "binary file"
+
 ## 0.40.0
 
 - Added font support and shortcuts for zoom in/out
