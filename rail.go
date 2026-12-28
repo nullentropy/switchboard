@@ -24,8 +24,9 @@ func (v *View) buildShell() {
 		Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
 	v.rows = map[*Agent]*railRow{}
 	v.holder = caution.Panel().Anchor(fill())
+	v.sideW = sidebarWidth(float64(v.set.SidebarW))
 	split := caution.HSplit().Anchor(fill()).
-		Pos(sidebarWidth(float64(v.set.SidebarW))).Min(sidebarMin, mainMin)
+		Pos(v.sideW).Min(sidebarMin, mainMin)
 	split.OnResize(func(pos float64) { v.resizeSidebar(split, pos) })
 	v.shell = caution.Panel().Bg("$panelAlt").Anchor(fill()).Kids(
 		caution.Glass().Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) {}),
@@ -48,6 +49,17 @@ const (
 	mainMin        = 420.0
 )
 
+func (v *View) focusW() float64 {
+	if v.s == nil {
+		return 0
+	}
+	w, _ := v.s.Viewport()
+	if w <= 0 || v.hypr.on {
+		return w
+	}
+	return w - splitGap - splitFirst(w, v.sideW, sidebarMin, mainMin)
+}
+
 func sidebarWidth(w float64) float64 {
 	if w <= 0 {
 		return sidebarDefault
@@ -60,6 +72,7 @@ func (v *View) resizeSidebar(split *caution.SplitNode, pos float64) {
 	if w != pos {
 		split.Pos(w)
 	}
+	v.sideW = w
 	go v.hub.UpdateSettings(func(s *Settings) { s.SidebarW = int(w) })
 	if v.focus != nil {
 		v.focus.measureHead()

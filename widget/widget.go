@@ -54,6 +54,7 @@ type Widget struct {
 	Kind     string    `json:"kind"`
 	Title    string    `json:"title,omitempty"`
 	Tone     string    `json:"tone,omitempty"`
+	Pin      bool      `json:"pin,omitempty"`
 	Table    *Table    `json:"table,omitempty"`
 	Progress *Progress `json:"progress,omitempty"`
 	KeyValue *KeyValue `json:"keyvalue,omitempty"`

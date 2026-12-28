@@ -133,10 +133,54 @@ func overlapTip(list []overlap) string {
 
 type tileFlag struct{ glyph, color, tip, text string }
 
+func overlapLabel(list []overlap) string {
+	var who []string
+	for _, o := range list {
+		if !slices.Contains(who, o.With) {
+			who = append(who, o.With)
+		}
+	}
+	if len(who) == 1 && who[0] != "" {
+		return clip(who[0], 18)
+	}
+	return plural(len(who), "session")
+}
+
+func bareFlags(fs []tileFlag) []tileFlag {
+	out := slices.Clone(fs)
+	for i := range out {
+		if out[i].glyph != "" {
+			out[i].text = ""
+		}
+	}
+	return out
+}
+
+func flagW(f tileFlag) float64 {
+	switch {
+	case f.text == "":
+		return math.Ceil(iconW(f.glyph, 13))
+	case f.glyph == "":
+		return math.Ceil(textW(f.text, 11, false)) + 12
+	}
+	return math.Ceil(iconW(f.glyph, 11)) + 4 + math.Ceil(drawnW(f.text, 11, caution.TextOpts{Weight: 550})) + 16
+}
+
+func flagsW(fs []tileFlag) float64 {
+	w := 0.0
+	for i, f := range fs {
+		if i > 0 {
+			w += 6
+		}
+		w += flagW(f)
+	}
+	return w
+}
+
 func (h *Hub) sessionFlags(a *Agent, s Status, brief bool) []tileFlag {
 	var out []tileFlag
 	if tip := h.overlapNote(a); tip != "" {
-		out = append(out, tileFlag{icLayers, "$stNeed", tip, ""})
+		out = append(out, tileFlag{icOverlap, "$stNeed", tip, overlapLabel(h.overlaps(a))})
 	}
 	if len(s.Conflicts) > 0 {
 		out = append(out, tileFlag{icAlert, "$stFail", fmt.Sprintf("Merging %s into %s would conflict in %s", s.Meta.WorkBranch, filepath.Base(s.Meta.Repo), nameSome(s.Conflicts, 4)), ""})
@@ -168,23 +212,20 @@ func (r *flagRow) set(fs []tileFlag) {
 	}
 	r.key = key.String()
 	r.box.Clear()
-	r.w = 0
-	for i, f := range fs {
-		if f.text != "" {
-			w := math.Ceil(textW(f.text, 11, false)) + 12
+	r.w = flagsW(fs)
+	for _, f := range fs {
+		w := flagW(f)
+		switch {
+		case f.text == "":
+			r.box.Add(icon(f.glyph, 13, f.color).Tip(f.tip).Width(w))
+		case f.glyph == "":
 			r.box.Add(caution.Panel().Width(w).Height(18).Radius(9).Border(f.color, 1).Tip(f.tip).Kids(
 				caution.Label(f.text).FontSize(11).Color(f.color).Anchor(caution.A{CenterX: px(0), CenterY: px(0)})))
-			r.w += w
-			if i > 0 {
-				r.w += 6
-			}
-			continue
-		}
-		w := math.Ceil(iconW(f.glyph, 13))
-		r.box.Add(icon(f.glyph, 13, f.color).Tip(f.tip).Width(w))
-		r.w += w
-		if i > 0 {
-			r.w += 6
+		default:
+			r.box.Add(caution.Panel().Width(w).Height(18).Radius(9).Border(f.color, 1).Tip(f.tip).Kids(
+				caution.HStack().Gap(4).Align("center").Anchor(caution.A{Left: px(8), CenterY: px(0)}).Kids(
+					icon(f.glyph, 11, f.color),
+					caution.Label(f.text).FontSize(11).Weight(550).Color(f.color))))
 		}
 	}
 }

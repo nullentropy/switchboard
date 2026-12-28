@@ -18,6 +18,7 @@ type tile struct {
 
 	icon, miniIcon            *stateMark
 	node, working             *caution.PanelNode
+	pin, miniPin              *pinBar
 	title, trail, where, meta *caution.LabelNode
 	agent, action             *caution.StackNode
 	status                    *caution.RichTextNode
@@ -165,14 +166,17 @@ func newTile(v *View, a *Agent) *tile {
 	ctx := v.sessionMenu(a)
 	t.working = caution.Panel()
 	glass := caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Open").OnPick(func(_, _ float64, _ caution.Node) { open() })
-	t.node = caution.Panel().Radius(tileRadius).Clips().Height(tileH).Context(ctx...).Kids(t.working, glass, content)
+	t.pin = newPinBar()
+	t.node = caution.Panel().Radius(tileRadius).Clips().Height(tileH).Context(ctx...).Kids(t.working, glass, content, t.pin.node)
 
 	t.miniIcon = newMark(v.set, v.later(), "", 15, "$stReady")
 	t.miniTitle = caution.Label("").FontSize(13).Weight(600)
 	t.miniAgent = icon(icSparkles, 11, "$inkFaint")
 	t.miniLine = previewText(nil, v.openLink).FontSize(12).Color("$inkDim").Grow(1)
 	t.miniHost = caution.Label("").FontSize(11).Weight(550).Color("$inkFaint")
+	t.miniPin = newPinBar()
 	t.mini = caution.Panel().Height(64).Bg("$panel").Radius(10).Border("$edgeSoft", 1).Clips().Kids(
+		t.miniPin.node,
 		caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { open() }),
 		caution.VStack().Gap(5).Anchor(caution.A{Left: px(12), Right: px(12), CenterY: px(0)}).Align("stretch").Kids(
 			caution.HStack().Gap(7).Align("center").Kids(t.miniIcon.box, caution.HStack().Align("center").Kids(t.miniOp.after(t.miniTitle), t.miniUnseen), t.miniAgent, t.miniHost),
@@ -186,6 +190,8 @@ func newTile(v *View, a *Agent) *tile {
 
 func (t *tile) update(s Status) {
 	t.snap = s
+	t.pin.set(s.Pins)
+	t.miniPin.set(s.Pins)
 	t.pace.note(s.EntryCount, time.Now())
 	stateChanged := s.State != t.state
 	t.state = s.State
@@ -216,7 +222,11 @@ func (t *tile) update(s Status) {
 		where = s.Meta.Goal + "  ·  " + where
 	}
 	t.where.SetText(clip(where, 40))
-	t.flags.set(t.v.hub.sessionFlags(t.a, s, true))
+	fs := t.v.hub.sessionFlags(t.a, s, true)
+	if t.headW(clip(s.Meta.Title, 26), flagsW(fs)) > tileW-28 {
+		fs = bareFlags(fs)
+	}
+	t.flags.set(fs)
 	if n := t.a.changedFileCount(); n > 0 {
 		t.files.SetText(plural(n, "file")).Tip(fmt.Sprintf("%s edited %s", s.Meta.Title, plural(n, "file")))
 	} else {
@@ -330,6 +340,14 @@ func (t *tile) showAgent(s Status) {
 	if where != "" {
 		t.agent.Add(chip(where, icTerminal))
 	}
+}
+
+func (t *tile) headW(title string, flags float64) float64 {
+	w := propW(t.icon.box) + 8 + labelW(title, 14, 620) + 8 + stackW(t.op.box) + 8 + stackW(t.unseen) + 8 + stackW(t.agent)
+	if flags > 0 {
+		w += 8 + flags
+	}
+	return w
 }
 
 func (t *tile) showUnseen(s Status) {
@@ -599,8 +617,7 @@ func (t *tile) inboxCard(s Status) *caution.PanelNode {
 		t.cardCut = cut
 		extra = h - 24
 		if cut {
-			cmd = caution.HStack().Gap(8).Align("start").Kids(cmd,
-				caution.Button("Show all").Tip(showAllTip()).OnClick(t.expandCommand))
+			buttons = append([]caution.Node{caution.Button("Show all").Tip(showAllTip()).OnClick(t.expandCommand)}, buttons...)
 		}
 		if stacked {
 			ask = caution.VStack().Gap(4).Align("start").Kids(lead, cmd)
@@ -613,18 +630,18 @@ func (t *tile) inboxCard(s Status) *caution.PanelNode {
 	if !s.TurnFrom.IsZero() {
 		waited = elapsed(time.Since(s.TurnFrom))
 	}
-	right := caution.VStack().Gap(6).Align("end").Kids(caution.HStack().Gap(6).Align("center").Kids(buttons...))
-	rightH := 28.0
+	right := caution.VStack().Gap(6).Align("end").Kids(caution.HStack().Gap(6).Align("center").Height(inboxBand).Kids(buttons...))
+	rightH := inboxBand
 	if rule != "" {
 		lines, _ := wrapCommand(rule, max(12, int(buttonsW/(ruleFont*monoEm))), 0)
 		right.Add(caution.Label(strings.Join(lines, "\n")).FontSize(ruleFont).Mono().Color("$inkFaint").Wrap().Width(buttonsW))
 		rightH += 6 + float64(len(lines))*ruleLineH
 	}
-	h := max(76+extra, rightH+28)
+	h := max(76+extra, rightH+76-inboxBand)
 	return caution.Panel().Radius(12).Clips().Height(h).Kids(
 		caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { t.v.selectSession(a); t.v.openFocus(a) }),
-		caution.HStack().Gap(14).Align("center").Anchor(caution.A{Left: px(18), Right: px(16), Top: px(0), Bottom: px(0)}).Kids(
-			icon(icHand, 18, "$stNeed"),
+		caution.HStack().Gap(14).Align("start").Anchor(caution.A{Left: px(18), Right: px(16), Top: px(inboxTop)}).Kids(
+			caution.HStack().Align("center").Height(inboxBand).Kids(icon(icHand, 18, "$stNeed")),
 			caution.VStack().Gap(6).Grow(1).Kids(
 				caution.HStack().Gap(8).Align("center").Kids(
 					caution.Label(clip(s.Meta.Title, 28)).FontSize(14).Weight(620),
@@ -649,6 +666,11 @@ const (
 )
 
 const minInlineCmd = 260.0
+
+const (
+	inboxTop  = 13.0
+	inboxBand = 54.0
+)
 
 var showAllW = buttonW("Show all") + 8
 

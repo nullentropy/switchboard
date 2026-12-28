@@ -146,7 +146,6 @@ func (v *View) openNew() {
 	b.render()
 	b.place(func() {
 		v.showDialog(b.d)
-		v.blurBehind(b.d)
 		b.d.OnDismiss(b.dismiss)
 		b.prompt.Focus()
 	})

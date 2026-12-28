@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -63,6 +64,7 @@ type focusView struct {
 	op                    *opSlot
 	tray                  *tray
 	flags                 *flagRow
+	flagList              []tileFlag
 	chg                   *changesPane
 	term                  *termPane
 	web                   *browserPane
@@ -100,6 +102,7 @@ type focusView struct {
 	picks            sessionPicks
 	prompt           promptPanel
 	work             workPanel
+	pins             pinStrip
 	memory           memoryPanel
 }
 
@@ -108,7 +111,7 @@ type focusHeader struct {
 	top, stateBox                   *caution.PanelNode
 	title, stateLabel, sub          *caution.LabelNode
 	icon                            *stateMark
-	topW, lead                      float64
+	topW, lead, guess               float64
 	placed                          [2]float64
 	titleText, stateText            string
 	stateHit                        bool
@@ -402,6 +405,7 @@ func (f *focusView) build() {
 
 	f.card = caution.Panel().Dock("bottom").Height(0).Bg("$needBg").Clips()
 	f.work.node = caution.Panel().Dock("bottom").Height(0).Bg("$panelAlt").Clips()
+	f.pins.node = caution.Panel().Dock("bottom").Bg("$panelAlt").NoFade()
 
 	f.activity = caution.Label("").FontSize(12).Mono().Color("$inkDim").
 		Anchor(caution.A{Left: px(0), Right: px(0), CenterY: px(0)})
@@ -434,7 +438,7 @@ func (f *focusView) build() {
 	f.noteBar = caution.Panel().Dock("bottom").Height(0).Bg("$panel").Clips().Kids(f.note)
 	compose := caution.Panel().Dock("bottom").Height(81).Bg("$panel").Kids(
 		f.composer,
-		caution.Button("Send").Primary().Width(84).Anchor(caution.A{Right: px(20), CenterY: px(0)}).
+		caution.Button("Send").Primary().Width(84).Anchor(caution.A{Right: px(20), Bottom: px(14)}).
 			OnClick(func() { f.send(valueOf(f.composer)) }),
 	)
 	f.composer.OnHeight(func(h float64) { compose.Height(h + 28) })
@@ -456,6 +460,7 @@ func (f *focusView) build() {
 		caution.Panel().Dock("bottom").Height(1).Bg("$edgeSoft"),
 		f.statusBar,
 		f.work.node,
+		f.pins.node,
 		f.card,
 		f.scroll,
 	)
@@ -703,7 +708,7 @@ func (f *focusView) update(s Snapshot) {
 		f.op.show(f.v, s.Meta.Operator)
 		f.loadMemory(s)
 	}
-	f.flags.set(f.v.hub.sessionFlags(f.a, s.Status, false))
+	f.flagList = f.v.hub.sessionFlags(f.a, s.Status, false)
 	f.showAgent(s.Status)
 	f.showMode(s.Meta.Mode)
 	f.fitHead()
@@ -736,6 +741,7 @@ func (f *focusView) update(s Snapshot) {
 	f.busy.set(s.Status)
 	f.activity.Color(map[bool]string{true: tok, false: "$inkDim"}[s.State == NeedsYou || s.State == Failed || s.State == Interrupted || s.State == Waiting || s.State == Background])
 	f.showWork(s.Subs)
+	f.syncPins(s.Pins)
 	f.syncFeed(s)
 	f.keepSeen(s.Entries)
 	f.markRestores(s.Meta.Checkpoints)
@@ -1617,27 +1623,32 @@ func (f *focusView) buildCard(s Snapshot) {
 	room := f.paneW() - 20 - 16 - 12 - textW(lead, 13, false) - 12 - 40 - buttonsW
 	chip, h, cut := fitCommand(detail, room, f.expanded == p.ReqID)
 	f.cmdCut = cut
-	left := []caution.Node{icon(icHand, 16, "$stNeed"), caution.Label(lead).FontSize(13).Weight(600).Color("$stNeed"), chip}
+	var buttons []caution.Node
+	groupW := buttonsW
 	if cut {
-		left = append(left, caution.Button("Show all").Tip(showAllTip()).
+		buttons = append(buttons, caution.Button("Show all").Tip(showAllTip()).
 			OnClick(func() { f.expanded = p.ReqID; f.buildCard(f.a.Snapshot()) }))
+		groupW += showAllW
 	}
-	right := caution.VStack().Gap(6).Align("end").Anchor(caution.A{Right: px(20), CenterY: px(0)}).Kids(
-		caution.HStack().Gap(6).Align("center").Kids(
-			caution.Button(denyLabel).OnClick(func() { a.Answer(p.ReqID, false, false, nil) }),
-			f.alwaysProject(p),
-			f.always(p),
-			caution.Button(allowLabel).Primary().OnClick(func() { a.Answer(p.ReqID, true, false, nil) }),
-		))
+	buttons = append(buttons,
+		caution.Button(denyLabel).OnClick(func() { a.Answer(p.ReqID, false, false, nil) }),
+		f.alwaysProject(p),
+		f.always(p),
+		caution.Button(allowLabel).Primary().OnClick(func() { a.Answer(p.ReqID, true, false, nil) }),
+	)
+	right := caution.VStack().Gap(6).Align("end").Anchor(caution.A{Right: px(20), Top: px(18)}).Kids(caution.HStack().Gap(6).Align("center").Kids(buttons...))
 	rightH := 28.0
 	if p.CanAlways {
 		lines, _ := wrapCommand(alwaysRule(f.a.meta().Provider, p), max(12, int(buttonsW/(ruleFont*monoEm))), 0)
 		right.Add(caution.Label(strings.Join(lines, "\n")).FontSize(ruleFont).Mono().Color("$inkFaint").Wrap().Width(buttonsW))
 		rightH += 6 + float64(len(lines))*ruleLineH
 	}
-	f.card.Height(max(64+h-24, rightH+28)).Kids(
+	f.card.Height(max(64+h-24, rightH+36)).Kids(
 		caution.Panel().Width(3).Bg("$stNeed").Anchor(caution.A{Left: px(0), Top: px(0), Bottom: px(0)}),
-		caution.HStack().Gap(12).Align("start").Anchor(caution.A{Left: px(20), Right: px(buttonsW + 40), CenterY: px(0)}).Kids(left...),
+		caution.HStack().Gap(12).Align("start").Anchor(caution.A{Left: px(20), Right: px(groupW + 40), Top: px(20)}).Kids(
+			caution.HStack().Gap(12).Align("center").Height(24).Kids(icon(icHand, 16, "$stNeed"), caution.Label(lead).FontSize(13).Weight(600).Color("$stNeed")),
+			chip,
+		),
 		right,
 	)
 }
@@ -1676,59 +1687,221 @@ func (f *focusView) ask(p *Pending) {
 		v.closeDialog()
 		a.Answer(p.ReqID, true, false, answers)
 	})
-	send := caution.Button("Answer")
-	var allCards [][]*optionCard
-	var fields []*caution.TextFieldNode
-	form.onClearText = func(qi int) { fields[qi].SetValueNow("") }
-	form.onChange = func() {
-		for qi, cards := range allCards {
-			for _, c := range cards {
-				c.set(form.picked(qi, c.label))
+	n := len(p.Questions)
+	send := caution.Button("Answer").Width(92)
+	var rows []*optionCard
+	var fields []*caution.TextAreaNode
+	var pages []*caution.StackNode
+	strip := caution.HStack().Gap(4).Align("center").Anchor(caution.A{Left: px(10), CenterY: px(0)})
+	scroll := caution.Scroll()
+	var tabs []*askTabNode
+	cur, hi := 0, -1
+	var d *caution.DialogNode
+	var foot *caution.PanelNode
+	base, grow := 0.0, make([]float64, n)
+	resize := func() {
+		if d == nil {
+			return
+		}
+		h := min(base+grow[cur], 680)
+		d.CardSize(askW, h)
+		foot.Anchor(caution.A{Left: px(1), Right: px(1), Top: px(h - barFootH - 1)})
+	}
+	answered := func(qi int) bool {
+		return strings.TrimSpace(form.text[qi]) != "" || slices.Contains(slices.Collect(maps.Values(form.sel[qi])), true)
+	}
+	var show func(int)
+	paint := func() {
+		for i, c := range rows {
+			c.set(form.picked(c.qi, c.label), i == hi)
+		}
+		ready := form.ready()
+		send.SetLabel(map[bool]string{true: "Answer", false: "Next"}[ready || n == 1])
+		send.Primary(ready || answered(cur)).Default(ready || answered(cur))
+		for qi, t := range tabs {
+			t.set(qi == cur, answered(qi))
+		}
+	}
+	show = func(qi int) {
+		cur, hi = qi, -1
+		for i, pg := range pages {
+			pg.Hidden(i != qi)
+		}
+		paint()
+		resize()
+	}
+	advance := func() {
+		if form.ready() {
+			form.submit()
+			return
+		}
+		for d := 1; d < n; d++ {
+			if qi := (cur + d) % n; !answered(qi) {
+				show(qi)
+				return
 			}
 		}
-		send.Primary(form.ready()).Default(form.ready())
 	}
-	list := caution.VStack().Gap(10).Align("stretch").Anchor(caution.A{Left: px(0), Right: px(30), Top: px(0)})
-	h := 120.0
+	form.onClearText = func(qi int) { fields[qi].SetValueNow("").NavKeys(true) }
+	form.onChange = paint
+	move := func(d int) {
+		var in []int
+		for i, c := range rows {
+			if c.qi == cur {
+				in = append(in, i)
+			}
+		}
+		if len(in) == 0 {
+			return
+		}
+		at := slices.Index(in, hi)
+		switch {
+		case at < 0 && d > 0:
+			at = 0
+		case at < 0:
+			at = len(in) - 1
+		default:
+			at = (at + d + len(in)) % len(in)
+		}
+		hi = in[at]
+		paint()
+		rows[hi].node.Reveal()
+	}
+	enter := func() {
+		if hi >= 0 && strings.TrimSpace(form.text[cur]) == "" && !form.picked(cur, rows[hi].label) {
+			form.pick(cur, rows[hi].label)
+			return
+		}
+		advance()
+	}
+	tallest := 0.0
 	for qi, q := range p.Questions {
-		if qi > 0 {
-			list.Add(caution.Panel().Height(8))
-			h += 18
+		page := caution.VStack().Gap(2).Align("stretch").NoFade().Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
+		ph := 0.0
+		if n == 1 && q.Header != "" {
+			page.Add(caution.Panel().Height(barHeadH).NoFade().Kids(
+				caution.Label(strings.ToUpper(q.Header)).FontSize(10).Weight(650).Color("$inkFaint").Anchor(caution.A{Left: px(12), Bottom: px(6)})))
+			ph += barHeadH + 2
+		} else {
+			page.Add(caution.Panel().Height(6))
+			ph += 8
 		}
-		if q.Header != "" {
-			list.Add(caution.Label(strings.ToUpper(q.Header)).FontSize(11).Weight(650).Color("$inkFaint"))
-			h += 24
-		}
-		list.Add(linkText(linkSpans(caution.Span{Text: q.Question, Bold: true}), v.openLink).FontSize(14))
-		h += float64(len(wrapLines(q.Question, 14, askTextW+40)))*20 + 10
-		var cards []*optionCard
+		qh := float64(len(wrapLines(q.Question, 14, askW-40)))*20 + 2
+		page.Add(caution.Panel().Height(qh).NoFade().Kids(
+			linkText(linkSpans(caution.Span{Text: q.Question, Bold: true}), v.openLink).FontSize(14).
+				Anchor(caution.A{Left: px(12), Right: px(12), Top: px(2)})))
+		ph += qh + 2
 		for _, o := range q.Options {
-			c := newOptionCard(o, q.MultiSelect, v.openLink)
-			cards = append(cards, c)
-			c.onPick = func() { form.pick(qi, c.label) }
-			list.Add(c.node)
-			h += c.h + 10
+			c := newOptionCard(o, qi, q.MultiSelect, v.openLink)
+			i := len(rows)
+			rows = append(rows, c)
+			c.onPick = func() {
+				hi = i
+				form.pick(qi, c.label)
+			}
+			page.Add(c.node)
+			ph += c.h + 2
 		}
-		allCards = append(allCards, cards)
-		other := caution.TextField("").Placeholder("Or type an answer")
-		other.OnInput(func(s string) { form.typed(qi, s) })
-		other.OnSubmit(func(string) { form.submit() })
+		other := caution.TextArea("").Placeholder("Or type an answer").Rows(2).MaxRows(6).EnterSends().NavKeys(true)
+		box := caution.Panel().Height(askOtherH).NoFade().Kids(other.Anchor(caution.A{Left: px(6), Right: px(6), Top: px(6)}))
+		other.OnInput(func(s string) {
+			other.NavKeys(s == "")
+			form.typed(qi, s)
+		})
+		other.OnSubmit(func(string) { enter() })
+		other.OnNav(move)
+		other.OnHeight(func(fh float64) {
+			box.Height(max(fh+12, askOtherH))
+			grow[qi] = max(0, fh+12-askOtherH)
+			if qi == cur {
+				resize()
+			}
+		})
 		fields = append(fields, other)
-		list.Add(other)
-		h += 40
+		page.Add(box)
+		ph += askOtherH + 2
+		pages = append(pages, page)
+		scroll.Add(page)
+		tallest = max(tallest, ph)
+		if n > 1 {
+			t := newAskTab(askTabLabel(q, qi), func() { show(qi) })
+			tabs = append(tabs, t)
+			strip.Add(t.node)
+		}
 	}
-	send.OnClick(form.submit)
-	send.Primary(form.ready()).Default(form.ready())
-	d := caution.Dialog(f.name()+" is asking").CardSize(askW, min(h, 680)).Kids(
-		caution.Scroll().Anchor(caution.A{Left: px(20), Right: px(10), Top: px(12), Bottom: px(64)}).Kids(list),
-		caution.HStack().Gap(8).Anchor(caution.A{Right: px(20), Bottom: px(18)}).Kids(
-			caution.Button("Skip").Tip("Decline to answer").OnClick(func() { v.closeDialog(); a.Answer(p.ReqID, false, false, nil) }),
-			send,
+	send.OnClick(advance)
+	tabsH := 0.0
+	if n > 1 {
+		tabsH = askTabsH
+	}
+	base = askTopH + tabsH + barFootH + 6 + tallest
+	h := min(base, 680)
+	foot = caution.Panel().Height(barFootH).Bg("$panelAlt").Anchor(caution.A{Left: px(1), Right: px(1), Top: px(h - barFootH - 1)})
+	kids := []caution.Node{
+		caution.Panel().Height(askTopH).Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).Kids(
+			caution.HStack().Gap(10).Align("center").Anchor(caution.A{Left: px(16), Right: px(16), Top: px(0), Bottom: px(0)}).Kids(
+				icon(icSparkles, 16, "$accent"), caution.Label(f.name()+" is asking").FontSize(14).Weight(600)),
+			caution.Panel().Height(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Bottom: px(0)})),
+		scroll.Anchor(caution.A{Left: px(6), Right: px(6), Top: px(askTopH + tabsH + 4), Bottom: px(barFootH + 4)}),
+		foot.Kids(
+			caution.HStack().Gap(8).Align("center").Anchor(caution.A{Right: px(10), CenterY: px(0)}).Kids(
+				caution.Button(map[bool]string{true: "Skip all questions", false: "Don't answer"}[n > 1]).Tip(skipTip(n, f.name())).OnClick(func() { v.closeDialog(); a.Answer(p.ReqID, false, false, nil) }),
+				send,
+			),
 		),
-	)
+	}
+	if n > 1 {
+		kids = append(kids, caution.Panel().Height(tabsH).Anchor(caution.A{Left: px(0), Right: px(0), Top: px(askTopH)}).Kids(
+			strip,
+			caution.Panel().Height(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Bottom: px(0)})))
+	}
+	show(0)
+	d = caution.Dialog("").CardSize(askW, h).Kids(kids...)
 	v.showDialog(d)
 	f.prompt.dialog = d
-	v.askSend = form.submit
+	v.askSend = advance
+}
+
+func askTabLabel(q driver.Question, qi int) string {
+	if q.Header != "" {
+		return q.Header
+	}
+	return fmt.Sprint("Question ", qi+1)
+}
+
+func skipTip(n int, who string) string {
+	if n > 1 {
+		return fmt.Sprint("Decline all ", n, " questions. ", who, " goes on without your answers")
+	}
+	return "Decline the question. " + who + " goes on without your answer"
+}
+
+type askTabNode struct {
+	node        *caution.PanelNode
+	mark, label *caution.LabelNode
+}
+
+func newAskTab(label string, pick func()) *askTabNode {
+	t := &askTabNode{
+		mark:  icon(icCircle, 12, "$inkFaint").Anchor(caution.A{Left: px(10), CenterY: px(0)}),
+		label: caution.Label(label).FontSize(12).Anchor(caution.A{Left: px(28), CenterY: px(0)}),
+	}
+	t.node = caution.Panel().Width(textW(label, 12, false)+42).Height(28).Radius(6).NoFade().Kids(
+		t.mark, t.label,
+		caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { pick() }),
+	)
+	t.set(false, false)
+	return t
+}
+
+func (t *askTabNode) set(on, done bool) {
+	t.node.Bg(map[bool]string{true: "$control", false: "$panel"}[on])
+	t.label.Weight(map[bool]int{true: 600, false: 500}[on]).Color(map[bool]string{true: "$ink", false: "$inkDim"}[on])
+	if done {
+		t.mark.SetText(icCheck).Color("$accent")
+		return
+	}
+	t.mark.SetText(icCircle).Color("$inkFaint")
 }
 
 const noneSelected = "None selected"
@@ -1918,34 +2091,38 @@ func (f *focusView) alwaysProject(p *Pending) caution.Node {
 }
 
 const (
-	askW     = 680.0
-	askTextW = askW - 40 - 14 - 56
+	askW      = 680.0
+	askTopH   = 52.0
+	askTabsH  = 44.0
+	askOtherH = 64.0
+	askTextW  = askW - 12 - 48 - 8
 )
 
 type optionCard struct {
-	node, bg *caution.PanelNode
-	mark     *caution.LabelNode
-	label    string
-	multi    bool
-	h        float64
-	onPick   func()
+	node   *caution.PanelNode
+	mark   *caution.LabelNode
+	label  string
+	qi     int
+	multi  bool
+	h      float64
+	onPick func()
 }
 
-func newOptionCard(o driver.Option, multi bool, open func(string)) *optionCard {
-	c := &optionCard{label: o.Label, multi: multi}
-	c.h = 18 + float64(len(wrapLines(o.Label, 13, askTextW)))*19
+func newOptionCard(o driver.Option, qi int, multi bool, open func(string)) *optionCard {
+	c := &optionCard{label: o.Label, qi: qi, multi: multi}
+	c.h = 14 + float64(len(wrapLines(o.Label, 13, askTextW)))*18
 	if o.Description != "" {
-		c.h += 2 + float64(len(wrapLines(o.Description, 12, askTextW)))*17
+		c.h += 2 + float64(len(wrapLines(o.Description, 12, askTextW)))*16
 	}
-	c.bg = caution.Panel().Radius(8).Bg("$panelAlt").Border("$edgeSoft", 1).Anchor(fill())
-	c.mark = icon("", 15, "$inkFaint").Anchor(caution.A{Left: px(14), Top: px(10)})
-	text := caution.VStack().Gap(2).Align("stretch").Anchor(caution.A{Left: px(40), Right: px(14), Top: px(9)}).Kids(
-		caution.Label(o.Label).FontSize(13).Weight(600).Wrap())
+	c.h = max(c.h, barRowH)
+	c.mark = icon("", 13, "$inkFaint").Width(14).Anchor(caution.A{Left: px(12), Top: px(8)})
+	text := caution.VStack().Gap(2).Align("stretch").Anchor(caution.A{Left: px(36), Right: px(12), Top: px(7)}).Kids(
+		caution.Label(o.Label).FontSize(13).Wrap())
 	if o.Description != "" {
 		text.Add(linkText(textSpans(o.Description), open).ClickThrough().FontSize(12).Color("$inkDim"))
 	}
-	c.node = caution.Panel().Height(c.h).NoFade().Kids(
-		c.bg, c.mark,
+	c.node = caution.Panel().Height(c.h).Radius(6).NoFade().Kids(
+		c.mark,
 		caution.Glass().HoverFill("$hover").Anchor(fill()).
 			OnPick(func(_, _ float64, _ caution.Node) {
 				if c.onPick != nil {
@@ -1954,22 +2131,20 @@ func newOptionCard(o driver.Option, multi bool, open func(string)) *optionCard {
 			}),
 		text,
 	)
-	c.set(false)
+	c.set(false, false)
 	return c
 }
 
-func (c *optionCard) set(on bool) {
-	glyph := icCircle
-	if c.multi {
-		glyph = icSquare
-	}
-	if on {
+func (c *optionCard) set(on, lit bool) {
+	c.node.Bg(map[bool]string{true: "$control", false: "$panel"}[lit])
+	switch {
+	case on:
 		c.mark.SetText(icCheck).Color("$accent")
-		c.bg.Bg("$control").Border("$accent", 1)
-		return
+	case c.multi:
+		c.mark.SetText(icSquare).Color("$inkFaint")
+	default:
+		c.mark.SetText(icCircle).Color("$inkFaint")
 	}
-	c.mark.SetText(glyph).Color("$inkFaint")
-	c.bg.Bg("$panelAlt").Border("$edgeSoft", 1)
 }
 
 func wrapLines(s string, size, width float64) []string {

@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
+	"time"
 
 	"switchboard/widget"
 )
@@ -14,7 +16,7 @@ const (
 
 const widgetTriggers = "Use show_widget on your own, without waiting to be asked. " +
 	"Show a table for any result with several rows of the same fields, such as files changed, test results, findings or timings, instead of writing a markdown table. " +
-	"Show progress for work with more than about three steps, and as each step finishes call show_widget again with the same id to update it in place. " +
+	"Show progress for work with more than about three steps with pin set to true, so it stays in view above the message box, and as each step finishes call show_widget again with the same id and pin to update it in place. " +
 	"Show a chart for numbers compared across items or over time. " +
 	"Show a keyvalue list for a short status summary at the end of a turn. " +
 	"Show an image when you have a screenshot, a before and after pair, or a GIF of a UI change, instead of describing what it looks like. " +
@@ -75,6 +77,7 @@ func (a *Agent) putWidget(w *widget.Widget, check bool) (string, error) {
 		}
 		e.Widget, e.Answer, e.Tool = w, nil, w.Kind
 		a.revise(a.widgets[w.ID])
+		a.notePin(w, check)
 		return "updated " + w.ID, nil
 	}
 	if err := a.checkImageRoom(w); check && err != nil {
@@ -84,7 +87,101 @@ func (a *Agent) putWidget(w *widget.Widget, check bool) (string, error) {
 		return "", fmt.Errorf("this conversation already has %d widgets, the limit; update one by its id instead", widget.MaxIDs)
 	}
 	a.widgets[w.ID] = a.addEntry(Entry{Kind: EntryWidget, Tool: w.Kind, Text: w.Title, Widget: w})
+	if check {
+		a.Meta.PinsDropped = slices.DeleteFunc(a.Meta.PinsDropped, func(id string) bool { return id == w.ID })
+	}
+	a.notePin(w, check)
 	return "shown " + w.ID, nil
+}
+
+const pinLinger = 5 * time.Second
+
+func widgetDone(w *widget.Widget) bool {
+	if w.Kind != "progress" || w.Progress == nil || len(w.Progress.Bars) == 0 {
+		return false
+	}
+	for _, b := range w.Progress.Bars {
+		if b.Value < 1 {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *Agent) notePin(w *widget.Widget, live bool) {
+	if !widgetDone(w) {
+		delete(a.pinDone, w.ID)
+		return
+	}
+	if _, ok := a.pinDone[w.ID]; ok {
+		return
+	}
+	if a.pinDone == nil {
+		a.pinDone = map[string]time.Time{}
+	}
+	var at time.Time
+	if live {
+		at = time.Now()
+		if w.Pin && a.hub != nil {
+			time.AfterFunc(pinLinger, a.changed)
+		}
+	}
+	a.pinDone[w.ID] = at
+}
+
+func pinShown(pin, dropped, done bool, doneAt, now time.Time) bool {
+	return pin && !dropped && (!done || now.Sub(doneAt) < pinLinger)
+}
+
+func (a *Agent) pins(now time.Time) []Entry {
+	var idx []int
+	for id, i := range a.widgets {
+		if !a.hasWidget(id) {
+			continue
+		}
+		doneAt, done := a.pinDone[id]
+		if pinShown(a.Entries[i].Widget.Pin, slices.Contains(a.Meta.PinsDropped, id), done, doneAt, now) {
+			idx = append(idx, i)
+		}
+	}
+	if len(idx) == 0 {
+		return nil
+	}
+	slices.Sort(idx)
+	out := make([]Entry, len(idx))
+	for k, i := range idx {
+		out[k] = a.Entries[i]
+	}
+	return out
+}
+
+func (a *Agent) DropPin(id string) {
+	a.mu.Lock()
+	if !a.hasWidget(id) || slices.Contains(a.Meta.PinsDropped, id) {
+		a.mu.Unlock()
+		return
+	}
+	a.Meta.PinsDropped = append(a.Meta.PinsDropped, id)
+	a.mu.Unlock()
+	a.hub.save()
+	a.changed()
+}
+
+func pinProgress(pins []Entry) (float64, bool) {
+	sum, n := 0.0, 0
+	for _, e := range pins {
+		if e.Widget.Kind != "progress" || e.Widget.Progress == nil {
+			continue
+		}
+		for _, b := range e.Widget.Progress.Bars {
+			sum += min(max(b.Value, 0), 1)
+			n++
+		}
+	}
+	if n == 0 {
+		return 0, false
+	}
+	return sum / float64(n), true
 }
 
 func (a *Agent) hasWidget(id string) bool {
@@ -216,6 +313,8 @@ var widgetToolDef = func() map[string]any {
 			"kind":  enum("Which widget.", widget.Kinds...),
 			"title": str("A heading, up to 120 characters."),
 			"tone":  tone,
+			"pin": map[string]any{"type": "boolean", "description": "Also keep the widget in view above the message box while the conversation scrolls, and a pinned progress widget as a thin bar on the session's tile. " +
+				"Repeat it on every call for this id; leaving it out unpins. It stays until the user dismisses it, you unpin it, or 5 seconds after every progress bar reaches 1. A dismissed widget stays dismissed when you update it."},
 			"table": obj(map[string]any{
 				"columns": arr(obj(map[string]any{"title": str("Header."), "mono": map[string]any{"type": "boolean"}, "align": enum("Cell alignment.", "left", "right")}, "title"), widget.MaxCols, "Up to 12 columns."),
 				"rows":    arr(obj(map[string]any{"cells": arr(map[string]any{"type": "string"}, widget.MaxCols, "One string per column, up to 200 characters each."), "tone": tone}, "cells"), widget.MaxRows, "Up to 500 rows."),

@@ -3,140 +3,214 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Switchboard: run as many agents as you like</title>
-<meta name="description" content="Run as many Claude Code, Codex and Gemini sessions as you like.">
-<meta name="color-scheme" content="dark">
+<title>Switchboard</title>
+<meta name="description" content="Switchboard puts your Claude Code, Codex and Gemini sessions on one screen, with a dispatcher that starts them for you.">
+<meta name="color-scheme" content="light dark">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
-<script src="img/sprites.js" defer></script>
+<script>try{if(localStorage.getItem("theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
 <script src="page.js" defer></script>
 </head>
 <body>
-<div class="field" aria-hidden="true"></div>
-<header>
-  <img src="icon.svg" alt="" width="40" height="40">
-  <h1>Switchboard</h1>
+<header class="top">
+  <a class="brand" href="index.html"><img src="icon.svg" alt="" width="28" height="28"><span>Switchboard</span></a>
   <nav>
     <a href="scripting.html">Scripting</a>
     <a href="https://github.com/nullentropy/switchboard">GitHub</a>
+    <button class="mode" type="button" aria-label="Dark theme" aria-pressed="false">
+      <svg class="moon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
+      <svg class="sun" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    </button>
     <a class="button small" href="#install">Install</a>
   </nav>
 </header>
 
 <main>
-<section class="intro">
-  <span class="sprite hero-sprite" aria-hidden="true"></span>
-  <h2>Run as many agents as you like</h2>
-  <p class="lead">Switchboard keeps track of every Claude Code, Codex and Gemini session for you.</p>
+<section class="hero">
+  <h1>Run Claude Code, Codex and Gemini side by side</h1>
+  <p class="lead">Switchboard puts all your coding agent sessions on one screen. Type what you want done, and it starts the sessions to do it.</p>
   <p class="links">
     <a class="button" href="#install">Install</a>
     <a class="button quiet" href="https://github.com/nullentropy/switchboard">Source on GitHub</a>
   </p>
-  <figure><video class="clip" muted loop playsinline disablepictureinpicture disableremoteplayback preload="none" width="1440" height="900"
-    poster="video/intro.webp" aria-label="A tour of Switchboard. The wall lifts the session that needs you to the top, and its question is answered from the wall. One sentence to the dispatcher starts three new sessions. A session shows a line where the new messages start. Settings lists the operators Marvin, Trillian, Ford and Zaphod.">
-    <source src="video/intro.webm" type='video/webm; codecs="vp09.02.10.08"'>
-    <source src="video/intro.mp4" type="video/mp4"></video>
+</section>
+
+<section class="feature" id="wall">
+  <div class="text">
+    <h2>Start on the wall</h2>
+    <p>Switchboard opens on the wall. Each tile is one session: one coding agent working in one folder. The tile shows the session's name, its agent, the step it's on and the files it has changed. To start a session yourself, press ⌘N, pick a folder and type what it should do. Click a tile to open its conversation, and press Esc to go back.</p>
+  </div>
+  <figure>
+    <div class="shot">
+      <img class="for-light" src="img/wall.webp" width="1920" height="1200" loading="lazy" alt="The wall. A Codex session at the top waits on your answer while five Claude and Gemini sessions work, one of them on the machine vogsphere.">
+      <img class="for-dark" src="img/wall-dark.webp" width="1920" height="1200" loading="lazy" alt="The wall. A Codex session at the top waits on your answer while five Claude and Gemini sessions work, one of them on the machine vogsphere.">
+    </div>
+    <figcaption>The wall. A Codex session at the top waits on your answer while five Claude and Gemini sessions work, one of them on the machine vogsphere.</figcaption>
   </figure>
 </section>
 
-<section class="feature st st-work rev">
-  <figure><a href="img/dispatcher.webp">
-    <img src="img/dispatcher.webp" width="1600" height="1000" loading="lazy"
-      alt="The wall after one sentence to the dispatcher: three new sessions on the goal Speed up CI, and the dispatcher saying it started them."></a>
+<section class="feature" id="ask">
+  <div class="text">
+    <h2>Ask for something</h2>
+    <p>Type the whole job into the command bar at the bottom: "Speed up CI in deep-thought: cache the Go modules, split the tests into four shards, and drop the duplicate lint step." The dispatcher, a session that runs your other sessions, starts ci-module-cache, ci-test-shards and ci-lint-dedupe under the goal Speed up CI. Each brief says when the task is done and which parts of ci.yml to leave alone.</p>
+    <p>For each session the dispatcher picks the agent, the machine and the account with the most usage left. Type "run the integration tests on vogsphere" and the session runs on that machine. You can also set up operators, personas with their own specialty and memory, and name one in your request.</p>
+  </div>
+  <figure>
+    <div class="shot">
+      <video class="for-light" muted loop playsinline preload="none" width="1600" height="1000" poster="img/swarm.webp" aria-label="The request typed into the bar. The dispatcher starts ci-module-cache, ci-test-shards and ci-lint-dedupe under Speed up CI. Its pinned progress fills as they start and finish, and it reports what each one changed.">
+        <source src="video/swarm.mp4" type="video/mp4"></video>
+      <video class="for-dark" muted loop playsinline preload="none" width="1600" height="1000" poster="img/swarm-dark.webp" aria-label="The request typed into the bar. The dispatcher starts ci-module-cache, ci-test-shards and ci-lint-dedupe under Speed up CI. Its pinned progress fills as they start and finish, and it reports what each one changed.">
+        <source src="video/swarm-dark.mp4" type="video/mp4"></video>
+    </div>
+    <figcaption>The request typed into the bar. The dispatcher starts ci-module-cache, ci-test-shards and ci-lint-dedupe under Speed up CI. Its pinned progress fills as they start and finish, and it reports what each one changed.</figcaption>
   </figure>
-  <div>
-    <h2>Delegate the delegating <span class="sprite" aria-hidden="true"></span></h2>
-    <p>The dispatcher is a session that runs your other sessions. Tell it what you want done. It splits up the work, starts the sessions and tells you when they finish.</p>
+</section>
+
+<section class="feature" id="watch">
+  <div class="text">
+    <h2>Watch the work</h2>
+    <p>Tiles change as each agent works. When a session asks a question, its tile moves up to Needs you, and the dispatcher tells you which session is asking and what it recommends. Click Answer on the tile to reply. Permission prompts always come to you: press A to allow or D to deny, and ⌘J jumps to the next session that needs you. The dispatcher keeps a progress widget pinned above its message box, with one bar for sessions started and one for sessions finished. A session that pins its own progress shows it as a thin bar on its tile.</p>
+    <p>When a session finishes, the dispatcher reads its result and sends a follow-up if it stopped short. When every task is done, it reports in two or three sentences: "Speed up CI is done. ci-module-cache restores the Go module cache keyed on go.sum, ci-test-shards runs the tests in four shards, and ci-lint-dedupe dropped the second golangci-lint run." Before it starts several sessions, it checks your machine's load. When the machine is busy, it starts one now and the rest as earlier ones finish.</p>
+  </div>
+  <figure>
+    <div class="shot">
+      <video class="for-light" muted loop playsinline preload="none" width="1600" height="1000" poster="img/watch.webp" aria-label="sso-callback asks a question and refund-reason wants to run goose -dir db/migrations up. The dispatcher&#x27;s line under the wall says what sso-callback is asking and what it would answer. Progress bars fill along the bottom of the tiles.">
+        <source src="video/watch.mp4" type="video/mp4"></video>
+      <video class="for-dark" muted loop playsinline preload="none" width="1600" height="1000" poster="img/watch-dark.webp" aria-label="sso-callback asks a question and refund-reason wants to run goose -dir db/migrations up. The dispatcher&#x27;s line under the wall says what sso-callback is asking and what it would answer. Progress bars fill along the bottom of the tiles.">
+        <source src="video/watch-dark.mp4" type="video/mp4"></video>
+    </div>
+    <figcaption>sso-callback asks a question and refund-reason wants to run goose -dir db/migrations up. The dispatcher's line under the wall says what sso-callback is asking and what it would answer. Progress bars fill along the bottom of the tiles.</figcaption>
+  </figure>
+</section>
+
+<section class="feature" id="review">
+  <div class="text">
+    <h2>Check the result</h2>
+    <p>Press ⌘R on a session to read its diff, with the diffs of the other sessions in its goal. Select a line and press C to comment, or press ⌘L to ask the review's agent about the change. It can read the code but not edit it. Asked whether a fix closes an open redirect, it answers that <code>//evil.example</code> fails the check but <code>/\evil.example</code> passes, and drafts a comment on line 7 of redirect.go. Comments stay drafts until you send them, and each session gets its comments as one message.</p>
+    <p>If the session worked in your main checkout, Stage adds its lines to the git index and leaves other sessions' edits in the same files unstaged. If it worked in a git worktree, a separate checkout on its own branch, you can squash merge that branch or open a pull request. To review someone else's pull request the same way, ask the dispatcher to "review pull request 412 in heart-of-gold", and post your comments to GitHub as one review.</p>
+  </div>
+  <figure>
+    <div class="shot">
+      <video class="for-light" muted loop playsinline preload="none" width="1600" height="1000" poster="img/review.webp" aria-label="Reviewing the goal Ship SSO. Asked whether the fix closes the open redirect, the agent answers and drafts a comment on line 7 of redirect.go.">
+        <source src="video/review.mp4" type="video/mp4"></video>
+      <video class="for-dark" muted loop playsinline preload="none" width="1600" height="1000" poster="img/review-dark.webp" aria-label="Reviewing the goal Ship SSO. Asked whether the fix closes the open redirect, the agent answers and drafts a comment on line 7 of redirect.go.">
+        <source src="video/review-dark.mp4" type="video/mp4"></video>
+    </div>
+    <figcaption>Reviewing the goal Ship SSO. Asked whether the fix closes the open redirect, the agent answers and drafts a comment on line 7 of redirect.go.</figcaption>
+  </figure>
+</section>
+
+<section class="feature" id="anything">
+  <div class="text">
+    <h2>Ask the dispatcher for anything</h2>
+    <p>The dispatcher's tools reach almost all of Switchboard. Type any of these into the bar:</p>
+    <ul>
+      <li>"What did I work on this week?" It reads the week's sessions, your commits and the pull requests you opened, and answers with a few bullets per repo you can paste into a standup.</li>
+      <li>"Hand fix-login-redirect to a new session on vogsphere." It starts a session on that machine with a brief built from the first one's conversation and the files it changed.</li>
+      <li>"Archive everything in Ship SSO that's merged." It checks what each session changed, archives the merged ones, and tells you which still have work left.</li>
+    </ul>
+    <p>The same tools let it message, stop and remove sessions, check your machine's load, change the theme and layout, and write scripts.</p>
   </div>
 </section>
 
-<section class="feature" id="operators">
-  <figure><a href="img/operators.webp">
-    <img src="img/operators.webp" width="1600" height="1000" loading="lazy"
-      alt="The Operators tab in Settings, listing Marvin, Trillian, Ford and Zaphod with their specialties and agency."></a>
-  </figure>
-  <div>
-    <h2>Operators that remember</h2>
-    <p>An operator is an agent with a name, a specialty and a memory. It writes down what it learns about you and your code, and reads it back on its next job.</p>
+<section class="feature" id="setup">
+  <div class="text">
+    <h2>Set up operators and machines</h2>
+    <p>An operator is a persona you set up once in Settings, Operators, or by asking the dispatcher. Marvin, for example, specializes in code review, may suggest changes but not make them, and keeps notes on your repos from one session to the next. Type "@Marvin review the auth change" to give Marvin the work. When you name no operator, the dispatcher can pick one whose specialty fits. To hand a session to an operator, open it and type "@Trillian take this over".</p>
+    <p>Add other machines in Settings, Hosts, such as a Linux box over ssh or a Docker container. Each machine can have several accounts, one per login.</p>
   </div>
+  <figure class="narrow">
+    <div class="shot">
+      <img class="for-light" src="img/hosts.webp" width="1320" height="960" loading="lazy" alt="Settings, Hosts: the ssh host vogsphere, the Docker container betelgeuse, and a second account, ford.">
+      <img class="for-dark" src="img/hosts-dark.webp" width="1320" height="960" loading="lazy" alt="Settings, Hosts: the ssh host vogsphere, the Docker container betelgeuse, and a second account, ford.">
+    </div>
+    <figcaption>Settings, Hosts: the ssh host vogsphere, the Docker container betelgeuse, and a second account, ford.</figcaption>
+  </figure>
 </section>
 
-<section class="feature rev">
-  <figure><video class="clip" muted loop playsinline disablepictureinpicture disableremoteplayback preload="none" width="1440" height="900"
-    poster="video/interface.webp" aria-label="In Settings, the theme changes from Graphite to Phosphor, to Amber and back. Then the interface changes from Default to Focus, a reshaped wall.">
-    <source src="video/interface.webm" type='video/webm; codecs="vp09.02.10.08"'>
-    <source src="video/interface.mp4" type="video/mp4"></video>
-  </figure>
-  <div>
-    <h2>Make it yours</h2>
-    <p>Full theming support, and you can tell the dispatcher to modify the UI for you. There's also scripting that lets you hook into events and add custom UI elements.</p>
+<section class="feature" id="themes">
+  <div class="text">
+    <h2>Change how it looks</h2>
+    <p>Full theming support, with several built-ins to choose from as well as community options. If that's not enough, the dispatcher can make you an entirely custom one.</p>
   </div>
+  <div class="gallery">
+    <img src="img/theme-graphite.webp" width="1280" height="800" loading="lazy" alt="The wall in one of the built-in themes.">
+    <img src="img/theme-paper.webp" width="1280" height="800" loading="lazy" alt="The wall in one of the built-in themes.">
+    <img src="img/theme-phosphor.webp" width="1280" height="800" loading="lazy" alt="The wall in one of the built-in themes.">
+    <img src="img/theme-amber.webp" width="1280" height="800" loading="lazy" alt="The wall in one of the built-in themes.">
+    <img src="img/theme-gruvbox.webp" width="1280" height="800" loading="lazy" alt="The wall in one of the built-in themes.">
+  </div>
+  <div class="text">
+    <p>Ask the dispatcher for anything past that. It can rearrange the window, as in "put the sessions that need me at the top", and set every color. It can paint a gradient or a grid behind the tiles, add shader effects such as scanlines or a pulse on cards that need you, and draw a new busy animation frame by frame.</p>
+  </div>
+  <figure>
+    <div class="shot">
+      <video class="for-light" muted loop playsinline preload="none" width="1600" height="1000" poster="img/custom.webp" aria-label="The wall switches to a custom theme and layout: warm colors, a dotted background under a vignette, the sessions in flight as cards with their busy animations, and a table of every session.">
+        <source src="video/custom.mp4" type="video/mp4"></video>
+      <video class="for-dark" muted loop playsinline preload="none" width="1600" height="1000" poster="img/custom-dark.webp" aria-label="The wall switches to a custom theme and layout: warm colors, a dotted background under a vignette, the sessions in flight as cards with their busy animations, and a table of every session.">
+        <source src="video/custom-dark.mp4" type="video/mp4"></video>
+    </div>
+    <figcaption>The wall switches to a custom theme and layout: warm colors, a dotted background under a vignette, the sessions in flight as cards with their busy animations, and a table of every session.</figcaption>
+  </figure>
 </section>
 
-<section class="feature" id="hosts">
-  <figure><a href="img/hosts.webp">
-    <img src="img/hosts.webp" width="1600" height="1000" loading="lazy"
-      alt="The Hosts tab in Settings with two connected hosts raised: vogsphere over ssh with the helper, and betelgeuse, a Docker container."></a>
+<section class="feature" id="scripts">
+  <div class="text">
+    <h2>Script it</h2>
+    <p>A script is a short Clojure file. Use one to add a shortcut, a command for the bar or a label on tiles, or to set a rule for where new sessions go. This one sends every session with "review" in its title to Marvin:</p>
+    <pre><code>(sb/before :start-session
+  (fn [req]
+    (cond-&gt; req
+      (re-find #"(?i)review" (:title req))
+      (assoc :operator "Marvin"))))</code></pre>
+    <p>Ask the dispatcher for a script and it writes one. It saves the script after you read the code and allow it.</p>
+    <p><a href="scripting.html">Scripting reference</a></p>
+  </div>
+  <figure class="narrow">
+    <div class="shot">
+      <img class="for-light" src="img/scripts.webp" width="1320" height="960" loading="lazy" alt="Settings, Scripts: a ctx label on tiles, the ⌘⇧A shortcut, and rules that run before a session starts and before a permission request.">
+      <img class="for-dark" src="img/scripts-dark.webp" width="1320" height="960" loading="lazy" alt="Settings, Scripts: a ctx label on tiles, the ⌘⇧A shortcut, and rules that run before a session starts and before a permission request.">
+    </div>
+    <figcaption>Settings, Scripts: a ctx label on tiles, the ⌘⇧A shortcut, and rules that run before a session starts and before a permission request.</figcaption>
   </figure>
-  <div>
-    <h2>Run sessions wherever</h2>
-    <p>Sessions can run on other machines, in containers, or in Codespaces.</p>
-  </div>
-</section>
-
-<section class="boxes">
-  <div class="box">
-    <h2>Kind to your machine</h2>
-    <p>Agents run at low priority. When your machine is busy, the dispatcher holds back heavy builds.</p>
-  </div>
-  <div class="box" id="cost">
-    <h2>What it costs</h2>
-    <p>Switchboard has no plan of its own. Each session runs your own <code>claude</code>, <code>codex</code> or <code>gemini</code> CLI on your account.</p>
-  </div>
-  <div class="box" id="cloud">
-    <h2>Hand it to the cloud</h2>
-    <p>You can hand a task to Claude Code on the web or to Codex cloud and follow it from its tile.</p>
-  </div>
 </section>
 
 <section id="install">
-  <h2>Ready to try it out?</h2>
+  <h2>Install</h2>
   <h3>macOS</h3>
   <pre><code>curl -fsSL https://raw.githubusercontent.com/nullentropy/switchboard/main/install.sh | sh</code></pre>
-  <p>This downloads the latest release into <code>/Applications</code>.</p>
+  <p>This puts Switchboard in /Applications.</p>
   <h3>Linux</h3>
   <pre><code>curl -fsSL https://raw.githubusercontent.com/nullentropy/switchboard/main/install.sh | sh</code></pre>
-  <p>This installs Switchboard in <code>~/.local</code> and adds it to your app launcher.</p>
+  <p>This puts Switchboard in ~/.local and adds it to your app launcher.</p>
   <h3>Windows</h3>
   <p>In PowerShell:</p>
   <pre><code>irm https://raw.githubusercontent.com/nullentropy/switchboard/main/install.ps1 | iex</code></pre>
-  <p>This installs Switchboard in <code>%LOCALAPPDATA%\Programs\Switchboard</code> and adds it to the Start menu.</p>
+  <p>This puts Switchboard in %LOCALAPPDATA%\Programs\Switchboard and adds it to the Start menu.</p>
   <p class="links">
     <a class="button" href="https://github.com/nullentropy/switchboard/releases/latest">Latest release</a>
   </p>
   <h3>Requirements</h3>
   <ul>
-    <li>The <code>claude</code> CLI on your <code>PATH</code>, signed in. Without it, the dispatcher runs on <code>codex</code> or <code>gemini</code>, whichever is installed.</li>
-    <li><code>git</code> on your <code>PATH</code>.</li>
-    <li>Optional: the <code>codex</code> and <code>gemini</code> CLIs, for sessions that use those agents.</li>
-    <li>On Linux: an X11 or XWayland desktop, a Vulkan 1.3 driver with push descriptors, and the ALSA library.</li>
-    <li>On Windows: <code>claude</code> from the native installer, so that <code>claude.exe</code> is on your <code>PATH</code>, and Direct3D 11 at feature level 11_0 or higher with <code>d3dcompiler_47.dll</code>.</li>
+    <li>The claude CLI on your PATH, signed in. Without it, the dispatcher uses codex or gemini.</li>
+    <li>git on your PATH.</li>
+    <li>Optional: the codex and gemini CLIs, for sessions on those agents.</li>
+    <li>On Linux: X11 or XWayland, a Vulkan 1.3 driver with push descriptors, and ALSA.</li>
+    <li>On Windows: claude.exe from the native installer on your PATH, and Direct3D 11 at feature level 11_0 with d3dcompiler_47.dll.</li>
   </ul>
+  <p>Sessions run your own claude, codex or gemini CLI on your own account.</p>
 </section>
-
 </main>
 
 <footer>
-  <div class="foot">
-    <img src="icon.svg" alt="" width="24" height="24">
-    <span>Switchboard</span>
-    <nav>
-      <a href="#install">Install</a>
-      <a href="scripting.html">Scripting</a>
-      <a href="https://github.com/nullentropy/switchboard/releases/latest">Releases</a>
-      <a href="https://github.com/nullentropy/switchboard">GitHub</a>
-    </nav>
-  </div>
+  <img src="icon.svg" alt="" width="20" height="20">
+  <span>Switchboard</span>
+  <nav>
+    <a href="#install">Install</a>
+    <a href="scripting.html">Scripting</a>
+    <a href="https://github.com/nullentropy/switchboard/releases/latest">Releases</a>
+    <a href="https://github.com/nullentropy/switchboard">GitHub</a>
+  </nav>
 </footer>
 </body>
 </html>

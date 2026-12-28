@@ -97,8 +97,8 @@ func (v *View) operatorForm(o Operator) (*caution.GridNode, func() Operator) {
 
 	name := input(o.Name).Placeholder("A short name, such as Bob")
 	specialty := input(o.Specialty).Placeholder("What it is good at, such as Go backends and flaky tests")
-	personality := caution.TextArea(o.Personality).Rows(2).OnInput(func(string) {}).Placeholder("How it works and talks, such as terse and careful")
-	biases := caution.TextArea(o.Biases).Rows(2).OnInput(func(string) {}).Placeholder("What it leans toward, such as small diffs over rewrites")
+	personalityBox, personality := v.longText("Personality", o.Personality, "How it works and talks, such as terse and careful")
+	biasesBox, biases := v.longText("Biases", o.Biases, "What it leans toward, such as small diffs over rewrites")
 
 	o.Color = cmp.Or(o.Color, operatorColors[0])
 	palette := operatorColors
@@ -248,8 +248,8 @@ func (v *View) operatorForm(o Operator) (*caution.GridNode, func() Operator) {
 		lbl("Color"), colors,
 		lbl("Icon"), icons,
 		lbl("Specialty"), specialty,
-		topRow("Personality", personality),
-		topRow("Biases", biases),
+		topRow("Personality", personalityBox),
+		topRow("Biases", biasesBox),
 		topRow("Agency", caution.VStack().Gap(4).Align("stretch").Kids(agency,
 			hint("Bypass permissions still needs your approval in each session."))),
 		lbl(""), caution.VStack().Gap(4).Align("stretch").Kids(autoPick,
@@ -470,7 +470,7 @@ func (pg *operatorPage) entryRow(store opmem.Store, e opmem.Entry) *caution.Stac
 }
 
 func (pg *operatorPage) entryEditor(store opmem.Store, e opmem.Entry) *caution.StackNode {
-	text := caution.TextArea(e.Body).Rows(4).OnInput(func(string) {})
+	textBox, text := pg.v.longText("Memory entry", e.Body, "")
 	repo := input(e.Repo).Placeholder("Repo, such as github.com/you/app")
 	scopes := []string{"General", "One repo"}
 	scope := 0
@@ -493,7 +493,7 @@ func (pg *operatorPage) entryEditor(store opmem.Store, e opmem.Entry) *caution.S
 		pg.drawMemory()
 	}
 	return caution.VStack().Pad(12).Gap(8).Align("stretch").Kids(
-		text,
+		textBox,
 		caution.HStack().Gap(8).Align("center").Kids(scopeSel, repo.Grow(1),
 			caution.Button("Cancel").OnClick(func() {
 				pg.edit = ""

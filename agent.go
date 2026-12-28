@@ -168,6 +168,7 @@ type Meta struct {
 	Notes        []Note            `json:"notes,omitempty"`
 	Dismissed    []Note            `json:"dismissed,omitempty"`
 	NotesHidden  bool              `json:"notesHidden,omitempty"`
+	PinsDropped  []string          `json:"pinsDropped,omitempty"`
 	Review       *ReviewRef        `json:"review,omitempty"`
 	Comments     []Comment         `json:"comments,omitempty"`
 	Cost         *float64          `json:"cost,omitempty"`
@@ -247,6 +248,7 @@ type Agent struct {
 	replied            *replyLine
 	resetting          bool
 	widgets            map[string]int
+	pinDone            map[string]time.Time
 	widgetUses         map[string]map[string]any
 	claimed            bool
 	settingUp          bool
@@ -344,6 +346,7 @@ type Status struct {
 	Steps          []toolStep
 	Unseen         bool
 	Latest         latestOutput
+	Pins           []Entry
 	replied        *replyLine
 }
 
@@ -538,6 +541,7 @@ func (a *Agent) status() Status {
 		Finish:     a.finishSnap(),
 		EntryCount: len(a.Entries), Reply: a.replied.text, replied: a.replied, Steps: lastSteps(a.Entries),
 		Unseen: unseenSince(a.Entries, a.Meta.Seen), Latest: latestOutputOf(a.Entries),
+		Pins: a.pins(time.Now()),
 	}
 }
 

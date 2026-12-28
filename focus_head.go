@@ -77,6 +77,9 @@ func (f *focusView) fitHead() {
 		f.head.node.Anchor(caution.A{Left: px(left), Right: px(clear), CenterY: px(0)})
 		f.head.back.Anchor(caution.A{Left: px(headEdge + f.head.lead), CenterY: px(0)})
 	}
+	if f.head.topW <= 0 {
+		f.head.topW = f.v.focusW()
+	}
 	avail := math.Inf(1)
 	if f.head.topW > 0 {
 		avail = f.head.topW - left - clear
@@ -87,7 +90,16 @@ func (f *focusView) fitHead() {
 	if f.head.stateText != "" {
 		status = labelW(f.head.stateText, 12, 550) + 4
 	}
-	chip, stat, tw := fitHeadRow(avail, propW(f.head.icon.box), title, stackGap(f.head.titleRow)+stackW(f.op.box), propW(f.picks.agent), status, f.flags.w)
+	fit := func(fs []tileFlag) (bool, bool, float64) {
+		return fitHeadRow(avail, propW(f.head.icon.box), title, stackGap(f.head.titleRow)+stackW(f.op.box), propW(f.picks.agent), status, flagsW(fs))
+	}
+	flags := f.flagList
+	chip, stat, tw := fit(flags)
+	if bare := bareFlags(flags); (!stat || tw < title) && flagsW(bare) < flagsW(flags) {
+		flags = bare
+		chip, stat, tw = fit(flags)
+	}
+	f.flags.set(flags)
 	f.head.title.Width(tw)
 	f.head.stateBox.Width(status)
 	kids := []caution.Node{f.head.icon.box, f.head.titleRow}
@@ -106,6 +118,10 @@ func (f *focusView) fitHead() {
 func (f *focusView) measureHead() {
 	if f.head.top == nil {
 		return
+	}
+	if w := f.v.focusW(); w > 0 && w != f.head.guess {
+		f.head.guess, f.head.topW = w, w
+		f.fitHead()
 	}
 	f.head.top.Bounds(func(_, _, w, _ float64) {
 		if f.v.focus != f || w == f.head.topW && w > 0 {

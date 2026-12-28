@@ -67,7 +67,9 @@ const (
 	icHeadset  = "\ue5bd"
 	icFilter   = "\ue460"
 	icCopy     = "\ue09e"
+	icExpand   = "\ue113"
 	icRocket   = "\ue286"
+	icOverlap  = "\ue31f"
 )
 
 func stateIcon(s State) string {

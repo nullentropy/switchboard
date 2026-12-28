@@ -94,6 +94,7 @@ type View struct {
 	review                *reviewView
 	reviewSplit           bool
 	shell, holder         *caution.PanelNode
+	sideW                 float64
 	railList              *caution.StackNode
 	project               string
 	hostOnly              string
@@ -216,6 +217,7 @@ type cleanButton struct {
 
 type dispatcherLine struct {
 	stateMark, msg *caution.PanelNode
+	pin            *pinBar
 	line           *caution.RichTextNode
 	actions        *caution.StackNode
 	pick           *caution.GlassNode
@@ -562,10 +564,11 @@ func (v *View) buildConsole() *caution.PanelNode {
 	d := v.hub.Dispatcher
 	v.disp.stateMark = caution.Panel().Width(8).Height(8).Radius(4).Anchor(caution.A{Left: px(20), Top: px(dMsgPad + (dMsgLine-8)/2)})
 	v.disp.line = linkText(nil, v.openLink).ClickThrough().FontSize(12).Color("$inkDim").Anchor(caution.A{Left: px(dMsgLeft), Right: px(16), Top: px(dMsgPad)})
+	v.disp.pin = newPinBar()
 	v.disp.pick = caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Open the dispatcher conversation").OnPick(func(_, _ float64, _ caution.Node) { v.openFocus(d) })
 	v.disp.msg = caution.Panel().Dock("bottom").Height(0).Bg("$titlebar").Clips().Kids(
 		caution.Panel().Height(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}),
-		v.disp.stateMark, v.disp.pick, v.disp.line)
+		v.disp.stateMark, v.disp.pick, v.disp.line, v.disp.pin.node)
 	v.disp.actions = caution.HStack().Gap(6).Align("center")
 	if v.s != nil {
 		v.fitConsole(v.s.Viewport())
@@ -585,12 +588,14 @@ func (v *View) buildConsole() *caution.PanelNode {
 	v.barPick = newBarPicker(v)
 	return caution.Panel().Dock("bottom").Height(v.barH).Bg("$titlebar").Clips().Kids(
 		caution.Panel().Height(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}),
-		caution.HStack().Gap(10).Align("center").Anchor(caution.A{Left: px(16), Right: px(16), CenterY: px(0)}).Kids(
-			icon(icSparkles, 16, "$accent"), v.cmd.Base().Grow(1), kbd(v.keyLabel("write")), v.disp.actions,
-			caution.Button("Send").Primary().OnClick(func() {
-				v.submitBar(valueOf(v.cmd))
-				v.cmd.Base().Focus()
-			})),
+		caution.HStack().Gap(10).Align("end").Anchor(caution.A{Left: px(16), Right: px(16), Bottom: px(barPad / 2)}).Kids(
+			caution.Panel().Width(16).Height(32).Kids(icon(icSparkles, 16, "$accent").Anchor(caution.A{Left: px(0), CenterY: px(0)})),
+			v.cmd.Base().Grow(1),
+			caution.HStack().Gap(10).Align("center").Kids(kbd(v.keyLabel("write")), v.disp.actions,
+				caution.Button("Send").Primary().OnClick(func() {
+					v.submitBar(valueOf(v.cmd))
+					v.cmd.Base().Focus()
+				}))),
 	)
 }
 
@@ -693,6 +698,7 @@ func (v *View) focusCommand() {
 func (v *View) updateDispatcher(s Status) {
 	tok := "$" + stateToken(s.State)
 	v.disp.stateMark.Bg(tok)
+	v.disp.pin.set(s.Pins)
 	line, color := "Dispatcher is idle", "$inkFaint"
 	var reply []caution.Span
 	switch out := s.Latest; out.Kind {
@@ -1104,6 +1110,7 @@ func (v *View) showDialog(d *caution.DialogNode) {
 	v.closeDialog()
 	v.dialog = d.OnDismiss(v.closeDialog)
 	v.body.Add(d)
+	v.blurBehind(d)
 	v.fitDialog()
 	v.syncIdle()
 }

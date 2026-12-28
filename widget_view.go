@@ -349,3 +349,85 @@ func formWidget(fm *widget.Form, ans *widget.Answer, answer func(widget.Answer))
 	return caution.VStack().Gap(10).Align("stretch").Kids(g,
 		caution.HStack().Gap(10).Align("center").Kids(caution.Button(label).OnClick(submit), errL))
 }
+
+type pinStrip struct {
+	node  *caution.PanelNode
+	key   string
+	drawn time.Time
+	due   bool
+}
+
+func (f *focusView) syncPins(pins []Entry) {
+	var b strings.Builder
+	for _, e := range pins {
+		fmt.Fprintf(&b, "%s:%d ", e.Widget.ID, e.Rev)
+	}
+	key := b.String()
+	if key == f.pins.key {
+		return
+	}
+	if wait := time.Until(f.pins.drawn.Add(widgetRedraw)); wait > 0 {
+		if !f.pins.due {
+			f.pins.due = true
+			time.AfterFunc(wait, func() {
+				f.v.s.Update(func() {
+					f.pins.due = false
+					if f.v.focus == f {
+						f.syncPins(f.a.Status().Pins)
+					}
+				})
+			})
+		}
+		return
+	}
+	f.pins.key, f.pins.drawn = key, time.Now()
+	f.pins.node.Clear()
+	if len(pins) == 0 {
+		return
+	}
+	col := caution.VStack().Gap(8).Pad(12).Align("stretch")
+	for _, e := range pins {
+		col.Add(f.pinCard(e))
+	}
+	var body caution.Node = col
+	if len(pins) > 3 {
+		body = caution.Scroll().NoFade().Height(360).Kids(col.Anchor(caution.A{Left: px(0), Right: px(12), Top: px(0)}))
+	}
+	f.pins.node.Kids(caution.VStack().Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}).Kids(caution.Panel().Height(1).Bg("$edgeSoft"), body))
+}
+
+func (f *focusView) pinCard(e Entry) caution.Node {
+	a, id := f.a, e.Widget.ID
+	answer := func(ans widget.Answer) { go a.AnswerWidget(id, ans) }
+	if f.host != nil {
+		answer = func(widget.Answer) {}
+	}
+	drop := caution.Panel().Width(24).Height(24).Radius(6).Kids(
+		icon(icClose, 13, "$inkFaint").Anchor(caution.A{CenterX: px(0), CenterY: px(0)}),
+		caution.Glass().HoverFill("$hover").Anchor(fill()).Tip("Dismiss").OnPick(func(_, _ float64, _ caution.Node) { go a.DropPin(id) }))
+	return caution.HStack().Align("start").Kids(f.widgetCard(e, answer).Grow(1), caution.VStack().Pad(8).Kids(drop))
+}
+
+type pinBar struct {
+	node *caution.PanelNode
+	frac float64
+}
+
+func newPinBar() *pinBar {
+	return &pinBar{node: caution.Panel().Height(3).NoFade().Anchor(caution.A{Left: px(0), Right: px(0), Bottom: px(0)}), frac: -1}
+}
+
+func (b *pinBar) set(pins []Entry) {
+	frac, ok := pinProgress(pins)
+	if !ok {
+		frac = -1
+	}
+	if frac == b.frac {
+		return
+	}
+	b.frac = frac
+	b.node.Clear()
+	if ok {
+		b.node.Kids(caution.Panel().Bg("$edgeSoft").Anchor(fill()), meter(frac, "$accent", 3).Anchor(fill()))
+	}
+}
