@@ -22,7 +22,7 @@ type changesPane struct {
 	f                  *focusView
 	chip               *caution.PanelNode
 	chipStat           *caution.RichTextNode
-	node               *caution.PanelNode
+	node, top          *caution.PanelNode
 	sum                *caution.LabelNode
 	list               *caution.StackNode
 	fileHead, diffArea *caution.PanelNode
@@ -215,14 +215,14 @@ func (p *changesPane) build() {
 	f := p.f
 	p.notesBtn = caution.Panel().Height(28).Width(0)
 	p.sum = caution.Label("").FontSize(12).Color("$inkFaint")
-	p.titles = caution.VStack().Gap(3).Clips().Anchor(caution.A{Left: px(58), Right: px(160), CenterY: px(0)}).Kids(
+	p.titles = caution.VStack().Gap(3).Clips().Kids(
 		caution.Label("Changes · "+clip(f.a.meta().Title, 40)).FontSize(15).Weight(650),
 		p.sum,
 	)
-	top := caution.Panel().Dock("top").Height(changesTopH).Bg("$titlebar").Kids(
-		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(14), CenterY: px(0)}).Kids(
-			iconButton(icBack, "Back to the conversation (Esc)", p.close)),
-		p.titles,
+	p.top = f.v.leadTop(f, caution.Panel().Dock("top").Height(changesTopH).Bg("$titlebar"),
+		caution.HStack().Gap(8).Align("center").Kids(iconButton(icBack, "Back to the conversation (Esc)", p.close)),
+		p.titles, 160)
+	p.top.Add(
 		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Right: px(14), CenterY: px(0)}).Kids(
 			p.notesBtn,
 			p.stageBtn(),
@@ -245,7 +245,7 @@ func (p *changesPane) build() {
 	right := caution.Dock().Kids(p.fileHead, caution.Panel().Dock("top").Height(1).Bg("$edgeSoft"), p.diffArea)
 	p.node = caution.Panel().Bg("$bg").Anchor(fill()).Kids(
 		caution.Dock().Anchor(fill()).Kids(
-			top,
+			p.top,
 			caution.Panel().Dock("top").Height(1).Bg("$edgeSoft"),
 			caution.Panel().Dock("left").Width(changesListW).Bg("$panelAlt").Kids(
 				caution.Scroll().NoFade().Anchor(fill()).Kids(p.list)),

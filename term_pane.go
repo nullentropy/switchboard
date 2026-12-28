@@ -99,14 +99,12 @@ func (p *termPane) close() {
 func (p *termPane) build() {
 	f := p.f
 	m := f.a.meta()
-	top := caution.Panel().Dock("top").Height(changesTopH).Bg("$titlebar").Kids(
-		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(14), CenterY: px(0)}).Kids(
-			iconButton(icBack, "Back to the conversation", p.close)),
-		caution.VStack().Gap(3).Anchor(caution.A{Left: px(58), Right: px(14), CenterY: px(0)}).Kids(
+	top := f.v.leadTop(f, caution.Panel().Dock("top").Height(changesTopH).Bg("$titlebar"),
+		caution.HStack().Gap(8).Align("center").Kids(iconButton(icBack, "Back to the conversation", p.close)),
+		caution.VStack().Gap(3).Kids(
 			caution.Label(termLabel+" · "+clip(m.Title, 40)).FontSize(15).Weight(650),
 			caution.Label(termDir(m)).FontSize(12).Color("$inkFaint"),
-		),
-	)
+		), headEdge)
 	p.hold = caution.Panel().Dock("fill").Clips()
 	p.node = caution.Panel().Bg("$bg").Anchor(fill()).Kids(
 		caution.Dock().Anchor(fill()).Kids(

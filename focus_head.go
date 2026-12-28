@@ -71,15 +71,17 @@ func (f *focusView) fitHead() {
 		return
 	}
 	clear := headEdge + stackW(f.head.ends) + headClear
-	if clear != f.head.inset {
-		f.head.inset = clear
-		f.head.node.Anchor(caution.A{Left: px(headLeft), Right: px(clear), CenterY: px(0)})
+	left := headLeft + f.head.lead
+	if at := [2]float64{f.head.lead, clear}; at != f.head.placed {
+		f.head.placed = at
+		f.head.node.Anchor(caution.A{Left: px(left), Right: px(clear), CenterY: px(0)})
+		f.head.back.Anchor(caution.A{Left: px(headEdge + f.head.lead), CenterY: px(0)})
 	}
 	avail := math.Inf(1)
 	if f.head.topW > 0 {
-		avail = f.head.topW - headLeft - clear
+		avail = f.head.topW - left - clear
 	}
-	setKid(f.head.top, f.head.back, f.head.topW <= 0 || f.head.topW-clear >= headEdge+propW(f.head.back.Kid(0))+headEndGap)
+	setKid(f.head.top, f.head.back, f.head.topW <= 0 || f.head.topW-clear >= headEdge+f.head.lead+propW(f.head.back.Kid(0))+headEndGap)
 	title := labelW(f.head.titleText, 15, 650)
 	status := 0.0
 	if f.head.stateText != "" {

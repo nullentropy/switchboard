@@ -193,6 +193,7 @@ func (v *View) keyRuns() map[string]func() {
 		"findPrev":   func() { v.stepFind(-1) },
 		"term":       v.openTerm,
 		"changes":    v.toggleChanges,
+		"hyprfocus":  v.toggleHyprfocus,
 		"noteNext":   func() { v.nextNote(1) },
 		"notePrev":   func() { v.nextNote(-1) },
 	}

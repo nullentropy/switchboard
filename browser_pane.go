@@ -294,11 +294,9 @@ func (p *browserPane) build() {
 	m := f.a.meta()
 	p.title = caution.Label(browserLabel + " · " + clip(m.Title, 40)).FontSize(15).Weight(650)
 	p.url = caution.Label("").FontSize(12).Color("$inkFaint").Mono()
-	top := caution.Panel().Dock("top").Height(changesTopH).Bg("$titlebar").Kids(
-		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(14), CenterY: px(0)}).Kids(
-			iconButton(icBack, "Back to the conversation", p.close)),
-		caution.VStack().Gap(3).Anchor(caution.A{Left: px(58), Right: px(14), CenterY: px(0)}).Kids(p.title, p.url),
-	)
+	top := f.v.leadTop(f, caution.Panel().Dock("top").Height(changesTopH).Bg("$titlebar"),
+		caution.HStack().Gap(8).Align("center").Kids(iconButton(icBack, "Back to the conversation", p.close)),
+		caution.VStack().Gap(3).Kids(p.title, p.url), headEdge)
 	p.img = caution.Image("").Fit(caution.FitContain).Anchor(fill())
 	p.keys = caution.TermGrid().Fg("#00000000").Bg("#00000000").Anchor(fill()).
 		OnTermInput(func(in caution.TermInput) {

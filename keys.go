@@ -67,6 +67,7 @@ func keyTable() []keyAction {
 		{"findNext", "Next match", "Open session", []string{mod("g")}, scopeApp, false},
 		{"findPrev", "Previous match", "Open session", []string{mod("shift+g")}, scopeApp, false},
 		{"term", "A shell in the session's folder", "Open session", []string{mod("t")}, scopeApp, false},
+		{"hyprfocus", "Hyprfocus: only the open session, until pressed again or Esc", "Open session", []string{mod("shift+h")}, scopeApp, false},
 		{"changes", "Show what the session changed in its folder", "Open session", []string{"c", mod("shift+c")}, scopeApp, false},
 		{"noteNext", "In Changes, go to the next note", "Open session", []string{"n"}, scopeApp, false},
 		{"notePrev", "In Changes, go to the previous note", "Open session", []string{"shift+n"}, scopeApp, false},

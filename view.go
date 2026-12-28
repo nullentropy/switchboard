@@ -89,6 +89,8 @@ type View struct {
 	doneScreen            *caution.PanelNode
 	doneList              *caution.StackNode
 	focus                 *focusView
+	hypr                  hyprfocus
+	leadRows              map[*caution.PanelNode]leadRow
 	review                *reviewView
 	reviewSplit           bool
 	shell, holder         *caution.PanelNode
@@ -329,6 +331,7 @@ func (v *View) menus() []caution.Menu {
 		{Title: "View", Items: []caution.MenuItem{
 			{Title: "Commands…", Shortcut: v.km().menuKey("palette"), OnPick: v.unlessTour(v.openPalette)},
 			{Title: "All Sessions", Shortcut: v.km().menuKey("all"), OnPick: v.unlessTour(v.closeFocus)},
+			{Title: "Hyprfocus", Shortcut: v.km().menuKey("hyprfocus"), OnPick: v.unlessTour(v.toggleHyprfocus)},
 			{Title: "Zoom In", Shortcut: v.km().menuKey("zoomIn"), OnPick: func() { v.zoomBy(1) }},
 			{Title: "Zoom Out", Shortcut: v.km().menuKey("zoomOut"), OnPick: func() { v.zoomBy(-1) }},
 			{Title: "Actual Size", Shortcut: v.km().menuKey("zoomReset"), OnPick: func() { v.zoomBy(0) }},
@@ -499,6 +502,7 @@ func (v *View) titleInset() float64 {
 func (v *View) setFullscreen(on bool) {
 	v.fullscreen = on
 	v.fitHeader()
+	v.applyLead()
 }
 
 type headerPlace struct {
@@ -1117,7 +1121,10 @@ func (v *View) fitDialog() {
 func (v *View) bodyTop() float64 {
 	top := 0.0
 	for _, n := range []*caution.PanelNode{v.header, v.uiBar, v.rule} {
-		if n != nil && n.Parent() != nil {
+		if n == nil || n.Parent() == nil {
+			continue
+		}
+		if hidden, _ := n.Prop("hidden").(bool); !hidden {
 			h, _ := n.Prop("height").(float64)
 			top += h
 		}

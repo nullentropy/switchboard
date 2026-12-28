@@ -182,7 +182,7 @@ func (p *changesPane) drawNotesButton() {
 			p.notesBtn.Add(row)
 		}
 		p.notesBtn.Width(w)
-		p.titles.Anchor(caution.A{Left: px(58), Right: px(w + 110), CenterY: px(0)})
+		p.f.v.setTitlesRight(p.top, w+110)
 	}
 	if p.notePos != nil {
 		at := noteCount(len(order))

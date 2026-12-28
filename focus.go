@@ -108,7 +108,8 @@ type focusHeader struct {
 	top, stateBox                   *caution.PanelNode
 	title, stateLabel, sub          *caution.LabelNode
 	icon                            *stateMark
-	topW, inset                     float64
+	topW, lead                      float64
+	placed                          [2]float64
 	titleText, stateText            string
 	stateHit                        bool
 }
@@ -191,6 +192,7 @@ func (v *View) showFocus(a *Agent) bool {
 		v.focus.web.stop()
 		v.focus.depart()
 		v.focus.node.Remove()
+		v.dropLeadRows(v.focus)
 		v.focus = nil
 	}
 	v.closeDialog()
@@ -202,7 +204,8 @@ func (v *View) showFocus(a *Agent) bool {
 	if v.shell == nil {
 		v.buildShell()
 	}
-	v.holder.Add(f.node)
+	v.focusHolder().Add(f.node)
+	f.setLead(v.focusLead())
 	if v.shell.Parent() == nil {
 		v.body.Add(v.shell)
 	}
@@ -219,6 +222,9 @@ func (v *View) closeFocus() {
 	if v.focus == nil {
 		return
 	}
+	if v.hypr.on {
+		v.restoreChrome()
+	}
 	v.closeDialog()
 	v.focus.cancelEdit()
 	v.focus.keepDraft()
@@ -229,6 +235,7 @@ func (v *View) closeFocus() {
 	v.srch.from = nil
 	v.focus.node.Remove()
 	v.shell.Remove()
+	v.dropLeadRows(v.focus)
 	v.focus = nil
 	v.syncMenus()
 	v.setCompact(false)

@@ -194,13 +194,11 @@ func (sv *subView) build() {
 	kind := caution.Label(subKind(s)).FontSize(12).Weight(650).Color(map[bool]string{true: "$stBg", false: "$stWork"}[s.BG])
 	title := caution.Label(s.Desc).FontSize(15).Weight(650).Clips()
 	where := caution.Label("Inside " + sv.parentName()).FontSize(12).Color("$inkFaint").Clips()
-	head := caution.VStack().Gap(3).Clips().Anchor(caution.A{Left: px(headLeft), Right: px(headEdge), CenterY: px(0)}).Kids(
+	head := caution.VStack().Gap(3).Clips().Kids(
 		caution.HStack().Gap(headRowGap).Align("center").Kids(kind, title, sv.stateL), where)
-	top := caution.Panel().Dock("top").Height(56).Bg("$titlebar").Kids(
-		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(headEdge), CenterY: px(0)}).Kids(
-			iconButton(icBack, "Back to "+clip(sv.parentName(), 40)+" (Esc)", sv.back)),
-		head,
-	)
+	top := f.v.leadTop(f, caution.Panel().Dock("top").Height(56).Bg("$titlebar"),
+		caution.HStack().Gap(8).Align("center").Kids(iconButton(icBack, "Back to "+clip(sv.parentName(), 40)+" (Esc)", sv.back)),
+		head, headEdge)
 	sv.note = caution.Label("").FontSize(12).Color("$inkFaint")
 	var body *caution.StackNode
 	if s.Kind == "agent" {

@@ -907,6 +907,8 @@ func (v *View) escape() {
 		v.focus.find.close()
 	case v.focus != nil && v.focus.chg.isOpen():
 		v.focus.chg.close()
+	case v.hypr.on:
+		v.leaveHyprfocus()
 	case v.focus != nil:
 		v.closeFocus()
 	case v.doneOpen():

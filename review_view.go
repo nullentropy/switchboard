@@ -115,6 +115,7 @@ func (v *View) closeReview() {
 	}
 	v.closeDialog()
 	rv.node.Remove()
+	v.dropLeadRows(rv)
 	v.review = nil
 	if v.focus == nil {
 		v.setCompact(false)
@@ -163,12 +164,10 @@ func (rv *reviewView) build() {
 	rv.title = caution.Label("").FontSize(15).Weight(650)
 	rv.sum = caution.Label("").FontSize(12).Color("$inkFaint")
 	rv.ends = caution.HStack().Gap(8).Align("center").Anchor(caution.A{Right: px(14), CenterY: px(0)})
-	top := caution.Panel().Dock("top").Height(changesTopH).Bg("$titlebar").Kids(
-		caution.HStack().Gap(8).Align("center").Anchor(caution.A{Left: px(14), CenterY: px(0)}).Kids(
-			iconButton(icBack, "Leave the review (Esc)", v.closeReview)),
-		caution.VStack().Gap(3).Clips().Anchor(caution.A{Left: px(58), Right: px(440), CenterY: px(0)}).Kids(rv.title, rv.sum),
-		rv.ends,
-	)
+	top := v.leadTop(rv, caution.Panel().Dock("top").Height(changesTopH).Bg("$titlebar"),
+		caution.HStack().Gap(8).Align("center").Kids(iconButton(icBack, "Leave the review (Esc)", v.closeReview)),
+		caution.VStack().Gap(3).Clips().Kids(rv.title, rv.sum), 440)
+	top.Add(rv.ends)
 	rv.list = caution.VStack().Gap(1).Pad(6).Align("stretch").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)})
 	rv.fileHead = caution.Panel().Dock("top").Height(changesFileH).Bg("$panel")
 	rv.dv = newDiffView()
