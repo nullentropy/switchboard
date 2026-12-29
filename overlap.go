@@ -23,11 +23,28 @@ type liveSet struct {
 	seq                  int
 }
 
-func (a *Agent) liveFiles() (repo, title string, files map[string]bool, seq int) {
+func editing(s State) bool {
+	switch s {
+	case Starting, Working, NeedsYou, Waiting, Background:
+		return true
+	}
+	return false
+}
+
+func (a *Agent) editingFlipped() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	on := editing(a.State)
+	flipped := on != a.files.editing
+	a.files.editing = on
+	return flipped
+}
+
+func (a *Agent) liveFiles() (repo, title string, files map[string]bool, seq int, busy bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.State == Ended || a.Meta.Repo == "" {
-		return "", "", nil, 0
+		return "", "", nil, 0, false
 	}
 	top := cmp.Or(a.Meta.Worktree, a.Meta.Repo)
 	l := &a.files.live
@@ -35,7 +52,7 @@ func (a *Agent) liveFiles() (repo, title string, files map[string]bool, seq int)
 		*l = liveSet{rev: a.files.rev, host: a.Meta.Host, repo: a.Meta.Repo, top: top, cwd: a.Meta.Cwd,
 			key: a.Meta.Host + "\x00" + a.Meta.Repo, files: a.filesFrom(fromTouched|fromEdits, top), seq: l.seq + 1}
 	}
-	return l.key, a.Meta.Title, l.files, l.seq
+	return l.key, a.Meta.Title, l.files, l.seq, editing(a.State)
 }
 
 type overlapPeer struct {
@@ -54,7 +71,7 @@ type overlapMemo struct {
 }
 
 func (h *Hub) overlaps(a *Agent) []overlap {
-	repo, _, mine, seq := a.liveFiles()
+	repo, _, mine, seq, _ := a.liveFiles()
 	if len(mine) == 0 {
 		return nil
 	}
@@ -64,8 +81,8 @@ func (h *Hub) overlaps(a *Agent) []overlap {
 		if b == a {
 			continue
 		}
-		r, title, theirs, theirSeq := b.liveFiles()
-		if r != repo || len(theirs) == 0 {
+		r, title, theirs, theirSeq, busy := b.liveFiles()
+		if r != repo || len(theirs) == 0 || !busy {
 			continue
 		}
 		peers = append(peers, overlapPeer{b, theirSeq, title})
@@ -120,13 +137,18 @@ func (h *Hub) touchedChanged(a *Agent) {
 }
 
 func overlapTip(list []overlap) string {
-	by := map[string][]string{}
+	byWho, byPath := map[string][]string{}, map[string][]string{}
 	for _, o := range list {
-		by[o.With] = append(by[o.With], o.Path)
+		byWho[o.With] = append(byWho[o.With], o.Path)
+		byPath[o.Path] = append(byPath[o.Path], o.With)
 	}
-	var lines []string
-	for _, who := range slices.Sorted(maps.Keys(by)) {
-		lines = append(lines, fmt.Sprintf("Also edited by %s: %s", who, nameSome(by[who], 4)))
+	by := byWho
+	if len(byPath) < len(byWho) {
+		by = byPath
+	}
+	lines := []string{"Also edited by"}
+	for _, k := range slices.Sorted(maps.Keys(by)) {
+		lines = append(lines, k+" · "+nameSome(by[k], 4))
 	}
 	return strings.Join(lines, "\n")
 }

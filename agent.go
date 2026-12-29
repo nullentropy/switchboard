@@ -271,6 +271,7 @@ type fileState struct {
 	live     liveSet
 	overlaps overlapMemo
 	changed  changedCount
+	editing  bool
 }
 
 type cloudState struct {

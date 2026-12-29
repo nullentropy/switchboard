@@ -171,3 +171,22 @@ func TestReplayShowsCompactionAsANote(t *testing.T) {
 		t.Fatalf("replayed entries %q, want %q", got, want)
 	}
 }
+
+func TestCompactingShowsUntilItEnds(t *testing.T) {
+	a, _ := namedStub(t, "Zaphod")
+	a.Send("Steal the Heart of Gold")
+	activity := func() string {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.status().Activity
+	}
+	claudeSays(a, map[string]any{"type": "system", "subtype": "status", "status": "compacting"},
+		map[string]any{"type": "system", "subtype": "thinking_tokens"})
+	if got := activity(); got != driver.Compacting {
+		t.Fatalf("while compacting the activity is %q, want %q", got, driver.Compacting)
+	}
+	claudeSays(a, map[string]any{"type": "system", "subtype": "status", "status": nil, "compact_result": "success"})
+	if got := activity(); got != "Thinking" {
+		t.Fatalf("after compacting the activity is %q, want Thinking", got)
+	}
+}

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	caution "github.com/nullentropy/caution"
+
+	"switchboard/driver"
 )
 
 //go:embed assets/fonts/Inter.ttf
@@ -458,4 +460,6 @@ func (g *thinkingLabel) retint(set Settings) {
 	}
 }
 
-func thinking(s Status) bool { return s.State == Working && s.Activity == "Thinking" }
+func thinking(s Status) bool {
+	return s.State == Working && (s.Activity == "Thinking" || s.Activity == driver.Compacting)
+}

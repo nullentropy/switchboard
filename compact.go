@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"time"
+
+	"switchboard/driver"
 )
 
 const (
@@ -56,7 +58,7 @@ func (h *Hub) compactIdleDispatcher() {
 	}
 	d.compacting, d.idleCompacted = true, true
 	d.State = Working
-	d.Activity = "Compacting"
+	d.Activity = driver.Compacting
 	d.station = "Think"
 	d.TurnFrom = time.Now()
 	d.mu.Unlock()

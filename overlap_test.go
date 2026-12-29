@@ -39,10 +39,12 @@ func TestOverlapBadgesBothSessions(t *testing.T) {
 	arthur := wallSession(t, h, Meta{Title: "Arthur", Cwd: filepath.Join(t.TempDir(), "wt"), Repo: repo, Worktree: filepath.Join(t.TempDir(), "wt"), Touched: map[string]string{"guide/earth.md": "c"}})
 	elsewhere := wallSession(t, h, Meta{Title: "Marvin", Cwd: t.TempDir(), Repo: t.TempDir(), Touched: map[string]string{"guide/earth.md": "d"}})
 	ended := wallSession(t, h, Meta{Title: "Agrajag", Cwd: repo, Repo: repo, Touched: map[string]string{"towel.txt": "e"}})
+	finished := wallSession(t, h, Meta{Title: "Slartibartfast", Cwd: repo, Repo: repo, Touched: map[string]string{"guide/earth.md": "f"}})
 	for _, a := range []*Agent{ford, arthur, elsewhere} {
 		a.State = Working
 	}
 	ended.State = Ended
+	finished.State = Done
 
 	if got := h.overlaps(ford); len(got) != 1 || got[0] != (overlap{Path: "guide/earth.md", With: "Arthur"}) {
 		t.Fatalf("Ford's overlaps %+v", got)

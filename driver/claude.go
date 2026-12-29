@@ -222,8 +222,10 @@ func claudeSystem(s Session, p *Proc, sub string, m map[string]any) bool {
 		return claudeTask(s, sub, m)
 	case "compact_boundary":
 		return claudeCompacted(s, m)
+	case "status":
+		return claudeStatus(s, m)
 	case "thinking_tokens":
-		if s.Working() && s.Doing() != "Thinking" {
+		if s.Working() && s.Doing() != "Thinking" && s.Doing() != Compacting {
 			s.Think()
 			return true
 		}
@@ -612,6 +614,19 @@ func claudePeerMessage(s Session, m map[string]any) bool {
 		name, _ = origin["from"].(string)
 	}
 	s.Peer(name, body)
+	return true
+}
+
+func claudeStatus(s Session, m map[string]any) bool {
+	on := m["status"] == "compacting"
+	if s.Replaying() || on == (s.Doing() == Compacting) {
+		return false
+	}
+	if on {
+		s.SetDoing(Compacting)
+		return true
+	}
+	s.Think()
 	return true
 }
 

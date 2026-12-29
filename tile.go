@@ -515,7 +515,7 @@ func helperLine(subs []driver.Sub) string {
 
 func plainActivity(act string) string {
 	tool, rest, _ := strings.Cut(act, " ")
-	if tool == "Thinking" || tool == "Writing" || tool == "Starting" || tool == "Reflecting" {
+	if tool == "Thinking" || tool == "Writing" || tool == "Starting" || tool == "Reflecting" || tool == driver.Compacting {
 		return act
 	}
 	s := plainTool(tool, rest)

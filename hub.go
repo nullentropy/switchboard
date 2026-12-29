@@ -1021,6 +1021,9 @@ func (h *Hub) each(fn func(*View)) {
 }
 
 func (h *Hub) notify(a *Agent) {
+	if a.editingFlipped() {
+		h.touchedChanged(a)
+	}
 	h.each(func(v *View) { v.agentChanged(a) })
 	h.scripts.touch(a)
 	if h.holding.Load() && !h.releaseAsked.Swap(true) {

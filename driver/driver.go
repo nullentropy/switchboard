@@ -26,6 +26,8 @@ type Driver interface {
 	History(s Session)
 }
 
+const Compacting = "Compacting"
+
 type Steerer interface{ SteersMidTurn() }
 
 type Session interface {
