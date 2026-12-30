@@ -586,7 +586,7 @@ func (m *mcpServer) checkForUpdates(context.Context, toolArgs) (string, error) {
 	if tag == "" {
 		return fmt.Sprintf("Switchboard %s is up to date.", cur), nil
 	}
-	return fmt.Sprintf("Switchboard %s is running and %s is downloaded and ready. Switchboard was not restarted. Tell the user the update is ready and that they restart Switchboard themselves when they choose, with the rocket button next to the Switchboard title or Restart to update in the command palette.", cur, strings.TrimPrefix(tag, "v")), nil
+	return fmt.Sprintf("Switchboard %s is running and %s is downloaded and ready. Switchboard was not restarted. Tell the user the update is ready and that they restart Switchboard themselves when they choose, with the update button next to the Switchboard title or Restart to update in the command palette.", cur, strings.TrimPrefix(tag, "v")), nil
 }
 
 func (m *mcpServer) interruptSession(_ context.Context, args toolArgs) (string, error) {

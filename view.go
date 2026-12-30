@@ -203,9 +203,11 @@ type usageHeader struct {
 type updateButton struct {
 	btn  *caution.PanelNode
 	mark *stateMark
+	ver  *caution.LabelNode
 	pick *caution.GlassNode
 	run  updateRun
 	tip  string
+	w    float64
 }
 
 type cleanButton struct {
@@ -515,13 +517,15 @@ type headerPlace struct {
 
 func (v *View) placeHeader() {
 	inset := v.titleInset()
-	statsX := inset + statsLeft
-	if v.headTitle != nil && v.headTitle.Parent() == nil {
-		statsX = inset + headerPadL + brandIconW + headerGap
-		if v.update.btn != nil && v.update.btn.Parent() != nil {
-			statsX += brandGap + cleanIconW
-		}
+	title := v.headTitle == nil || v.headTitle.Parent() != nil
+	brandEnd := inset + headerPadL + brandIconW
+	if title {
+		brandEnd += brandGap + textW(appName, 15, false)
 	}
+	if v.update.btn != nil && v.update.btn.Parent() != nil {
+		brandEnd += brandGap + v.update.w
+	}
+	statsX := statsAt(inset, title, brandEnd)
 	at := headerPlace{inset, statsX, v.uiHead, true}
 	if at == v.headAt {
 		return
@@ -1209,7 +1213,7 @@ func (v *View) drawUpdate() {
 	tag := v.hub.UpdateReady()
 	version := strings.TrimPrefix(tag, "v")
 	restarting := v.hub.restarting.Load()
-	glyph, color := icRocket, "$accent"
+	glyph, color := icUpdateReady, "$accent"
 	switch {
 	case restarting:
 		glyph, color = icLoader, "$stWork"
@@ -1223,6 +1227,9 @@ func (v *View) drawUpdate() {
 		v.update.tip = ""
 	}
 	v.update.mark.set(v.set, glyph, color)
+	v.update.ver.SetText(version).Color(color)
+	v.update.w = updateButtonW(version)
+	v.update.btn.Width(v.update.w)
 	v.update.pick.Tip(v.update.tip).Disabled(restarting)
 	if v.header != nil {
 		v.fitHeader()

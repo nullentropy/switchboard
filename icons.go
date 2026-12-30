@@ -72,6 +72,8 @@ const (
 	icExpand   = "\ue113"
 	icRocket   = "\ue286"
 	icOverlap  = "\ue31f"
+
+	icUpdateReady = "\ue1e4"
 )
 
 func stateIcon(s State) string {

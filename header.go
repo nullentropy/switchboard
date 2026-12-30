@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"strings"
 
 	caution "github.com/nullentropy/caution"
@@ -99,10 +100,14 @@ func (l headerLayout) brandEnd(s headerShow) float64 {
 }
 
 func (l headerLayout) statsX(s headerShow) float64 {
-	if s.title {
-		return l.inset + statsLeft
+	return statsAt(l.inset, s.title, l.brandEnd(s))
+}
+
+func statsAt(inset float64, title bool, brandEnd float64) float64 {
+	if title {
+		return max(inset+statsLeft, brandEnd+headerGap)
 	}
-	return l.brandEnd(s) + headerGap
+	return brandEnd + headerGap
 }
 
 func (l headerLayout) leftEnd(s headerShow) float64 {
@@ -143,10 +148,23 @@ func newSessionButton(open func()) *caution.PanelNode {
 }
 
 func (v *View) buildUpdateButton() {
-	v.update.mark = newMark(v.set, nil, icRocket, 14, "$accent")
-	v.update.mark.box.Anchor(caution.A{CenterX: px(0), CenterY: px(0)})
+	v.update.mark = newMark(v.set, nil, icUpdateReady, updateIconSize, "$accent")
+	v.update.mark.box.Anchor(caution.A{Left: px(updatePadL), CenterY: px(0)})
+	v.update.ver = caution.Label("").FontSize(updateTextSize).Weight(600).Color("$accent").Anchor(caution.A{Left: px(updateTextX), CenterY: px(0)})
 	v.update.pick = caution.Glass().HoverFill("$hover").Anchor(fill()).OnPick(func(_, _ float64, _ caution.Node) { v.restartToUpdate() })
-	v.update.btn = caution.Panel().Width(cleanIconW).Height(cleanIconW).Radius(7).Bg("$panelAlt").Border("$edgeSoft", 1).Kids(v.update.mark.box, v.update.pick)
+	v.update.btn = caution.Panel().Width(cleanIconW).Height(cleanIconW).Radius(7).Bg("$panelAlt").Border("$edgeSoft", 1).Kids(v.update.mark.box, v.update.ver, v.update.pick)
+}
+
+const (
+	updateIconSize = 14
+	updateTextSize = 12
+	updatePadL     = 5
+	updatePadR     = 10
+	updateTextX    = updatePadL + updateIconSize + 2
+)
+
+func updateButtonW(version string) float64 {
+	return math.Ceil(updateTextX + drawnW(version, updateTextSize, caution.TextOpts{Weight: 600}) + updatePadR)
 }
 
 func buttonW(label string) float64 { return textW(label, 13, false) + 2*controlPadX }
@@ -164,7 +182,7 @@ func (v *View) headerLayout(width float64) headerLayout {
 		titleW: textW(appName, 15, false), bigW: bigW, compactW: v.compactW,
 		limitsW: v.limits.width}
 	if v.update.tip != "" {
-		l.updateW = cleanIconW
+		l.updateW = v.update.w
 	}
 	l.chipW = v.limits.chipW
 	if v.clean.ready || v.clean.busy {
