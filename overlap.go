@@ -153,6 +153,38 @@ func overlapTip(list []overlap) string {
 	return strings.Join(lines, "\n")
 }
 
+func conflictTip(into string, files []string) string {
+	lines := []string{"Conflicts with " + into + " in " + plural(len(files), "file")}
+	shown := files
+	if len(files) > 8 {
+		shown = files[:7]
+	}
+	cut := 0
+	if len(files) > 1 {
+		cut = len(sharedDir(files))
+	}
+	for _, f := range shown {
+		lines = append(lines, f[cut:])
+	}
+	if len(shown) < len(files) {
+		lines = append(lines, fmt.Sprintf("and %d more", len(files)-len(shown)))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func sharedDir(paths []string) string {
+	pre := paths[0]
+	for _, p := range paths[1:] {
+		for !strings.HasPrefix(p, pre) {
+			pre = pre[:len(pre)-1]
+		}
+	}
+	if i := strings.LastIndex(pre, "/"); i >= 0 {
+		return pre[:i+1]
+	}
+	return ""
+}
+
 type tileFlag struct{ glyph, color, tip, text string }
 
 func overlapLabel(list []overlap) string {
@@ -205,7 +237,7 @@ func (h *Hub) sessionFlags(a *Agent, s Status, brief bool) []tileFlag {
 		out = append(out, tileFlag{icOverlap, "$stNeed", tip, overlapLabel(h.overlaps(a))})
 	}
 	if len(s.Conflicts) > 0 {
-		out = append(out, tileFlag{icAlert, "$stFail", fmt.Sprintf("Merging %s into %s would conflict in %s", s.Meta.WorkBranch, filepath.Base(s.Meta.Repo), nameSome(s.Conflicts, 4)), ""})
+		out = append(out, tileFlag{icAlert, "$stFail", conflictTip(cmp.Or(s.ConflictsInto, filepath.Base(s.Meta.Repo)), s.Conflicts), ""})
 	}
 	if capped, why := h.goalCappedShown(s.Meta.Goal); capped {
 		out = append(out, tileFlag{icZap, "$stNeed", "Goal cap reached: " + why + ". The dispatcher cannot start or message sessions in it; your own messages still go through.", ""})

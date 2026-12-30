@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -111,7 +112,7 @@ func TestMergeTreeFindsConflict(t *testing.T) {
 	r.v.agentChanged(a)
 	r.w.Settle()
 	var shown bool
-	r.do(func() { shown = hasTip(r.v.tiles[a].node, "conflict", "magrathea/a.txt") })
+	r.do(func() { shown = hasTip(r.v.tiles[a].node, "Conflicts with ", "in 1 file\nmagrathea/a.txt") })
 	if !shown {
 		t.Fatal("the tile does not show the conflict")
 	}
@@ -153,5 +154,17 @@ func TestChangedCountFollowsClaims(t *testing.T) {
 	ford.claimShell(towelClaim())
 	if n := ford.changedFileCount(); n != 2 {
 		t.Fatalf("after a shell command changed a second file the count is %d", n)
+	}
+}
+
+func TestConflictTipTrimsSharedDir(t *testing.T) {
+	files := []string{"backend/magrathea/app/actions.go", "backend/magrathea/apptest/m.go"}
+	for i := range 8 {
+		files = append(files, fmt.Sprintf("backend/magrathea/app/f%d.go", i))
+	}
+	got := strings.Split(conflictTip("main", files), "\n")
+	want := []string{"Conflicts with main in 10 files", "app/actions.go", "apptest/m.go", "app/f0.go", "app/f1.go", "app/f2.go", "app/f3.go", "app/f4.go", "and 3 more"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("tip %q", got)
 	}
 }

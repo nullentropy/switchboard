@@ -254,6 +254,7 @@ type Agent struct {
 	settingUp          bool
 	startNote          string
 	conflicts          []string
+	conflictsInto      string
 	idleFrom           time.Time
 	compacting         bool
 	idleCompacted      bool
@@ -341,6 +342,7 @@ type Status struct {
 	Cleared        int
 	ReportedEffort string
 	Conflicts      []string
+	ConflictsInto  string
 	Finish         *finishStatus
 	EntryCount     int
 	Reply          string
@@ -538,7 +540,7 @@ func (a *Agent) status() Status {
 		Pending: append([]*Pending(nil), a.Pending...),
 		Cost:    a.Cost, CostUnknown: a.costUnknown, TurnFrom: a.TurnFrom, LastAt: a.lastAt, Err: a.Err, Station: a.station, Subs: a.subList(),
 		Marks: append([]Mark(nil), a.marks...), CtxUsed: a.ctxUsed, CtxWindow: a.ctxWindow,
-		Cleared: a.cleared, Queued: a.queued(), ReportedEffort: a.effortSeen, Conflicts: a.conflicts,
+		Cleared: a.cleared, Queued: a.queued(), ReportedEffort: a.effortSeen, Conflicts: a.conflicts, ConflictsInto: a.conflictsInto,
 		Finish:     a.finishSnap(),
 		EntryCount: len(a.Entries), Reply: a.replied.text, replied: a.replied, Steps: lastSteps(a.Entries),
 		Unseen: unseenSince(a.Entries, a.Meta.Seen), Latest: latestOutputOf(a.Entries),
@@ -1808,9 +1810,13 @@ func (a *Agent) refreshBranch() {
 	meta := a.Meta
 	a.mu.Unlock()
 	conflicts, _ := mergeConflicts(meta)
+	into := ""
+	if len(conflicts) > 0 {
+		into, _ = opsOn(on).Branch(meta.Repo)
+	}
 	a.mu.Lock()
-	same := a.Branch == b && slices.Equal(a.conflicts, conflicts)
-	a.Branch, a.conflicts = b, conflicts
+	same := a.Branch == b && slices.Equal(a.conflicts, conflicts) && a.conflictsInto == into
+	a.Branch, a.conflicts, a.conflictsInto = b, conflicts, into
 	a.mu.Unlock()
 	if !same {
 		a.changed()
