@@ -252,8 +252,11 @@ func newBarPicker(v *View) *barPicker {
 	p.panel = caution.Panel().Dock("bottom").Height(0).Bg("$panel").Clips().Kids(
 		caution.Panel().Height(1).Bg("$edgeSoft").Anchor(caution.A{Left: px(0), Right: px(0), Top: px(0)}),
 		caution.Scroll().NoFade().Anchor(fill()).Kids(p.list))
-	v.cmd.NavKeys(false).OnNav(p.nav).OnDismiss(func() { p.show(nil) }).OnTab(p.tab)
 	return p
+}
+
+func (p *barPicker) wire() {
+	p.v.cmd.NavKeys(false).OnNav(p.nav).OnDismiss(func() { p.show(nil) }).OnTab(p.tab)
 }
 
 func (p *barPicker) input(value string) {

@@ -116,7 +116,7 @@ func (v *View) leaveHyprfocus() {
 }
 
 func (v *View) restoreChrome() {
-	v.hypr.layer.Remove()
+	layer := v.hypr.layer
 	v.hypr = hyprfocus{}
 	v.setChromeHidden(false)
 	v.applyLead()
@@ -125,6 +125,7 @@ func (v *View) restoreChrome() {
 		v.focus.measureHead()
 		v.focus.refocusComposer()
 	}
+	layer.Remove()
 	v.fitDialog()
 }
 

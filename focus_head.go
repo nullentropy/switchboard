@@ -20,6 +20,11 @@ func propW(n caution.Node) float64 {
 	return w
 }
 
+func propH(n caution.Node) float64 {
+	h, _ := n.Prop("height").(float64)
+	return h
+}
+
 func stackGap(n *caution.StackNode) float64 {
 	if g, ok := n.Prop("gap").(float64); ok {
 		return g

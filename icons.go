@@ -70,6 +70,7 @@ const (
 	icFilter   = "\ue460"
 	icCopy     = "\ue09e"
 	icExpand   = "\ue113"
+	icCollapse = "\ue11b"
 	icRocket   = "\ue286"
 	icOverlap  = "\ue31f"
 

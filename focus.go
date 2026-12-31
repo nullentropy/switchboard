@@ -56,6 +56,8 @@ type focusView struct {
 	activity, clock       *caution.LabelNode
 	bar                   *caution.ShaderNode
 	composer              *caution.TextAreaNode
+	kept                  bool
+	compose               *caution.PanelNode
 	feed, more            *caution.StackNode
 	note                  *caution.LabelNode
 	noteBar               *caution.PanelNode
@@ -63,6 +65,7 @@ type focusView struct {
 	finishCLI             string
 	op                    *opSlot
 	tray                  *tray
+	pop                   *popEditor
 	flags                 *flagRow
 	flagList              []tileFlag
 	chg                   *changesPane
@@ -194,10 +197,12 @@ func (v *View) showFocus(a *Agent) bool {
 		v.focus.keepDraft()
 		v.focus.web.stop()
 		v.focus.depart()
+		v.focus.release()
 		v.focus.node.Remove()
 		v.dropLeadRows(v.focus)
 		v.focus = nil
 	}
+	v.cmdPop.collapse()
 	v.closeDialog()
 	v.setCompact(true)
 	f := &focusView{v: v, a: a, state: -1, newAt: -1, archived: v.hub.isArchived(a)}
@@ -212,7 +217,12 @@ func (v *View) showFocus(a *Agent) bool {
 	if v.shell.Parent() == nil {
 		v.body.Add(v.shell)
 	}
-	caretToEnd(f.composer)
+	if !f.archived {
+		f.compose.Insert(0, f.composer)
+	}
+	if !f.kept {
+		caretToEnd(f.composer)
+	}
 	v.layoutRail()
 	f.arrive()
 	f.update(a.Snapshot())
@@ -236,6 +246,7 @@ func (v *View) closeFocus() {
 	back := v.focus.archived
 	found := v.srch.from == v.focus.a
 	v.srch.from = nil
+	v.focus.release()
 	v.focus.node.Remove()
 	v.shell.Remove()
 	v.dropLeadRows(v.focus)
@@ -419,7 +430,8 @@ func (f *focusView) build() {
 			hints([][2]string{{"Esc", "leave the message box"}, {"J K", "switch"}, {"Esc Esc", "all sessions"}}), f.clock))
 
 	draft := f.v.hub.Draft(a)
-	f.composer = caution.TextArea(draft.Text).Placeholder(f.hint()).Rows(2).MaxRows(4).EnterSends().
+	f.composer, f.kept = f.v.composerFor(a, draft.Text)
+	f.composer.Placeholder(f.hint()).Rows(2).MaxRows(4).EnterSends().
 		Anchor(caution.A{Left: px(20), Right: px(120), Top: px(14), Bottom: px(14)})
 	f.mention = newMentions(f)
 	f.composer.OnInput(func(s string) {
@@ -430,18 +442,25 @@ func (f *focusView) build() {
 	f.composer.OnTab(f.mention.tab)
 	f.composer.OnSubmit(f.submit)
 	f.composer.OnLargePaste(f.v.largePaste(a))
-	f.tray = newTray(f.v, "$panel")
-	f.tray.imgs = draft.Images
-	f.tray.draw()
+	if a == f.v.hub.Dispatcher {
+		f.tray = f.v.cmdTray
+		f.tray.box.Bg("$panel")
+	} else {
+		f.tray = newTray(f.v, "$panel")
+		f.tray.imgs = draft.Images
+		f.tray.draw()
+	}
 	f.tray.onChange = f.keepDraft
 	f.note = caution.Label("").FontSize(12).Color("$stNeed").Anchor(caution.A{Left: px(24), Right: px(24), CenterY: px(0)})
 	f.noteBar = caution.Panel().Dock("bottom").Height(0).Bg("$panel").Clips().Kids(f.note)
+	f.pop = newPopEditor(f.v, f.composer)
 	compose := caution.Panel().Dock("bottom").Height(81).Bg("$panel").Kids(
-		f.composer,
+		f.pop.btn.Anchor(caution.A{Right: px(20 + 84 - popBtn), Top: px(14)}),
 		caution.Button("Send").Primary().Width(84).Anchor(caution.A{Right: px(20), Bottom: px(14)}).
 			OnClick(func() { f.send(valueOf(f.composer)) }),
 	)
 	f.composer.OnHeight(func(h float64) { compose.Height(h + 28) })
+	f.compose = compose
 	if f.archived {
 		compose = caution.Panel().Dock("bottom").Height(56).Bg("$panel").Kids(
 			caution.Label("This session is archived. Restore it to send it a message.").FontSize(13).Color("$inkDim").
@@ -465,6 +484,9 @@ func (f *focusView) build() {
 		f.scroll,
 	)
 	f.node = caution.Panel().Bg("$bg").Anchor(fill()).Kids(dock)
+	f.pop.box, f.pop.parts, f.pop.dock, f.pop.host, f.pop.pane = compose, []caution.Node{f.tray.box, f.mention.panel, f.noteBar}, dock, f.node, f.node
+	f.pop.top = propH(f.head.top) + 1
+	f.pop.foot = func() float64 { return propH(f.statusBar) + 1 }
 }
 
 func (f *focusView) headEnds() []caution.Node {
@@ -495,16 +517,32 @@ func (f *focusView) headEnds() []caution.Node {
 }
 
 func (f *focusView) keepDraft() {
-	if f.archived {
+	if f.archived || f.editing != 0 {
 		return
 	}
-	if f.editing == 0 {
-		f.v.hub.SetDraft(f.a, Draft{Text: valueOf(f.composer), Images: f.tray.imgs})
+	if f.a == f.v.hub.Dispatcher {
+		f.v.keepBarDraft()
+		return
 	}
+	f.v.hub.SetDraft(f.a, Draft{Text: valueOf(f.composer), Images: f.tray.imgs})
 }
 
 func (f *focusView) restoreDraft() {
+	if f.a == f.v.hub.Dispatcher {
+		f.composer.SetValueNow(f.v.hub.BarDraft().Text)
+		return
+	}
 	f.composer.SetValueNow(f.v.hub.Draft(f.a).Text)
+}
+
+func (f *focusView) release() {
+	f.pop.collapse()
+	switch {
+	case f.a == f.v.hub.Dispatcher:
+		f.v.dockBar()
+	case f.v.boxes[f.a] == f.composer:
+		f.v.park.Add(f.composer)
+	}
 }
 
 func (f *focusView) submit(s string) {
@@ -516,6 +554,7 @@ func (f *focusView) submit(s string) {
 
 func (f *focusView) send(text string) {
 	if f.editing != 0 {
+		f.pop.collapse()
 		f.saveEdit(text)
 		return
 	}
@@ -523,6 +562,7 @@ func (f *focusView) send(text string) {
 		return
 	}
 	f.composer.ClearValue()
+	f.pop.collapse()
 	f.mention.input("")
 	f.keepDraft()
 	if w := strings.Fields(text); len(w) > 0 && w[0] == "/clear" && f.a != f.v.hub.Dispatcher {
