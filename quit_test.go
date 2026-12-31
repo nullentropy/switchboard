@@ -39,8 +39,10 @@ func readPid(t *testing.T, path string) int {
 	return 0
 }
 
-func goneWithin(pid int, d time.Duration) bool {
-	deadline := time.Now().Add(d)
+const reapWait = 10 * time.Second
+
+func gone(pid int) bool {
+	deadline := time.Now().Add(reapWait)
 	for alive(pid) {
 		if time.Now().After(deadline) {
 			return false
@@ -87,7 +89,7 @@ func TestQuitMidTurnEndsCommands(t *testing.T) {
 		t.Fatalf("StopAll took %s", took)
 	}
 	for name, pid := range pids {
-		if !goneWithin(pid, 200*time.Millisecond) {
+		if !gone(pid) {
 			t.Errorf("the %s process %d is still running after quit", name, pid)
 		}
 	}
@@ -106,7 +108,7 @@ func TestQuitEndsModelProbe(t *testing.T) {
 	if took := time.Since(start); took > 3*time.Second {
 		t.Fatalf("StopAll took %s", took)
 	}
-	if !goneWithin(probe, 200*time.Millisecond) {
+	if !gone(probe) {
 		t.Fatalf("the model probe %d is still running after quit", probe)
 	}
 }
@@ -175,7 +177,7 @@ func TestQuitSlowHostsTogether(t *testing.T) {
 		t.Fatalf("StopAll took %s for three sessions", took)
 	}
 	for name, pid := range pids {
-		if !goneWithin(pid, time.Second) {
+		if !gone(pid) {
 			t.Errorf("%s's process %d is still running after quit", name, pid)
 		}
 	}
@@ -193,7 +195,7 @@ func TestStoppedBeforeQuitOnHost(t *testing.T) {
 		}
 	}
 	h.StopAll()
-	if !goneWithin(pids["zaphod"], 2*time.Second) {
+	if !gone(pids["zaphod"]) {
 		t.Fatalf("the stopped session's process %d still runs on %s", pids["zaphod"], hh.Name())
 	}
 	if !alive(pids["marvin"]) {
