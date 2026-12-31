@@ -442,7 +442,7 @@ func (f *focusView) build() {
 	f.composer.OnTab(f.mention.tab)
 	f.composer.OnSubmit(f.submit)
 	f.composer.OnLargePaste(f.v.largePaste(a))
-	if a == f.v.hub.Dispatcher {
+	if f.sharesBar() {
 		f.tray = f.v.cmdTray
 		f.tray.box.Bg("$panel")
 	} else {
@@ -520,7 +520,7 @@ func (f *focusView) keepDraft() {
 	if f.archived || f.editing != 0 {
 		return
 	}
-	if f.a == f.v.hub.Dispatcher {
+	if f.sharesBar() {
 		f.v.keepBarDraft()
 		return
 	}
@@ -528,20 +528,24 @@ func (f *focusView) keepDraft() {
 }
 
 func (f *focusView) restoreDraft() {
-	if f.a == f.v.hub.Dispatcher {
+	if f.sharesBar() {
 		f.composer.SetValueNow(f.v.hub.BarDraft().Text)
 		return
 	}
 	f.composer.SetValueNow(f.v.hub.Draft(f.a).Text)
 }
 
+func (f *focusView) sharesBar() bool {
+	return f.composer != nil && f.composer == f.v.cmd
+}
+
 func (f *focusView) release() {
 	f.pop.collapse()
 	switch {
-	case f.a == f.v.hub.Dispatcher:
+	case f.sharesBar():
 		f.v.dockBar()
 	case f.v.boxes[f.a] == f.composer:
-		f.v.park.Add(f.composer)
+		f.v.parked().Add(f.composer)
 	}
 }
 

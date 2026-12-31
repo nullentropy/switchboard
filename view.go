@@ -435,8 +435,6 @@ func (v *View) build() *caution.PanelNode {
 	v.overlay = caution.Panel().Anchor(fill())
 	v.body = caution.Panel().Bg("$bg").Kids(v.backdrop, v.area)
 	v.cmdPop.host = v.body
-	v.park = caution.Panel().Hidden(true)
-	v.body.Add(v.park)
 	v.applyLook(v.set)
 
 	for _, a := range v.hub.Agents() {
@@ -676,7 +674,7 @@ func (v *View) dockBar() {
 }
 
 func (v *View) composerFor(a *Agent, text string) (*caution.TextAreaNode, bool) {
-	if a == v.hub.Dispatcher {
+	if a == v.hub.Dispatcher && v.cmd != nil {
 		return v.cmd, true
 	}
 	if ta := v.boxes[a]; ta != nil {
@@ -1591,4 +1589,12 @@ func (v *View) hostsChanged() {
 	for _, a := range v.hub.Agents() {
 		v.agentChanged(a)
 	}
+}
+
+func (v *View) parked() *caution.PanelNode {
+	if v.park == nil {
+		v.park = caution.Panel().Hidden(true)
+		v.body.Add(v.park)
+	}
+	return v.park
 }

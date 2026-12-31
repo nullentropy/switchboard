@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.41.1
+
+- Added popout input editor
+- Little fixes
+
 ## 0.41.0
 
 - Some UI tweaks and fixes
