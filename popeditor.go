@@ -54,8 +54,8 @@ func (p *popEditor) expand() {
 	if p.open() || p.dock == nil || p.host == nil || p.v.s == nil {
 		return
 	}
-	if p.v.pop != nil {
-		p.v.pop.collapse()
+	if p.v.popped != nil {
+		p.v.popped.collapse()
 	}
 	p.saved = kidsOf(p.dock)
 	p.box.Dock(caution.DockFill)
@@ -66,7 +66,7 @@ func (p *popEditor) expand() {
 	setKids(inner, append(slices.Clone(p.parts), p.box))
 	p.glyph.SetText(icCollapse)
 	p.btn.Tip("Collapse the message box (Esc)")
-	p.v.pop = p
+	p.v.popped = p
 	p.place()
 	p.ta.Focus()
 }
@@ -106,8 +106,8 @@ func (p *popEditor) collapse() {
 	}
 	p.glyph.SetText(icExpand)
 	p.btn.Tip("Expand the message box")
-	if p.v.pop == p {
-		p.v.pop = nil
+	if p.v.popped == p {
+		p.v.popped = nil
 	}
 	p.ta.Focus()
 }

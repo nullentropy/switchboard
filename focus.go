@@ -56,8 +56,8 @@ type focusView struct {
 	activity, clock       *caution.LabelNode
 	bar                   *caution.ShaderNode
 	composer              *caution.TextAreaNode
-	kept                  bool
-	compose               *caution.PanelNode
+	reused                bool
+	composeBar            *caution.PanelNode
 	feed, more            *caution.StackNode
 	note                  *caution.LabelNode
 	noteBar               *caution.PanelNode
@@ -218,9 +218,9 @@ func (v *View) showFocus(a *Agent) bool {
 		v.body.Add(v.shell)
 	}
 	if !f.archived {
-		f.compose.Insert(0, f.composer)
+		f.composeBar.Insert(0, f.composer)
 	}
-	if !f.kept {
+	if !f.reused {
 		caretToEnd(f.composer)
 	}
 	v.layoutRail()
@@ -430,7 +430,7 @@ func (f *focusView) build() {
 			hints([][2]string{{"Esc", "leave the message box"}, {"J K", "switch"}, {"Esc Esc", "all sessions"}}), f.clock))
 
 	draft := f.v.hub.Draft(a)
-	f.composer, f.kept = f.v.composerFor(a, draft.Text)
+	f.composer, f.reused = f.v.composerFor(a, draft.Text)
 	f.composer.Placeholder(f.hint()).Rows(2).MaxRows(4).EnterSends().
 		Anchor(caution.A{Left: px(20), Right: px(120), Top: px(14), Bottom: px(14)})
 	f.mention = newMentions(f)
@@ -460,7 +460,7 @@ func (f *focusView) build() {
 			OnClick(func() { f.send(valueOf(f.composer)) }),
 	)
 	f.composer.OnHeight(func(h float64) { compose.Height(h + 28) })
-	f.compose = compose
+	f.composeBar = compose
 	if f.archived {
 		compose = caution.Panel().Dock("bottom").Height(56).Bg("$panel").Kids(
 			caution.Label("This session is archived. Restore it to send it a message.").FontSize(13).Color("$inkDim").

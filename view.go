@@ -78,7 +78,7 @@ type View struct {
 	barRow                *caution.StackNode
 	boxes                 map[*Agent]*caution.TextAreaNode
 	park                  *caution.PanelNode
-	pop                   *popEditor
+	popped                *popEditor
 	barH                  float64
 	cmdTray               *tray
 	tiles                 map[*Agent]*tile
@@ -487,7 +487,7 @@ func (v *View) resized(w, h float64) {
 		v.settings.fit()
 	}
 	v.fitConsole(w, h)
-	v.pop.place()
+	v.popped.place()
 	if v.goals.NumKids() > 0 {
 		v.layoutGoals()
 	}
