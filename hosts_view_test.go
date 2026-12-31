@@ -19,13 +19,13 @@ func TestHostScreensShowSessions(t *testing.T) {
 		s.SettingsTab = "Hosts"
 	})
 	r.do(r.v.openSettings)
-	texts := strings.Join(nodeTexts(r.v.settings.paneBox), "\n")
+	texts := strings.Join(r.settingsTexts(), "\n")
 	for _, want := range []string{"buildbox", "ssh me@buildbox, with the helper", "Add host", "Cloud hand off"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("Hosts tab lacks %q", want)
 		}
 	}
-	if slices.Contains(nodeTexts(r.v.settings.paneBox), "Save") {
+	if slices.Contains(r.settingsTexts(), "Save") {
 		t.Error("the Hosts tab has a Save button, though its settings save as they change")
 	}
 	r.do(func() { r.v.editHost(r.v.hub.Settings().Hosts[0], false) })

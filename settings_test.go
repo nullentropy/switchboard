@@ -11,6 +11,12 @@ func (r *openRig) do(fn func()) {
 	r.w.Settle()
 }
 
+func (r *openRig) settingsTexts() []string {
+	var out []string
+	r.do(func() { out = nodeTexts(r.v.settings.paneBox) })
+	return out
+}
+
 func nodeTexts(n caution.Node) []string {
 	var out []string
 	for _, k := range []string{"text", "label", "title"} {
