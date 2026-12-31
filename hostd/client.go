@@ -2,7 +2,6 @@ package hostd
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -13,7 +12,6 @@ import (
 	"io/fs"
 	"log"
 	"maps"
-	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -607,8 +605,6 @@ func (h *Host) openRelay(ctx context.Context, c *client, port int) (int, error) 
 	return at, nil
 }
 
-var relayClient = &http.Client{Timeout: 5 * time.Minute}
-
 func (h *Host) relayed(m Msg) {
 	var req HTTPReq
 	if json.Unmarshal(m.Args, &req) != nil {
@@ -617,23 +613,12 @@ func (h *Host) relayed(m Msg) {
 	h.mu.Lock()
 	port := h.relayTo
 	h.mu.Unlock()
-	res := HTTPRes{Status: http.StatusBadGateway}
+	res := HTTPRes{Status: 502}
 	if target, err := relayURL(port, req.Path); err != nil {
-		res = HTTPRes{Status: http.StatusBadRequest}
+		res = HTTPRes{Status: 400}
 	} else if port != 0 {
-		r, err := http.NewRequest(req.Method, target, bytes.NewReader(req.Body))
-		if err == nil {
-			if req.Type != "" {
-				r.Header.Set("Content-Type", req.Type)
-			}
-			if req.Accept != "" {
-				r.Header.Set("Accept", req.Accept)
-			}
-			if resp, err := relayClient.Do(r); err == nil {
-				body, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
-				resp.Body.Close()
-				res = HTTPRes{Status: resp.StatusCode, Type: resp.Header.Get("Content-Type"), Body: body}
-			}
+		if r, err := relayDo(target, req); err == nil {
+			res = r
 		}
 	}
 	args, _ := json.Marshal(res)

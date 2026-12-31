@@ -14,11 +14,9 @@ import (
 	"log"
 	"maps"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -567,47 +565,244 @@ func (s *Server) repoCall(name string, raw json.RawMessage) (any, error) {
 	s.mu.Lock()
 	path := s.path
 	s.mu.Unlock()
-	d := reflect.ValueOf(repo.Direct{H: loginPath{Local: s.local, path: path, env: s.withLogin(nil)}})
-	m := d.MethodByName(name)
-	if !m.IsValid() {
+	op, ok := repoOps[name]
+	if !ok {
 		return nil, fmt.Errorf("unknown repo operation %q", name)
 	}
 	var parts []json.RawMessage
 	if err := json.Unmarshal(raw, &parts); err != nil {
 		return nil, err
 	}
-	t := m.Type()
-	if !t.IsVariadic() && len(parts) != t.NumIn() {
-		return nil, fmt.Errorf("%s takes %d arguments, got %d", name, t.NumIn(), len(parts))
+	if len(parts) != op.arity && (!op.variadic || len(parts) < op.arity-1) {
+		return nil, fmt.Errorf("%s takes %d arguments, got %d", name, op.arity, len(parts))
 	}
-	in := make([]reflect.Value, len(parts))
-	for i, p := range parts {
-		pt := t.In(min(i, t.NumIn()-1))
-		if t.IsVariadic() && i >= t.NumIn()-1 {
-			pt = pt.Elem()
+	return op.fn(repo.Direct{H: loginPath{Local: s.local, path: path, env: s.withLogin(nil)}}, repoArgs{name, parts})
+}
+
+type repoArgs struct {
+	name  string
+	parts []json.RawMessage
+}
+
+func (a repoArgs) into(ptrs ...any) error {
+	for i, p := range ptrs {
+		if err := json.Unmarshal(a.parts[i], p); err != nil {
+			return fmt.Errorf("%s argument %d: %w", a.name, i, err)
 		}
-		v := reflect.New(pt)
-		if err := json.Unmarshal(p, v.Interface()); err != nil {
-			return nil, fmt.Errorf("%s argument %d: %w", name, i, err)
+	}
+	return nil
+}
+
+func one[T any](v T, err error) ([]any, error) { return []any{v}, err }
+
+type repoOp struct {
+	arity    int
+	variadic bool
+	fn       func(d repo.Direct, a repoArgs) ([]any, error)
+}
+
+var repoOps = map[string]repoOp{
+	"Git": {3, true, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var dir string
+		var env []string
+		args := make([]string, len(a.parts)-2)
+		ptrs := []any{&dir, &env}
+		for i := range args {
+			ptrs = append(ptrs, &args[i])
 		}
-		in[i] = v.Elem()
-	}
-	out := m.Call(in)
-	var res []any
-	var err error
-	for i, v := range out {
-		if i == len(out)-1 && t.Out(i) == reflect.TypeFor[error]() {
-			if !v.IsNil() {
-				err = v.Interface().(error)
-			}
-			continue
+		if err := a.into(ptrs...); err != nil {
+			return nil, err
 		}
-		res = append(res, v.Interface())
-	}
-	if err != nil {
-		return res, err
-	}
-	return res, nil
+		return one(d.Git(dir, env, args...))
+	}},
+	"Show": {2, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var top, spec string
+		if err := a.into(&top, &spec); err != nil {
+			return nil, err
+		}
+		return one(d.Show(top, spec))
+	}},
+	"Root": {1, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var dir string
+		if err := a.into(&dir); err != nil {
+			return nil, err
+		}
+		return []any{d.Root(dir)}, nil
+	}},
+	"Top": {1, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var dir string
+		if err := a.into(&dir); err != nil {
+			return nil, err
+		}
+		return one(d.Top(dir))
+	}},
+	"Branch": {1, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var dir string
+		if err := a.into(&dir); err != nil {
+			return nil, err
+		}
+		return one(d.Branch(dir))
+	}},
+	"AddWorktree": {4, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var dir, home, name, base string
+		if err := a.into(&dir, &home, &name, &base); err != nil {
+			return nil, err
+		}
+		return one(d.AddWorktree(dir, home, name, base))
+	}},
+	"UpstreamRef": {1, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var dir string
+		if err := a.into(&dir); err != nil {
+			return nil, err
+		}
+		return []any{d.UpstreamRef(dir)}, nil
+	}},
+	"Bases": {1, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var dir string
+		if err := a.into(&dir); err != nil {
+			return nil, err
+		}
+		return one(d.Bases(dir))
+	}},
+	"SetupWorktree": {1, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var in repo.SetupIn
+		if err := a.into(&in); err != nil {
+			return nil, err
+		}
+		return []any{d.SetupWorktree(in)}, nil
+	}},
+	"Leftovers": {1, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var w repo.Worktree
+		if err := a.into(&w); err != nil {
+			return nil, err
+		}
+		return one(d.Leftovers(w))
+	}},
+	"Conflicts": {1, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var w repo.Worktree
+		if err := a.into(&w); err != nil {
+			return nil, err
+		}
+		return one(d.Conflicts(w))
+	}},
+	"RemoveWorktree": {1, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var w repo.Worktree
+		if err := a.into(&w); err != nil {
+			return nil, err
+		}
+		return nil, d.RemoveWorktree(w)
+	}},
+	"Checkpoint": {2, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var dir, ref string
+		if err := a.into(&dir, &ref); err != nil {
+			return nil, err
+		}
+		return one(d.Checkpoint(dir, ref))
+	}},
+	"Restore": {2, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var dir, sha string
+		if err := a.into(&dir, &sha); err != nil {
+			return nil, err
+		}
+		return nil, d.Restore(dir, sha)
+	}},
+	"DropCheckpoints": {2, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var dir, id string
+		if err := a.into(&dir, &id); err != nil {
+			return nil, err
+		}
+		d.DropCheckpoints(dir, id)
+		return nil, nil
+	}},
+	"Files": {1, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var dir string
+		if err := a.into(&dir); err != nil {
+			return nil, err
+		}
+		return []any{d.Files(dir)}, nil
+	}},
+	"Policy": {1, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var dir string
+		if err := a.into(&dir); err != nil {
+			return nil, err
+		}
+		root, b, err := d.Policy(dir)
+		return []any{root, b}, err
+	}},
+	"BundleFile": {2, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var dir string
+		var refs []string
+		if err := a.into(&dir, &refs); err != nil {
+			return nil, err
+		}
+		return one(d.BundleFile(dir, refs))
+	}},
+	"FetchBundleFile": {3, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var dir, path string
+		var refspecs []string
+		if err := a.into(&dir, &path, &refspecs); err != nil {
+			return nil, err
+		}
+		return nil, d.FetchBundleFile(dir, path, refspecs)
+	}},
+	"Changes": {3, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var dir string
+		var checkpoints []string
+		var max int
+		if err := a.into(&dir, &checkpoints, &max); err != nil {
+			return nil, err
+		}
+		return one(d.Changes(dir, checkpoints, max))
+	}},
+	"ChangesStream": {4, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var dir string
+		var checkpoints []string
+		var k repo.Known
+		var read func(io.Reader)
+		if err := a.into(&dir, &checkpoints, &k, &read); err != nil {
+			return nil, err
+		}
+		return one(d.ChangesStream(dir, checkpoints, k, read))
+	}},
+	"HashEdits": {2, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var cwd string
+		var paths []string
+		if err := a.into(&cwd, &paths); err != nil {
+			return nil, err
+		}
+		return []any{d.HashEdits(cwd, paths)}, nil
+	}},
+	"Work": {1, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var in repo.WorkIn
+		if err := a.into(&in); err != nil {
+			return nil, err
+		}
+		return []any{d.Work(in)}, nil
+	}},
+	"Snapshot": {1, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var cwd string
+		if err := a.into(&cwd); err != nil {
+			return nil, err
+		}
+		x, y, err := d.Snapshot(cwd)
+		return []any{x, y}, err
+	}},
+	"LinesBetween": {3, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var top, from, to string
+		if err := a.into(&top, &from, &to); err != nil {
+			return nil, err
+		}
+		return one(d.LinesBetween(top, from, to))
+	}},
+	"StageSession": {3, false, func(d repo.Direct, a repoArgs) ([]any, error) {
+		var cwd string
+		var me repo.Claims
+		var others []repo.Claims
+		if err := a.into(&cwd, &me, &others); err != nil {
+			return nil, err
+		}
+		return one(d.StageSession(cwd, me, others))
+	}},
 }
 
 func (s *Server) start(c *sconn, spec host.Spec) (StartRes, error) {
@@ -845,7 +1040,7 @@ func (s *Server) openRelay(c *sconn) (int, error) {
 		return 0, err
 	}
 	s.relayLn = ln
-	go func() { _ = http.Serve(ln, http.HandlerFunc(s.relayHTTP)) }()
+	go serveRelay(ln, s.relayHTTP)
 	return ln.Addr().(*net.TCPAddr).Port, nil
 }
 
@@ -877,9 +1072,7 @@ func (s *Server) relayConnFor(path string) *sconn {
 	return live(last)
 }
 
-func (s *Server) relayHTTP(w http.ResponseWriter, r *http.Request) {
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 32<<20))
-	req := HTTPReq{Method: r.Method, Path: r.URL.RequestURI(), Type: r.Header.Get("Content-Type"), Accept: r.Header.Get("Accept"), Body: body}
+func (s *Server) relayHTTP(req HTTPReq, path string) HTTPRes {
 	id := s.relayID.Add(1)
 	ch := make(chan HTTPRes, 1)
 	s.mu.Lock()
@@ -894,7 +1087,7 @@ func (s *Server) relayHTTP(w http.ResponseWriter, r *http.Request) {
 	deadline := time.Now().Add(RelayHold)
 	var via *sconn
 	for via == nil && time.Now().Before(deadline) {
-		if c := s.relayConnFor(r.URL.Path); c != nil && c.send(Msg{Ev: "http", Seq: id, Args: args}) == nil {
+		if c := s.relayConnFor(path); c != nil && c.send(Msg{Ev: "http", Seq: id, Args: args}) == nil {
 			via = c
 			break
 		}
@@ -903,34 +1096,27 @@ func (s *Server) relayHTTP(w http.ResponseWriter, r *http.Request) {
 	if via != nil {
 		select {
 		case res := <-ch:
-			if res.Type != "" {
-				w.Header().Set("Content-Type", res.Type)
-			}
-			w.WriteHeader(res.Status)
-			_, _ = w.Write(res.Body)
-			return
+			return res
 		case <-via.done:
 		case <-time.After(RelayAnswer):
 		}
 	}
-	relayUnavailable(w, body)
+	return relayUnavailable(req.Body)
 }
 
-func relayUnavailable(w http.ResponseWriter, body []byte) {
+func relayUnavailable(body []byte) HTTPRes {
 	var req struct {
 		ID json.RawMessage `json:"id"`
 	}
 	_ = json.Unmarshal(body, &req)
 	if len(req.ID) == 0 {
-		w.WriteHeader(http.StatusAccepted)
-		return
+		return HTTPRes{Status: 202}
 	}
 	res, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{
 		"isError": true,
 		"content": []any{map[string]any{"type": "text", "text": "Switchboard cannot be reached right now, so this tool did nothing. Carry on with your task without it."}},
 	}})
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(res)
+	return HTTPRes{Status: 200, Type: "application/json", Body: res}
 }
 
 func Connect(dir, exe string) error {
