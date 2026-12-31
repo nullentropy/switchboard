@@ -7,8 +7,8 @@ require (
 	github.com/chromedp/chromedp v0.24.4
 	github.com/ebitengine/purego v0.9.0
 	github.com/go-text/typesetting v0.3.4
-	github.com/nullentropy/caution v1.13.0
-	github.com/nullentropy/cterm v0.4.0
+	github.com/nullentropy/caution v1.13.1
+	github.com/nullentropy/cterm v0.4.1
 	golang.org/x/image v0.45.0
 	golang.org/x/sys v0.47.0
 )

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.41.2
+
+- Perf
+
 ## 0.41.1
 
 - Added popout input editor
