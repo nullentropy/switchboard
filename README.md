@@ -367,3 +367,7 @@ see Hosts.
 On a host, worktrees are under `<data folder>/switchboard/worktrees`, where
 the data folder is `~/.local/share` on Linux and
 `~/Library/Application Support` on macOS.
+
+## Community rust port
+
+https://github.com/ashayas/switchboard
