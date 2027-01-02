@@ -229,6 +229,7 @@ type Agent struct {
 	ctxUsed, ctxWindow int
 	replaying          bool
 	historyDue         bool
+	codexPreview       *codexPreview
 	replayEnded        bool
 	lastAt             time.Time
 	station            string
@@ -560,6 +561,7 @@ func (a *Agent) queued() []Queued {
 
 func (a *Agent) ClearConversation() {
 	a.Entries = nil
+	a.codexPreview = nil
 	a.historyDue = false
 	a.toolIdx = map[string]int{}
 	a.widgets = nil

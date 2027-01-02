@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"runtime"
 	"slices"
@@ -60,11 +61,49 @@ func (h *Hub) restoreDispatcher() {
 	}
 	switch {
 	case !m.Launched:
+	case m.Host == "" && m.Provider == "codex" && m.Thread != "":
+		preview := &codexPreview{id: m.ID, thread: m.Thread, account: m.Account, home: codexHome(h, m)}
+		d.codexPreview = preview
+		h.loading.Go(func() {
+			f, err := openCodexRollout(preview.home, preview.thread)
+			if err != nil {
+				return
+			}
+			defer f.Close()
+			d.loadCodexPreview(preview, m, f)
+		})
 	case m.Host == "":
 		_, d.historyDue = d.drv.(driver.Claude)
 	default:
 		h.queueOnHost(m.Host, func() { h.lateHistory(d) })
 	}
+}
+
+type codexPreview struct {
+	id, thread, account, home string
+	prefixLen                 int
+}
+
+func (p *codexPreview) matches(d *Agent) bool {
+	m := d.Meta
+	return d.Dispatcher() && m.Launched && m.Host == "" && m.Provider == "codex" &&
+		m.ID == p.id && m.Thread == p.thread && m.Account == p.account && codexHome(d.hub, m) == p.home
+}
+
+func (d *Agent) loadCodexPreview(p *codexPreview, m Meta, r io.Reader) {
+	preview := newAgent(nil, m)
+	preview.drv.(*driver.Codex).ReplayRollout(preview, r)
+	if len(preview.Entries) == 0 {
+		return
+	}
+	d.Event(func() bool {
+		if d.codexPreview != p || !p.matches(d) || len(d.Entries) != 0 || d.busy() || d.p != nil {
+			return false
+		}
+		d.Entries = preview.Entries
+		p.prefixLen = len(d.Entries)
+		return true
+	})
 }
 
 func (d *Agent) useDispatcherProvider(p string) bool {

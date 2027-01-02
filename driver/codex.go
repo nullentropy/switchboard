@@ -156,8 +156,7 @@ func (d *Codex) Launch(s Session) (*Proc, error) {
 	s.Lock()
 	s.SetThread(res.Thread.ID)
 	s.SetEffortSeen(res.Effort)
-	if s.EntryCount() <= 1 && len(res.Thread.Turns) > 0 {
-		restore := s.Stash()
+	if restore := s.StashCodex(len(res.Thread.Turns) > 0); restore != nil {
 		s.SetReplaying(true)
 		for _, t := range res.Thread.Turns {
 			for _, it := range t.Items {

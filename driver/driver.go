@@ -44,7 +44,7 @@ type Session interface {
 	Replaying() bool
 	SetReplaying(on bool)
 	LiveReplay() bool
-	EntryCount() int
+	StashCodex(hasTurns bool) func()
 	Stash() func()
 	ForgetTools()
 

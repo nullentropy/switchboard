@@ -331,7 +331,11 @@ func codexRollout(h *Hub, m Meta) (io.ReadCloser, error) {
 	if m.Host != "" {
 		return nil, errors.New("codex sessions on hosts are not read back")
 	}
-	file := driver.CodexRollout(codexHome(h, m), m.Thread)
+	return openCodexRollout(codexHome(h, m), m.Thread)
+}
+
+func openCodexRollout(home, thread string) (io.ReadCloser, error) {
+	file := driver.CodexRollout(home, thread)
 	if file == "" {
 		return nil, os.ErrNotExist
 	}

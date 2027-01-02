@@ -41,7 +41,33 @@ func (a *Agent) SetReplaying(on bool) { a.replaying = on }
 
 func (a *Agent) LiveReplay() bool { return a.liveReplay }
 
-func (a *Agent) EntryCount() int { return len(a.Entries) }
+func (a *Agent) StashCodex(hasTurns bool) func() {
+	p := a.codexPreview
+	a.codexPreview = nil
+	if !hasTurns {
+		return nil
+	}
+	if p == nil {
+		if len(a.Entries) > 1 {
+			return nil
+		}
+		return a.Stash()
+	}
+	if !p.matches(a) || p.prefixLen > len(a.Entries) {
+		return nil
+	}
+	cur := a.Entries
+	a.Entries = nil
+	return func() {
+		if len(a.Entries) == 0 {
+			a.Entries = cur
+		} else {
+			a.Entries = append(a.Entries, cur[p.prefixLen:]...)
+			a.cleared++
+		}
+		a.ForgetTools()
+	}
+}
 
 func (a *Agent) Stash() func() {
 	cur := a.Entries
