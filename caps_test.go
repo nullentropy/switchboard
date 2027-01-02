@@ -46,7 +46,7 @@ func TestDispatcherWaitsForCapSlot(t *testing.T) {
 	ford.State = Done
 	ford.mu.Unlock()
 	ford.changed()
-	s := waitFor(t, arthur, "the held session to start", func(s Snapshot) bool { return !s.Meta.Held && s.State != Ended })
+	s := waitFor(t, arthur, "the held session to start", func(s Snapshot) bool { return !s.Meta.Held && s.State == NeedsYou })
 	if len(s.Entries) == 0 || s.Entries[0].Text != "Find the Restaurant at the End of the Universe" {
 		t.Fatalf("the released session started with %+v", s.Entries)
 	}
