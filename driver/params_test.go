@@ -27,7 +27,7 @@ func TestCodexGeminiGetToolServer(t *testing.T) {
 
 func TestReadOnlyCannotWrite(t *testing.T) {
 	m := Config{ID: "talk", Cwd: "/heart-of-gold", Mode: "plan", ReadOnly: true}
-	if params := codexStartParams(nil, m, ""); params["approvalPolicy"] != "never" || params["sandbox"] != "read-only" {
+	if params := codexStartParams(nil, m, ""); params["approvalPolicy"] != "never" || params["sandbox"] != "read-only" || params["approvalsReviewer"] != "user" {
 		t.Fatalf("codex params: %+v", params)
 	}
 	if approval, sandbox := codexPolicyFor(nil, m); approval != "never" || sandbox["type"] != "readOnly" {

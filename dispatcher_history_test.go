@@ -46,6 +46,7 @@ func savedCodexDispatcher(t *testing.T, rollout string) (*Hub, string) {
 		t.Fatal(err)
 	}
 	h := testHub(t, map[string]string{"codex": self}, path)
+	h.mcp = &mcpServer{hub: h, base: "http://magrathea/mcp/"}
 	t.Cleanup(h.StopAll)
 	return h, record
 }

@@ -50,6 +50,13 @@ func codexPolicyFor(s Session, m Config) (string, map[string]any) {
 	return approval, sandbox
 }
 
+func codexReviewer(m Config) string {
+	if m.Mode == "auto" && !m.ReadOnly {
+		return "auto_review"
+	}
+	return "user"
+}
+
 func codexStartParams(s Session, m Config, mcpURL string) map[string]any {
 	approval, sandbox, _ := codexPolicy(m.Mode)
 	if m.ReadOnly {
@@ -57,7 +64,7 @@ func codexStartParams(s Session, m Config, mcpURL string) map[string]any {
 	} else if sandbox == "workspace-write" && inContainer(s, m.Host) {
 		sandbox = "danger-full-access"
 	}
-	params := map[string]any{"cwd": m.Cwd, "approvalPolicy": approval, "sandbox": sandbox}
+	params := map[string]any{"cwd": m.Cwd, "approvalPolicy": approval, "approvalsReviewer": codexReviewer(m), "sandbox": sandbox}
 	if m.Model != "" {
 		params["model"] = m.Model
 	}
@@ -100,6 +107,9 @@ func (d *Codex) Launch(s Session) (*Proc, error) {
 		return nil, err
 	}
 	mcpURL := s.MCPURL()
+	if s.Dispatcher() && mcpURL == "" {
+		return nil, errors.New("Codex could not connect to the dispatcher tool server")
+	}
 	p, err := StartProc(s, s.Bin("codex"), []string{"app-server"}, func(p *Proc, line []byte) {
 		if msg, ok := p.route(line); ok {
 			d.handle(s, p, msg)
@@ -186,7 +196,7 @@ func (d *Codex) Send(s Session, text string, imgs []attach.Image) error {
 	if err != nil {
 		return err
 	}
-	params := map[string]any{"threadId": thread, "approvalPolicy": approval, "sandboxPolicy": sandbox, "input": input}
+	params := map[string]any{"threadId": thread, "approvalPolicy": approval, "approvalsReviewer": codexReviewer(m), "sandboxPolicy": sandbox, "input": input}
 	if effort != "" {
 		params["effort"] = effort
 	}

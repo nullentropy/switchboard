@@ -55,9 +55,9 @@ func TestClaudeDefaultEffortShown(t *testing.T) {
 	}
 }
 
-func TestCodexEffortConfigPerTurn(t *testing.T) {
+func TestCodexTurnSettings(t *testing.T) {
 	h, record := fakeAgentHub(t, "codex")
-	a, _ := h.New(Meta{Provider: "codex", Title: "Heart of Gold", Cwd: t.TempDir(), Mode: "default", Effort: "high"}, false)
+	a, _ := h.New(Meta{Provider: "codex", Title: "Heart of Gold", Cwd: t.TempDir(), Mode: "auto", Effort: "high"}, false)
 	defer a.Stop()
 	go a.Send("engage the Infinite Improbability Drive")
 
@@ -71,10 +71,13 @@ func TestCodexEffortConfigPerTurn(t *testing.T) {
 	if err := a.SetEffort("minimal"); err != nil {
 		t.Fatal(err)
 	}
-	go a.Send("now make the tea")
+	if err := a.SetMode("acceptEdits"); err != nil {
+		t.Fatal(err)
+	}
+	go a.Send("make Arthur some tea")
 	waitFor(t, a, "codex taking minimal for the next turn", func(s Snapshot) bool { return s.State == NeedsYou && s.ReportedEffort == "minimal" })
 
-	want := "thread/start model_reasoning_effort=high\nturn/start effort=high\nturn/start effort=minimal\n"
+	want := "thread/start model_reasoning_effort=high reviewer=auto_review\nturn/start effort=high reviewer=auto_review\nturn/start effort=minimal reviewer=user\n"
 	if got := read(t, record); got != want {
 		t.Fatalf("codex received\n%s\nwant\n%s", got, want)
 	}

@@ -93,6 +93,9 @@ func (d *Gemini) Launch(s Session) (*Proc, error) {
 	}
 	readJSON("gemini initialize", raw, &caps)
 	servers := geminiServers(mcpURL, caps.Agent.MCP.HTTP)
+	if s.Dispatcher() && len(servers) == 0 {
+		return fail(errors.New("Gemini needs an HTTP MCP connection to run the dispatcher. Check the host connection and Gemini CLI support for HTTP MCP"))
+	}
 	session := m.Thread
 	hadPreferences := false
 	if session != "" {

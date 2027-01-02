@@ -1206,7 +1206,7 @@ var (
 	modeHelp   = []string{
 		"Asks before every edit and command.",
 		"Edits files without asking and asks before commands.",
-		"Claude decides what to ask about. Codex and Gemini treat this as Accept edits.",
+		"Claude and Codex review actions automatically. Gemini uses Accept edits.",
 		"Writes a plan for you to approve before it edits anything.",
 		"Runs everything without asking.",
 	}

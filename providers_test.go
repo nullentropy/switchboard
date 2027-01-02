@@ -215,7 +215,7 @@ func fakeCodex() {
 		fakeRecord("codex dispatcher tools")
 	}
 	effort, _ := config["model_reasoning_effort"].(string)
-	fakeRecord("thread/start model_reasoning_effort=" + effort)
+	fakeRecord(fmt.Sprint(start["method"], " model_reasoning_effort=", effort, " reviewer=", params["approvalsReviewer"]))
 	if effort == "" {
 		effort = "medium"
 	}
@@ -229,7 +229,7 @@ func fakeCodex() {
 	for {
 		m := f.until("turn/start")
 		params, _ := m["params"].(map[string]any)
-		fakeRecord(fmt.Sprint("turn/start effort=", params["effort"]))
+		fakeRecord(fmt.Sprint("turn/start effort=", params["effort"], " reviewer=", params["approvalsReviewer"]))
 		reply(m, map[string]any{"turn": map[string]any{"id": "tu1", "status": "inProgress"}})
 		note := func(method string, params map[string]any) {
 			params["threadId"], params["turnId"] = "th1", "tu1"
