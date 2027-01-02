@@ -293,6 +293,10 @@ func (m *mcpServer) readSession(_ context.Context, args toolArgs) (string, error
 		fmt.Fprintf(&b, "Only the user can settle it, in %s at %s\n", cloudName(c.Kind), c.URL)
 	}
 	for _, q := range s.Queued {
+		if q.Sending {
+			fmt.Fprintf(&b, "\nAwaiting Codex acknowledgment: %s\n", q.Text)
+			continue
+		}
 		fmt.Fprintf(&b, "\nPending, not yet delivered: %s\n", q.Text)
 	}
 	return b.String(), nil
@@ -473,7 +477,11 @@ func (m *mcpServer) sendMessage(_ context.Context, args toolArgs) (string, error
 	}
 	deny, _ := args["deny_pending"].(bool)
 	force, _ := args["force"].(bool)
-	held, p := a.Queue(args.str("text"), "dispatcher", deny)
+	msg := Queued{Text: args.str("text"), From: "dispatcher", updateKey: args.str("update_key"), canSteer: !force}
+	held, p, batch := a.queueMessage(msg, deny)
+	if batch != nil {
+		return a.sendCodexBatch(batch)
+	}
 	s := a.Status()
 	title := s.Meta.Title
 	switch {
@@ -489,7 +497,7 @@ func (m *mcpServer) sendMessage(_ context.Context, args toolArgs) (string, error
 		if slices.ContainsFunc(s.Queued, func(q Queued) bool { return q.Editing }) {
 			return fmt.Sprintf("Queued: the user is editing a pending message for %s, so its turn was not interrupted. Your message reaches it when the user finishes and the turn ends.", title), nil
 		}
-		if a.SendNow("") {
+		if a.interruptQueued() {
 			return fmt.Sprintf("Sent: interrupted %s's turn. Your message, with any other pending messages, reaches it now.", title), nil
 		}
 		if a.reflecting() {

@@ -16,7 +16,7 @@ const (
 
 const widgetTriggers = "Use show_widget on your own, without waiting to be asked. " +
 	"Show a table for any result with several rows of the same fields, such as files changed, test results, findings or timings, instead of writing a markdown table. " +
-	"Show progress for work with more than about three steps with pin set to true, so it stays in view above the message box, and as each step finishes call show_widget again with the same id and pin to update it in place. " +
+	"Keep routine progress in prose. For longer work where progress bars help, update one inline widget using the same id. Leave pin off unless the user asks to pin the widget. Never change ids to undo a dismissal. " +
 	"Show a chart for numbers compared across items or over time. " +
 	"Show a keyvalue list for a short status summary at the end of a turn. " +
 	"Show an image when you have a screenshot, a before and after pair, or a GIF of a UI change, instead of describing what it looks like. " +
@@ -56,12 +56,15 @@ func (a *Agent) ShowWidget(args map[string]any) (string, error) {
 }
 
 func (a *Agent) putWidget(w *widget.Widget, check bool) (string, error) {
+	if check {
+		a.needHistory()
+	}
 	if a.widgets == nil {
 		a.widgets = map[string]int{}
 	}
 	if w.ID == "" {
 		for n := len(a.widgets) + 1; ; n++ {
-			if id := fmt.Sprintf("w%d", n); !a.hasWidget(id) {
+			if id := fmt.Sprintf("w%d", n); !a.hasWidget(id) && !slices.Contains(a.Meta.PinsDropped, id) {
 				w.ID = id
 				break
 			}
@@ -87,9 +90,6 @@ func (a *Agent) putWidget(w *widget.Widget, check bool) (string, error) {
 		return "", fmt.Errorf("this conversation already has %d widgets, the limit; update one by its id instead", widget.MaxIDs)
 	}
 	a.widgets[w.ID] = a.addEntry(Entry{Kind: EntryWidget, Tool: w.Kind, Text: w.Title, Widget: w})
-	if check {
-		a.Meta.PinsDropped = slices.DeleteFunc(a.Meta.PinsDropped, func(id string) bool { return id == w.ID })
-	}
 	a.notePin(w, check)
 	return "shown " + w.ID, nil
 }
@@ -157,11 +157,32 @@ func (a *Agent) pins(now time.Time) []Entry {
 
 func (a *Agent) DropPin(id string) {
 	a.mu.Lock()
-	if !a.hasWidget(id) || slices.Contains(a.Meta.PinsDropped, id) {
+	if slices.Contains(a.Meta.PinsDropped, id) || !a.hasWidget(id) {
 		a.mu.Unlock()
 		return
 	}
-	a.Meta.PinsDropped = append(a.Meta.PinsDropped, id)
+	a.Meta.PinsDropped = append(slices.Clone(a.Meta.PinsDropped), id)
+	a.revise(a.widgets[id])
+	a.mu.Unlock()
+	a.hub.save()
+	a.changed()
+}
+
+func (a *Agent) RestorePin(id string) {
+	a.mu.Lock()
+	i := slices.Index(a.Meta.PinsDropped, id)
+	if i < 0 || !a.hasWidget(id) {
+		a.mu.Unlock()
+		return
+	}
+	a.Meta.PinsDropped = slices.Delete(slices.Clone(a.Meta.PinsDropped), i, i+1)
+	idx := a.widgets[id]
+	w := *a.Entries[idx].Widget
+	w.Pin = true
+	a.Entries[idx].Widget = &w
+	delete(a.pinDone, id)
+	a.notePin(&w, true)
+	a.revise(idx)
 	a.mu.Unlock()
 	a.hub.save()
 	a.changed()
@@ -186,7 +207,7 @@ func pinProgress(pins []Entry) (float64, bool) {
 
 func (a *Agent) hasWidget(id string) bool {
 	i, ok := a.widgets[id]
-	return ok && i < len(a.Entries) && a.Entries[i].Kind == EntryWidget
+	return ok && i < len(a.Entries) && a.Entries[i].Kind == EntryWidget && a.Entries[i].Widget != nil && a.Entries[i].Widget.ID == id
 }
 
 func (a *Agent) setAnswer(id string, ans *widget.Answer) bool {
@@ -313,8 +334,8 @@ var widgetToolDef = func() map[string]any {
 			"kind":  enum("Which widget.", widget.Kinds...),
 			"title": str("A heading, up to 120 characters."),
 			"tone":  tone,
-			"pin": map[string]any{"type": "boolean", "description": "Also keep the widget in view above the message box while the conversation scrolls, and a pinned progress widget as a thin bar on the session's tile. " +
-				"Repeat it on every call for this id; leaving it out unpins. It stays until the user dismisses it, you unpin it, or 5 seconds after every progress bar reaches 1. A dismissed widget stays dismissed when you update it."},
+			"pin": map[string]any{"type": "boolean", "description": "Leave off by default, including for routine progress. Only when the user requests a pin, keep the widget above the message box and show pinned progress on the tile. " +
+				"Omitting pin unpins. Finished progress unpins after 5 seconds. Only the user can restore a dismissed pin. Keep updating the same id inline."},
 			"table": obj(map[string]any{
 				"columns": arr(obj(map[string]any{"title": str("Header."), "mono": map[string]any{"type": "boolean"}, "align": enum("Cell alignment.", "left", "right")}, "title"), widget.MaxCols, "Up to 12 columns."),
 				"rows":    arr(obj(map[string]any{"cells": arr(map[string]any{"type": "string"}, widget.MaxCols, "One string per column, up to 200 characters each."), "tone": tone}, "cells"), widget.MaxRows, "Up to 500 rows."),

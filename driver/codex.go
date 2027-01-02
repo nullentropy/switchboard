@@ -221,6 +221,40 @@ func (d *Codex) Send(s Session, text string, imgs []attach.Image) error {
 	return nil
 }
 
+func (p *Proc) CanSteerCodex() bool {
+	return p != nil && !p.noSteer.Load() && !p.muted.Load()
+}
+
+func (p *Proc) SteerCodex(thread, turn, text string) (accepted bool, uncertain error) {
+	if thread == "" || turn == "" || !p.CanSteerCodex() {
+		return false, nil
+	}
+	input, _ := codexInputWith(text, nil, nil)
+	raw, err := p.call("turn/steer", map[string]any{
+		"threadId": thread, "expectedTurnId": turn, "input": input,
+	}, 10*time.Second)
+	if err != nil {
+		var rejection *rpcError
+		if errors.As(err, &rejection) {
+			switch rejection.Code {
+			case -32601:
+				p.noSteer.Store(true)
+				return false, nil
+			case -32600, -32602:
+				return false, nil
+			}
+		}
+		return false, err
+	}
+	var reply struct {
+		TurnID string `json:"turnId"`
+	}
+	if json.Unmarshal(raw, &reply) != nil || reply.TurnID != turn {
+		return false, errors.New("unexpected turn/steer acknowledgment")
+	}
+	return true, nil
+}
+
 func (d *Codex) Interrupt(s Session) {
 	s.Lock()
 	thread, turn, p := s.Config().Thread, s.Turn(), s.Proc()

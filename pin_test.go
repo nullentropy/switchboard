@@ -96,6 +96,22 @@ func TestPinsAfterReplay(t *testing.T) {
 	}
 }
 
+func TestPinRestore(t *testing.T) {
+	a, _ := stubAgent(t)
+	showProgress(t, a, "arthur", true, 0.1)
+	a.DropPin("arthur")
+	restored := newAgent(a.hub, a.meta())
+	showProgress(t, restored, "arthur", true, 0.4)
+	showProgress(t, restored, "ford", true, 0.2)
+	if got := fmt.Sprint(pinIDs(restored, time.Now())); got != "[ford]" {
+		t.Fatal(got)
+	}
+	restored.RestorePin("arthur")
+	if got := fmt.Sprint(pinIDs(restored, time.Now())); got != "[arthur ford]" {
+		t.Fatal(got)
+	}
+}
+
 func TestPinProgress(t *testing.T) {
 	bars := func(vs ...float64) Entry {
 		p := &widget.Progress{}

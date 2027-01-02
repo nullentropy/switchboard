@@ -39,7 +39,7 @@ func (a *Agent) TellDispatcher(args map[string]any) (string, error) {
 	d := a.hub.Dispatcher
 	from := sessionOrigin + m.Title
 	text = fromSession(fmt.Sprintf("%q (id %s)", m.Title, m.ID), strings.TrimSpace(text))
-	if held, _ := d.Queue(text, from, false); held {
+	if held, _, _ := d.queueMessage(Queued{Text: text, From: from}, false); held {
 		if on := a.hub.dispatcherHost(); on != "" && hostState(on) != host.Connected {
 			return fmt.Sprintf("Queued: the dispatcher runs on %s, which is unreachable right now. It gets the message when the host is back.", on), nil
 		}

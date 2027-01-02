@@ -1093,6 +1093,10 @@ func (h *Hub) report(a *Agent, what string) {
 	if s.Meta.Goal != "" {
 		line = s.Meta.Goal + ": " + line
 	}
+	h.queueReport(line)
+}
+
+func (h *Hub) queueReport(line string) {
 	h.mu.Lock()
 	h.reports = append(h.reports, line)
 	if h.reportTimer == nil {

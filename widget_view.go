@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -75,6 +76,11 @@ func (f *focusView) drawWidget(sh *shown, e Entry) {
 		answer = func(widget.Answer) {}
 	}
 	sh.body.Add(f.widgetCard(e, answer))
+	if f.host == nil && !f.archived && slices.Contains(a.meta().PinsDropped, e.Widget.ID) {
+		sh.body.Add(caution.HStack().Kids(caution.Button("Pin again").Tip("Keep this widget above the message box").OnClick(func() {
+			go a.RestorePin(e.Widget.ID)
+		})))
+	}
 }
 
 func (f *focusView) widgetCard(e Entry, answer func(widget.Answer)) *caution.StackNode {

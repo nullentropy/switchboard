@@ -66,7 +66,7 @@ func TestMidTurnMessageRouting(t *testing.T) {
 			}
 			if c.from != "dispatcher" {
 				a.SendFrom("Bring a towel", c.from)
-			} else if held, _ := a.Queue("Bring a towel", c.from, false); !held {
+			} else if held, _, _ := a.queueMessage(Queued{Text: "Bring a towel", From: c.from}, false); !held {
 				a.SendFrom("Bring a towel", c.from)
 			}
 			s := a.Snapshot()
@@ -83,6 +83,24 @@ func TestMidTurnMessageRouting(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPendingUpdates(t *testing.T) {
+	a, _ := stubAgent(t)
+	a.drv, a.State = &driver.Codex{}, Working
+	for _, q := range []Queued{
+		{From: "dispatcher", Text: "Earth", updateKey: "route"},
+		{From: "dispatcher", Text: "Ask Ford"},
+		{From: "dispatcher", Text: "Magrathea", updateKey: "route"},
+		{Text: "Bring a towel"},
+		{From: "dispatcher", Text: "Betelgeuse", updateKey: "route"},
+	} {
+		a.queueMessage(q, false)
+	}
+	want := []string{"Ask Ford", "Magrathea", "Bring a towel", "Betelgeuse"}
+	if got := queuedTexts(a.Snapshot()); !slices.Equal(got, want) {
+		t.Fatalf("pending %q, want %q", got, want)
 	}
 }
 

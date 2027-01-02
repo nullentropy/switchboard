@@ -133,11 +133,15 @@ type Pending struct {
 }
 
 type Queued struct {
-	ID      int
-	Text    string
-	From    string
-	Editing bool
-	Images  []attach.Image
+	updateKey string
+	canSteer  bool
+	edited    bool
+	Sending   bool
+	ID        int
+	Text      string
+	From      string
+	Editing   bool
+	Images    []attach.Image
 }
 
 type Meta struct {
@@ -208,6 +212,7 @@ type Agent struct {
 
 	queue    []Queued
 	queueID  int
+	steering *codexBatch
 	editing  int
 	unread   [][]Queued
 	opening  bool
@@ -553,7 +558,14 @@ func (a *Agent) status() Status {
 }
 
 func (a *Agent) queued() []Queued {
-	out := append([]Queued(nil), a.queue...)
+	var out []Queued
+	if b := a.steering; b != nil {
+		out = slices.Clone(b.msgs)
+		for i := range out {
+			out[i].Sending = true
+		}
+	}
+	out = append(out, a.queue...)
 	for i := range out {
 		out[i].Editing = out[i].ID == a.editing
 	}
@@ -566,6 +578,10 @@ func (a *Agent) ClearConversation() {
 	a.historyDue = false
 	a.toolIdx = map[string]int{}
 	a.widgets = nil
+	a.pinDone = nil
+	if !a.replaying {
+		a.Meta.PinsDropped = nil
+	}
 	a.cleared++
 	a.resetting = true
 }
@@ -656,20 +672,29 @@ func (a *Agent) enqueueWith(text, from string, imgs []attach.Image) {
 	a.queue = append(a.queue, Queued{ID: a.queueID, Text: text, From: from, Images: imgs})
 }
 
-func (a *Agent) Queue(text, from string, denyPending bool) (bool, *Pending) {
-	text = strings.TrimSpace(text)
+func (a *Agent) queueMessage(msg Queued, denyPending bool) (bool, *Pending, *codexBatch) {
+	text := strings.TrimSpace(msg.Text)
 	a.wakeHost(a.meta().Host)
 	a.mu.Lock()
 	waiting := a.blockingPrompt(denyPending)
-	held := text != "" && (a.refl != nil || (a.busy() && !a.steerable()) || a.editing != 0 || waiting != nil || a.waitsForHost())
+	held := text != "" && (a.steering != nil || a.refl != nil || (a.busy() && !a.steerable()) || a.editing != 0 || waiting != nil || a.waitsForHost())
+	var batch *codexBatch
 	if held {
-		a.enqueue(text, from)
+		a.enqueue(text, msg.From)
+		if _, codex := a.drv.(*driver.Codex); codex && msg.From == "dispatcher" && a.Meta.Cloud == nil {
+			q := &a.queue[len(a.queue)-1]
+			q.updateKey, q.canSteer = msg.updateKey, msg.canSteer
+			a.replacePendingUpdate()
+			if msg.canSteer {
+				batch = a.claimCodexBatch()
+			}
+		}
 	}
 	a.mu.Unlock()
 	if held {
 		a.changed()
 	}
-	return held, waiting
+	return held, waiting, batch
 }
 
 func (a *Agent) blockingPrompt(denyPending bool) *Pending {
@@ -885,6 +910,9 @@ func (a *Agent) EndEdit(id int, text string, save bool) {
 	for i := range a.queue {
 		if save && a.queue[i].ID == id {
 			a.queue[i].Text = text
+			a.queue[i].updateKey = ""
+			a.queue[i].canSteer = false
+			a.queue[i].edited = true
 		}
 	}
 	a.mu.Unlock()
@@ -893,6 +921,18 @@ func (a *Agent) EndEdit(id int, text string, save bool) {
 }
 
 func (a *Agent) SendNow(text string) bool { return a.SendNowImages(text, nil) }
+
+func (a *Agent) interruptQueued() bool {
+	a.mu.Lock()
+	live := a.busy() && a.p != nil && !a.compacting && a.refl == nil && !a.stopAsked &&
+		a.editing == 0 && len(a.Pending) == 0 && len(a.queue) > 0 && (a.steering == nil || !a.steering.completed)
+	d := a.drv
+	a.mu.Unlock()
+	if live {
+		d.Interrupt(a)
+	}
+	return live
+}
 
 func (a *Agent) SendNowImages(text string, imgs []attach.Image) bool {
 	text = strings.TrimSpace(text)
@@ -939,6 +979,19 @@ func (a *Agent) flushQueued() {
 
 func (a *Agent) flush() {
 	a.mu.Lock()
+	if len(a.queue) > 0 && a.queue[0].canSteer && a.State == Working {
+		goal := a.Meta.Goal
+		a.mu.Unlock()
+		if capped, _ := a.hub.goalCapped(goal); capped {
+			return
+		}
+		a.mu.Lock()
+		if batch := a.claimCodexBatch(); batch != nil {
+			a.mu.Unlock()
+			go a.deliverQueuedSteer(batch)
+			return
+		}
+	}
 	ready := (a.State == Done || a.State == Background || a.steerable()) && a.editing == 0 && len(a.queue) > 0
 	a.mu.Unlock()
 	if ready {
@@ -1046,7 +1099,7 @@ func (a *Agent) claimTurn(text, from string, imgs []attach.Image) (delivery, boo
 	}
 	stopping := a.p != nil && a.stopAsked
 	steer := a.steerable()
-	if !steer && (a.busy() || a.settingUp || a.editing != 0 || (from == "dispatcher" && a.blockingPrompt(true) != nil) || a.waitsForHost() || stopping) {
+	if !steer && (a.steering != nil || a.busy() || a.settingUp || a.editing != 0 || (from == "dispatcher" && a.blockingPrompt(true) != nil) || a.waitsForHost() || stopping) {
 		if has {
 			a.enqueueWith(text, from, imgs)
 			if stopping {
@@ -1609,6 +1662,10 @@ func (a *Agent) screenAsk(p *Pending) {
 }
 
 func (a *Agent) TurnEnd(errText string) {
+	if b := a.steering; b != nil && a.p == b.proc && a.turn == b.turn {
+		b.completed, b.turnError = true, errText
+		return
+	}
 	if errText != "" {
 		a.addEntry(Entry{Kind: EntryError, Text: errText})
 	}

@@ -28,16 +28,19 @@ type Proc struct {
 	dmu       sync.Mutex
 	deferred  [][]byte
 
-	rmu    sync.Mutex
-	nextID int
-	waits  map[string]chan rpcMsg
-	rpcTag bool
+	rmu     sync.Mutex
+	nextID  int
+	waits   map[string]chan rpcMsg
+	rpcTag  bool
+	noSteer atomic.Bool
 }
 
 type rpcError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
 }
+
+func (e *rpcError) Error() string { return e.Message }
 
 type rpcMsg struct {
 	ID     json.RawMessage `json:"id,omitempty"`
@@ -168,15 +171,24 @@ func (p *Proc) call(method string, params any, timeout time.Duration) (json.RawM
 	p.nextID++
 	id := p.nextID
 	ch := make(chan rpcMsg, 1)
-	p.waits[strconv.Itoa(id)] = ch
+	key := strconv.Itoa(id)
+	p.waits[key] = ch
 	p.rmu.Unlock()
+	defer func() {
+		p.rmu.Lock()
+		delete(p.waits, key)
+		p.rmu.Unlock()
+	}()
 	if err := p.WriteJSON(p.envelope(map[string]any{"id": id, "method": method, "params": params})); err != nil {
 		return nil, err
 	}
 	select {
 	case m := <-ch:
 		if m.Error != nil {
-			return nil, fmt.Errorf("%s: %s", method, m.Error.Message)
+			if method == "turn/steer" && len(m.Result) != 0 && string(m.Result) != "null" {
+				return nil, fmt.Errorf("%s returned both a result and an error", method)
+			}
+			return nil, fmt.Errorf("%s: %w", method, m.Error)
 		}
 		return m.Result, nil
 	case <-p.done:

@@ -63,7 +63,7 @@ func (a *Agent) StashCodex(hasTurns bool) func() {
 		if len(a.Entries) == 0 {
 			a.Entries = cur
 		} else {
-			a.Entries = append(a.Entries, cur[p.prefixLen:]...)
+			a.appendAfterHistory(cur[p.prefixLen:])
 			a.cleared++
 		}
 		a.ForgetTools()
@@ -76,13 +76,25 @@ func (a *Agent) Stash() func() {
 	a.cleared++
 	return func() {
 		if len(cur) <= 1 {
-			a.Entries = append(a.Entries, cur...)
+			a.appendAfterHistory(cur)
 		} else {
 			a.Entries = cur
 			a.cleared++
 		}
 		a.ForgetTools()
 	}
+}
+
+func (a *Agent) appendAfterHistory(entries []Entry) {
+	for i, e := range entries {
+		if e.Widget != nil {
+			if a.widgets == nil {
+				a.widgets = map[string]int{}
+			}
+			a.widgets[e.Widget.ID] = len(a.Entries) + i
+		}
+	}
+	a.Entries = append(a.Entries, entries...)
 }
 
 func (a *Agent) ForgetTools() { a.toolIdx = map[string]int{} }

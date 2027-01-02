@@ -691,7 +691,11 @@ func (f *focusView) showQueued(qs []Queued, st State) {
 			}
 		}
 		var actions *caution.StackNode
-		if q.From == "widget" {
+		status, note := "Pending", queuedNote(st)
+		if q.Sending {
+			status, note = "Sending", "Waiting for Codex to confirm delivery."
+			actions = caution.HStack()
+		} else if q.From == "widget" {
 			actions = caution.HStack().Gap(6).Align("center").Kids(
 				caution.Button("Clear").Tip("Drop it; the widget can be answered again").OnClick(func() { go f.a.ClearQueued(id) }),
 				caution.Button("Send now").Tip(withKey("Interrupt the turn and deliver pending messages now", "sendNow")).OnClick(func() { go f.a.SendNow("") }))
@@ -712,10 +716,10 @@ func (f *focusView) showQueued(qs []Queued, st State) {
 		f.prompt.node.Add(caution.HStack().Gap(12).Kids(
 			caution.VStack().Gap(3).Width(72).Kids(
 				caution.Label(who).FontSize(12).Weight(600).Color("$inkDim"),
-				caution.Label("Pending").FontSize(11).Weight(600).Color("$stNeed")),
+				caution.Label(status).FontSize(11).Weight(600).Color("$stNeed")),
 			content.Kids(
 				caution.RichText(caution.Span{Text: text}).FontSize(14).Color("$inkDim").Selectable(),
-				caution.Label(queuedNote(st)).FontSize(12).Color("$inkFaint"),
+				caution.Label(note).FontSize(12).Color("$inkFaint"),
 				actions),
 		))
 	}
