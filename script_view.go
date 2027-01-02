@@ -245,12 +245,24 @@ func (v *View) showScriptChanges() {
 	), back)
 }
 
-func (v *View) showScriptAsk(d *Agent, p *Pending, code string) {
+func approvalPreview(p *Pending) (string, string, string) {
+	switch p.Tool {
+	case "save_script":
+		code, _ := p.Input["script"].(string)
+		return "Show script", "The dispatcher wants to save a script", code
+	case "import_memory", "update_memory", "remove_memory":
+		text, _ := p.Input["memory"].(string)
+		return "Show changes", "Review preferences", text
+	}
+	return "", "", ""
+}
+
+func (v *View) showApproval(d *Agent, p *Pending, title, code string) {
 	answer := func(ok bool) {
 		v.closeDialog()
 		d.Answer(p.ReqID, ok, false, nil)
 	}
-	v.showDialog(caution.Dialog("The dispatcher wants to save a script").CardSize(760, 560).Kids(
+	v.showDialog(caution.Dialog(title).CardSize(760, 560).Kids(
 		caution.VStack().Gap(10).Align("stretch").Anchor(caution.A{Left: px(20), Right: px(20), Top: px(12), Bottom: px(64)}).Kids(
 			caution.Label(p.Summary).FontSize(13).Color("$inkDim").Wrap(),
 			caution.Scroll().Grow(1).Kids(

@@ -219,6 +219,7 @@ type Agent struct {
 
 	p          *driver.Proc
 	procModel  string
+	procPrefs  string
 	effortSeen string
 	toolIdx    map[string]int
 	reading    map[string]bool
@@ -1034,6 +1035,7 @@ func (a *Agent) claimTurn(text, from string, imgs []attach.Image) (delivery, boo
 	goal := a.Meta.Goal
 	a.mu.Unlock()
 	capped, why := a.hub.goalCapped(goal)
+	prefs := a.Preferences()
 	a.mu.Lock()
 	a.claimed = false
 	if has && a.refl != nil {
@@ -1080,7 +1082,7 @@ func (a *Agent) claimTurn(text, from string, imgs []attach.Image) (delivery, boo
 	var texts []string
 	texts, d.said, d.imgs = turnParts(msgs)
 	if !steer {
-		d.old, d.running, d.toolsMoved = a.procForTurn()
+		d.old, d.running, d.toolsMoved = a.procForTurn(prefs)
 	}
 	d.send = strings.Join(texts, "\n\n")
 	if a.note != "" {
@@ -1123,14 +1125,15 @@ func turnParts(msgs []Queued) (texts []string, said []Queued, imgs []attach.Imag
 	return texts, said, imgs
 }
 
-func (a *Agent) procForTurn() (old *driver.Proc, running, toolsMoved bool) {
-	if a.p != nil && a.procModel != a.Meta.Model && a.State != NeedsYou && !a.hasBackground() {
+func (a *Agent) procForTurn(prefs string) (old *driver.Proc, running, toolsMoved bool) {
+	if a.p != nil && (a.procModel != a.Meta.Model || a.procPrefs != prefs) && a.State != NeedsYou && !a.hasBackground() {
 		old, a.p = a.p, nil
 		a.costBase += a.procCost
 		a.procCost = 0
 	}
 	running = a.p != nil
 	if !running {
+		a.procPrefs = prefs
 		toolsMoved = a.noteToolChanges()
 	}
 	return old, running, toolsMoved

@@ -1649,7 +1649,7 @@ func (f *focusView) buildCard(s Snapshot) {
 	if c, ok := p.Input["command"].(string); ok && p.Tool == "Bash" {
 		detail = c
 	}
-	if c, ok := p.Input["script"].(string); ok && p.Tool == "save_script" {
+	if _, _, c := approvalPreview(p); c != "" {
 		detail = p.Summary + "\n\n" + c
 	}
 	labels := []string{denyLabel, allowLabel}

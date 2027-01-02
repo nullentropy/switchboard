@@ -208,6 +208,9 @@ func fakeCodex() {
 	start := f.until("thread/start", "thread/resume")
 	params, _ := start["params"].(map[string]any)
 	config, _ := params["config"].(map[string]any)
+	if os.Getenv("SWITCHBOARD_FAKE_PROMPTS") != "" {
+		fakeRecord(fmt.Sprint(config["developer_instructions"]))
+	}
 	if config["developer_instructions"] == dispatcherPrompt && config["mcp_servers"] != nil {
 		fakeRecord("codex dispatcher tools")
 	}
@@ -269,6 +272,9 @@ func fakeGemini() {
 	reply(open, map[string]any{"sessionId": "s1"})
 	for {
 		m := f.until("session/prompt")
+		if os.Getenv("SWITCHBOARD_FAKE_PROMPTS") != "" {
+			fakeRecord(fmt.Sprint(m["params"]))
+		}
 		if len(servers) > 0 && strings.Contains(fmt.Sprint(m["params"]), dispatcherPrompt) {
 			fakeRecord("gemini dispatcher tools")
 		}

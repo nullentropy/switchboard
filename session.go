@@ -5,6 +5,7 @@ import (
 	"io"
 	"iter"
 	"maps"
+	"slices"
 	"strings"
 
 	"switchboard/attach"
@@ -235,10 +236,20 @@ func (a *Agent) LoginHint(agent, name, args, local string) string {
 func (a *Agent) Terminal(script string) string { return terminal(a.meta().Host, script) }
 
 func (a *Agent) MCPArgs() []string {
+	var args []string
 	if a.extraArgs != nil {
-		return a.extraArgs()
+		args = a.extraArgs()
+	} else {
+		args = a.hub.sessionMCPArgs(a)
 	}
-	return a.hub.sessionMCPArgs(a)
+	if prefs := a.Preferences(); prefs != "" {
+		if i := slices.Index(args, "--append-system-prompt"); i >= 0 {
+			args[i+1] += "\n\n" + prefs
+		} else {
+			args = append(args, "--append-system-prompt", prefs)
+		}
+	}
+	return args
 }
 
 func (a *Agent) MCPURL() string { return a.hub.sessionMCPURL(a) }

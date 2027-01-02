@@ -11,10 +11,25 @@ import (
 	"switchboard/hostd"
 )
 
+const geminiIntro = "[Switchboard session instructions]\n"
+const geminiNoPreferences = "No Switchboard preferences apply to this session."
+const geminiIntroEnd = "\n[/Switchboard session instructions]"
+
+func (d *Gemini) replayText(text string) string {
+	if rest, ok := strings.CutPrefix(text, geminiIntro); ok {
+		if instructions, message, ok := strings.Cut(rest, geminiIntroEnd+"\n\n"); ok {
+			d.hadPreferences = instructions != geminiNoPreferences
+			return message
+		}
+	}
+	return text
+}
+
 type Gemini struct {
-	msg     strings.Builder
-	loading bool
-	intro   string
+	msg            strings.Builder
+	loading        bool
+	hadPreferences bool
+	intro          string
 }
 
 type geminiAsk struct {
@@ -79,16 +94,19 @@ func (d *Gemini) Launch(s Session) (*Proc, error) {
 	readJSON("gemini initialize", raw, &caps)
 	servers := geminiServers(mcpURL, caps.Agent.MCP.HTTP)
 	session := m.Thread
+	hadPreferences := false
 	if session != "" {
 		s.Lock()
 		restore := s.Stash()
 		s.SetReplaying(true)
 		d.loading = true
+		d.hadPreferences = false
 		s.Unlock()
 		_, err := p.call("session/load", map[string]any{"sessionId": session, "cwd": m.Cwd, "mcpServers": servers}, 120*time.Second)
 		s.Lock()
 		d.flush(s)
 		d.loading = false
+		hadPreferences = err == nil && d.hadPreferences
 		s.SetReplaying(false)
 		restore()
 		s.Unlock()
@@ -115,6 +133,13 @@ func (d *Gemini) Launch(s Session) (*Proc, error) {
 		}
 		session = res.SessionID
 		d.intro = s.Instructions(len(servers) > 0)
+	} else {
+		d.intro = ""
+	}
+	if prefs := s.Preferences(); prefs != "" {
+		d.intro = geminiIntro + strings.TrimSpace(d.intro+"\n\n"+prefs) + geminiIntroEnd
+	} else if hadPreferences && m.Host == "" {
+		d.intro = geminiIntro + geminiNoPreferences + geminiIntroEnd
 	}
 	s.NoteMemoryTool(len(servers) > 0)
 	s.Lock()
@@ -311,7 +336,10 @@ func (d *Gemini) update(s Session, up map[string]any) bool {
 				if s.Dispatcher() {
 					t = strings.TrimPrefix(t, s.Instructions(true)+"\n\n")
 				}
-				s.AddUser(t, imgs)
+				message := d.replayText(t)
+				if message != "" || len(imgs) > 0 {
+					s.AddUser(message, imgs)
+				}
 			}
 		}
 		return false

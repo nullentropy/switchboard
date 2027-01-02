@@ -129,7 +129,7 @@ type View struct {
 	uiNote                *caution.PanelNode
 	scriptKeys            []func()
 	keyOffs               []func()
-	scriptAsked           string
+	previewAsked          string
 	headBrand, headRight  *caution.StackNode
 	uiHeadOn              bool
 	uiHead                caution.Node
@@ -796,16 +796,15 @@ func (v *View) updateDispatcher(s Status) {
 		d := v.hub.Dispatcher
 		if key != "" {
 			p := s.Pending[0]
-			code, isScript := p.Input["script"].(string)
-			isScript = isScript && p.Tool == "save_script"
-			if isScript {
-				v.disp.actions.Add(caution.Button("Show script").OnClick(func() { v.showScriptAsk(d, p, code) }))
+			label, title, code := approvalPreview(p)
+			if code != "" {
+				v.disp.actions.Add(caution.Button(label).OnClick(func() { v.showApproval(d, p, title, code) }))
 			}
 			v.disp.actions.Add(caution.Button("Deny").OnClick(func() { d.Answer(p.ReqID, false, false, nil) }))
 			v.disp.actions.Add(caution.Button("Allow").Primary().OnClick(func() { d.Answer(p.ReqID, true, false, nil) }))
-			if isScript && v.scriptAsked != p.ReqID {
-				v.scriptAsked = p.ReqID
-				v.showScriptAsk(d, p, code)
+			if code != "" && v.previewAsked != p.ReqID {
+				v.previewAsked = p.ReqID
+				v.showApproval(d, p, title, code)
 			}
 		}
 		if s.State == Working || s.State == Starting {

@@ -11,6 +11,10 @@ import (
 const toolsNotePrefix = "mcp__switchboard__"
 
 func dispatcherTools() []map[string]any {
+	return append(commonDispatcherTools(), preferenceToolDefs...)
+}
+
+func commonDispatcherTools() []map[string]any {
 	return append(append(append(append(append(append(append([]map[string]any(nil), toolDefs...), themeToolDefs...), spriteToolDefs...), uiToolDefs...), scriptToolDefs...), operatorToolDefs...), workSinceToolDef, searchToolDef, widgetToolDef, reportToolDef)
 }
 
@@ -37,6 +41,9 @@ func (a *Agent) switchboardTools() []map[string]any {
 		return nil
 	}
 	if a == a.hub.Dispatcher {
+		if a.Meta.Host != "" || a.Meta.Cloud != nil {
+			return commonDispatcherTools()
+		}
 		return dispatcherTools()
 	}
 	return sessionToolsFor(a.Meta)

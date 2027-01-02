@@ -72,6 +72,7 @@ type Settings struct {
 	RepoScripts       []RepoScriptOK               `json:"repoScripts,omitempty"`
 	ScriptsMuted      []string                     `json:"scriptsMuted,omitempty"`
 	LastVersion       string                       `json:"lastVersion,omitempty"`
+	Preferences       map[string]string            `json:"preferences,omitempty"`
 	Keys              map[string][]string          `json:"keys,omitempty"`
 
 	DispatcherProvider string `json:"dispatcherProvider,omitempty"`

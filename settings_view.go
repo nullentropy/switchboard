@@ -49,6 +49,7 @@ var settingsTabs = []settingsTab{
 	{"Operators", icHeadset},
 	{"Scripts", icSparkles},
 	{"Shortcuts", icKeys},
+	{"Memory", icLayers},
 }
 
 func (p *settingsPane) build(tab string) {
@@ -59,6 +60,8 @@ func (p *settingsPane) build(tab string) {
 		p.appearance()
 	case "Animations":
 		p.animations()
+	case "Memory":
+		p.preferences()
 	case "Agents":
 		p.agents()
 	case "Hosts":
@@ -78,6 +81,8 @@ func paneShape(v *View, tab string, set Settings) string {
 		return appearanceShape(set)
 	case "Animations":
 		return strings.Join(spriteNames(set), ",")
+	case "Memory":
+		return fmt.Sprintf("%q", set.Preferences)
 	case "Agents":
 		return agentsShape(v, set)
 	case "Hosts":

@@ -108,6 +108,7 @@ type Session interface {
 	MCPURL() string
 	Chrome() bool
 	Instructions(tools bool) string
+	Preferences() string
 	NoteMemoryTool(has bool)
 	Limits(l Limits)
 	Transcript() (io.ReadCloser, error)

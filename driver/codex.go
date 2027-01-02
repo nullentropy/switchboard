@@ -77,14 +77,14 @@ func codexStartParams(s Session, m Config, mcpURL string) map[string]any {
 func codexParams(s Session, m Config, mcpURL string) map[string]any {
 	params := codexStartParams(s, m, mcpURL)
 	cfg, ok := params["config"].(map[string]any)
-	if s.Dispatcher() {
-		if ok {
-			cfg["developer_instructions"] = s.Instructions(true)
-		}
-		return params
+	if !s.Dispatcher() {
+		s.NoteMemoryTool(mcpURL != "")
 	}
-	s.NoteMemoryTool(mcpURL != "")
-	if instr := s.Instructions(mcpURL != ""); instr != "" {
+	instr := s.Instructions(mcpURL != "")
+	if prefs := s.Preferences(); prefs != "" {
+		instr = strings.TrimSpace(instr + "\n\n" + prefs)
+	}
+	if instr != "" {
 		if !ok {
 			cfg = map[string]any{}
 			params["config"] = cfg

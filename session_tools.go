@@ -69,6 +69,7 @@ func dispatcherCallTable() map[string]toolHandler {
 		}},
 		{scriptToolDefs, (*mcpServer).scriptCall},
 		{operatorToolDefs, (*mcpServer).operatorCall},
+		{preferenceToolDefs, (*mcpServer).preferenceCall},
 	} {
 		for _, d := range g.defs {
 			name := d["name"].(string)
