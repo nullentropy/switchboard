@@ -14,13 +14,18 @@ import (
 )
 
 type dispCheck struct {
-	on     string
-	agents []string
-	goos   string
-	fail   string
+	on         string
+	account    string
+	preference string
+	agents     []string
+	goos       string
+	fail       string
 }
 
 func fixDispatcherPlace(s *Settings) {
+	if !slices.Contains(providers, s.DispatcherProvider) {
+		s.DispatcherProvider = ""
+	}
 	if s.DispatcherHost != "" {
 		if _, ok := s.host(s.DispatcherHost); !ok {
 			s.DispatcherHost = ""
@@ -62,20 +67,54 @@ func (h *Hub) restoreDispatcher() {
 	}
 }
 
+func (d *Agent) useDispatcherProvider(p string) bool {
+	if p == "" || providerOf(d.Meta) == p {
+		return false
+	}
+	d.Meta.Provider = p
+	if p == "claude" {
+		d.Meta.Provider = ""
+	}
+	d.Meta.Model, d.Meta.Effort = "", ""
+	d.drv = driverFor(p)
+	d.historyDue = false
+	return true
+}
+
 func (h *Hub) placeDispatcher() {
 	if h.demo {
 		return
 	}
-	set := h.Settings()
+	h.mu.Lock()
+	set, check := h.settings, h.disp
+	h.mu.Unlock()
 	on, account := set.DispatcherHost, set.DispatcherAccount
 	d := h.Dispatcher
 	d.mu.Lock()
-	if d.Meta.Host == on && d.Meta.Account == account {
+	pref := set.DispatcherProvider
+	if d.Meta.Host == on && d.Meta.Account == account && d.appliedDispatcherPreference == pref {
 		d.mu.Unlock()
 		return
 	}
-	if d.p != nil && (d.busy() || len(d.Pending) > 0) {
+	if d.busy() || len(d.Pending) > 0 {
 		d.mu.Unlock()
+		return
+	}
+	d.appliedDispatcherPreference = pref
+	p := pref
+	if p == "" {
+		if on == "" {
+			p = firstInstalled(h.installedHere)
+		} else if check.on == on && check.account == account && len(check.agents) > 0 {
+			p = check.agents[0]
+		}
+	}
+	switched := d.useDispatcherProvider(p)
+	moved := d.Meta.Host != on
+	reset := switched || moved || d.Meta.Account != account
+	if !reset && (p != "" || d.p == nil) {
+		d.mu.Unlock()
+		go h.checkDispatcher()
 		return
 	}
 	old := d.p
@@ -88,14 +127,17 @@ func (h *Hub) placeDispatcher() {
 	if ref := d.Meta.HostProc; ref != "" && d.Meta.Host != "" && hostState(d.Meta.Host) != host.Connected {
 		away = pendingCleanup{Meta: d.Meta, Proc: ref}
 	}
-	moved := d.Meta.Host != on
-	d.Meta.Host, d.Meta.Account = on, account
-	d.Meta.ID, d.Meta.Thread, d.Meta.Launched, d.Meta.HostProc = driver.NewID(), "", false, ""
-	d.Meta.Cwd = dispatcherHome(on)
+	if reset {
+		d.Meta.ID, d.Meta.Thread, d.Meta.Launched = driver.NewID(), "", false
+		d.Meta.Cwd = dispatcherHome(on)
+	}
+	d.Meta.Host, d.Meta.Account, d.Meta.HostProc = on, account, ""
 	if d.State == Failed {
 		d.State, d.Err = Done, ""
 	}
-	if moved {
+	if switched {
+		d.addEntry(Entry{Kind: EntryNote, Text: "The dispatcher starts a new conversation with " + providerName(p) + " on " + hostLabel(on) + "."})
+	} else if moved {
 		d.addEntry(Entry{Kind: EntryNote, Text: "The dispatcher now runs on " + hostLabel(on) + " and starts a new conversation there."})
 	}
 	d.mu.Unlock()
@@ -145,23 +187,23 @@ func hostOS(on string) string {
 func (h *Hub) checkDispatcher() {
 	d := h.Dispatcher
 	d.mu.Lock()
-	on, account := d.Meta.Host, d.Meta.Account
+	on, account, pref := d.Meta.Host, d.Meta.Account, d.appliedDispatcherPreference
 	d.mu.Unlock()
-	next := dispCheck{on: on}
+	next := dispCheck{on: on, account: account, preference: pref}
 	if on != "" && hostState(on) == host.Connected {
 		agents, err := dispatcherAgentsOn(h, on, account)
 		next.agents, next.goos = agents, hostOS(on)
 		if err != nil {
 			next.fail = err.Error()
 		}
-		if len(agents) > 0 && agents[0] == "claude" {
+		if (pref == "" || pref == "claude") && slices.Contains(agents, "claude") {
 			if err := claudeSignedIn(h, Meta{Host: on, Account: account}); err != nil {
 				next.fail = err.Error()
 			}
 		}
 	}
 	h.mu.Lock()
-	same := h.disp.on == next.on && h.disp.goos == next.goos && h.disp.fail == next.fail && slices.Equal(h.disp.agents, next.agents)
+	same := h.disp.on == next.on && h.disp.account == account && h.disp.preference == pref && h.disp.goos == next.goos && h.disp.fail == next.fail && slices.Equal(h.disp.agents, next.agents)
 	h.disp = next
 	h.mu.Unlock()
 	if !same {
@@ -171,13 +213,16 @@ func (h *Hub) checkDispatcher() {
 }
 
 func (h *Hub) dispatcherAgents() (on string, agents []string, goos string, known bool, fail string) {
-	on = h.dispatcherHost()
+	d := h.Dispatcher
+	d.mu.Lock()
+	on, account, pref := d.Meta.Host, d.Meta.Account, d.appliedDispatcherPreference
+	d.mu.Unlock()
 	if on == "" {
 		return "", h.agentsHere(), runtime.GOOS, true, ""
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.disp.on != on || h.disp.goos == "" {
+	if h.disp.on != on || h.disp.account != account || h.disp.preference != pref || h.disp.goos == "" {
 		return on, nil, "", false, ""
 	}
 	return on, h.disp.agents, h.disp.goos, true, h.disp.fail
@@ -185,6 +230,9 @@ func (h *Hub) dispatcherAgents() (on string, agents []string, goos string, known
 
 func (h *Hub) dispatcherWarning() string {
 	on, agents, goos, known, fail := h.dispatcherAgents()
+	if p := h.Settings().DispatcherProvider; p != "" && known && fail == "" && !slices.Contains(agents, p) {
+		return providerName(p) + " is not installed on " + hostLabel(on) + ". Install it with `" + installCommand(p, goos) + "` or choose another dispatcher in Settings > Agents."
+	}
 	return dispatcherWarning(on, hostState(on) == host.Connected, known, agents, goos, fail)
 }
 
@@ -228,13 +276,17 @@ func (h *Hub) pickDispatcher() error {
 	}
 	d := h.Dispatcher
 	d.mu.Lock()
-	on, account, cwd := d.Meta.Host, d.Meta.Account, d.Meta.Cwd
+	on, account, cwd, pref := d.Meta.Host, d.Meta.Account, d.Meta.Cwd, d.appliedDispatcherPreference
 	d.mu.Unlock()
 	if err := h.hostReady(on); err != nil {
 		return err
 	}
-	p := ""
-	if on == "" {
+	p := pref
+	if p != "" {
+		if err := checkBinOn(h, on, account, p); err != nil {
+			return err
+		}
+	} else if on == "" {
 		if p = firstInstalled(h.installedHere); p == "" {
 			return errors.New(noAgentText())
 		}
@@ -253,18 +305,12 @@ func (h *Hub) pickDispatcher() error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.Meta.Host != on {
+	if d.Meta.Host != on || d.Meta.Account != account || d.appliedDispatcherPreference != pref {
 		return nil
 	}
 	d.Meta.Cwd = cwd
-	if providerOf(d.Meta) != p && d.p == nil {
-		d.Meta.Provider = p
-		if p == "claude" {
-			d.Meta.Provider = ""
-		}
+	if d.p == nil && d.useDispatcherProvider(p) {
 		d.Meta.ID, d.Meta.Thread, d.Meta.Launched = driver.NewID(), "", false
-		d.Meta.Model, d.Meta.Effort = "", ""
-		d.drv = driverFor(p)
 	}
 	return nil
 }

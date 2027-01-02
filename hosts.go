@@ -439,14 +439,21 @@ func (h *Hub) reconnected(name string) {
 }
 
 func (h *Hub) lateHistory(a *Agent) {
-	if _, ok := a.drv.(driver.Claude); !ok {
+	a.mu.Lock()
+	_, claude := a.drv.(driver.Claude)
+	m := a.Meta.copied()
+	a.mu.Unlock()
+	if !claude {
 		return
 	}
-	lines, err := claudeHistory(h, a.meta(), time.Time{})
+	lines, err := claudeHistory(h, m, time.Time{})
 	if err != nil {
 		log.Printf("history of %s: %v", a.meta().Title, err)
 	}
 	a.Event(func() bool {
+		if a.Meta.ID != m.ID {
+			return false
+		}
 		a.historyDue = false
 		if err != nil || len(a.Entries) > 0 {
 			return false

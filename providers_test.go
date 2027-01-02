@@ -208,6 +208,9 @@ func fakeCodex() {
 	start := f.until("thread/start", "thread/resume")
 	params, _ := start["params"].(map[string]any)
 	config, _ := params["config"].(map[string]any)
+	if config["developer_instructions"] == dispatcherPrompt && config["mcp_servers"] != nil {
+		fakeRecord("codex dispatcher tools")
+	}
 	effort, _ := config["model_reasoning_effort"].(string)
 	fakeRecord("thread/start model_reasoning_effort=" + effort)
 	if effort == "" {
@@ -252,11 +255,13 @@ func fakeGemini() {
 	reply := func(m map[string]any, result any) {
 		f.write(map[string]any{"jsonrpc": "2.0", "id": m["id"], "result": result})
 	}
-	reply(f.until("initialize"), map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": true}})
+	reply(f.until("initialize"), map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": true, "mcpCapabilities": map[string]any{"http": true}}})
 	update := func(u map[string]any) {
 		f.write(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "s1", "update": u}})
 	}
 	open := f.until("session/new", "session/load")
+	params, _ := open["params"].(map[string]any)
+	servers, _ := params["mcpServers"].([]any)
 	if open["method"] == "session/load" {
 		update(map[string]any{"sessionUpdate": "user_message_chunk", "content": map[string]any{"type": "text", "text": "Don't panic"}})
 		update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "I am not panicking."}})
@@ -264,6 +269,9 @@ func fakeGemini() {
 	reply(open, map[string]any{"sessionId": "s1"})
 	for {
 		m := f.until("session/prompt")
+		if len(servers) > 0 && strings.Contains(fmt.Sprint(m["params"]), dispatcherPrompt) {
+			fakeRecord("gemini dispatcher tools")
+		}
 		update(map[string]any{"sessionUpdate": "agent_thought_chunk", "content": map[string]any{"type": "text", "text": "**Plan**"}})
 		call := map[string]any{"toolCallId": "x1", "status": "pending", "title": "go test ./...", "kind": "execute"}
 		update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "x1", "status": "pending", "title": "go test ./...", "kind": "execute"})

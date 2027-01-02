@@ -131,3 +131,66 @@ func TestModelChangeWaitsForTurn(t *testing.T) {
 		t.Fatalf("launches %v, want a resumed relaunch on heart-of-gold", l)
 	}
 }
+
+func TestDispatcherProvider(t *testing.T) {
+	for _, provider := range []string{"codex", "gemini"} {
+		t.Run(provider, func(t *testing.T) {
+			t.Setenv("SWITCHBOARD_FAKE", provider)
+			record := filepath.Join(t.TempDir(), "launch")
+			t.Setenv("SWITCHBOARD_FAKE_ARGS", record)
+			self, _ := os.Executable()
+			bins := map[string]string{"claude": self, provider: self}
+			path := filepath.Join(t.TempDir(), "state.json")
+			h := testHub(t, bins, path)
+			t.Cleanup(h.StopAll)
+			h.mcp = &mcpServer{hub: h, base: "http://magrathea/mcp/"}
+			h.SetDispatcherModel("heart-of-gold")
+			before := h.Dispatcher.meta()
+			h.UpdateSettings(func(s *Settings) { s.DispatcherProvider = provider })
+			if m := h.Dispatcher.meta(); m.Provider != provider || m.ID == before.ID || m.Model != "" {
+				t.Fatalf("dispatcher failed to switch: %+v", m)
+			}
+			h.SetDispatcherModel("deep-thought")
+			restored := testHub(t, bins, path)
+			if err := restored.pickDispatcher(); err != nil {
+				t.Fatal(err)
+			}
+			if m := restored.Dispatcher.meta(); m.Provider != provider || m.Model != "deep-thought" || restored.Settings().Provider != "" {
+				t.Fatalf("unexpected dispatcher after restart: %+v", m)
+			}
+			dispatcherTurn(t, h.Dispatcher, "Find Arthur’s session")
+			if !strings.Contains(strings.Join(launchLines(t, record), "\n"), provider+" dispatcher tools") {
+				t.Fatal("missing dispatcher instructions or MCP server")
+			}
+			h.UpdateSettings(func(s *Settings) { s.DispatcherProvider = "" })
+			if m := h.Dispatcher.meta(); providerOf(m) != "claude" || m.Thread != "" || m.Launched || m.Model != "" {
+				t.Fatalf("automatic did not reset the conversation: %+v", m)
+			}
+		})
+	}
+}
+
+func TestMissingProvider(t *testing.T) {
+	self, _ := os.Executable()
+	h := testHub(t, map[string]string{"claude": self, "gemini": filepath.Join(t.TempDir(), "vogon")}, "")
+	h.UpdateSettings(func(s *Settings) { s.DispatcherProvider = "gemini" })
+	if err := h.pickDispatcher(); err == nil || !strings.Contains(err.Error(), "Gemini is not installed") {
+		t.Fatalf("missing Gemini: %v", err)
+	}
+	if w := h.dispatcherWarning(); !strings.Contains(w, "Gemini is not installed") {
+		t.Fatal(w)
+	}
+}
+
+func TestDeferredProvider(t *testing.T) {
+	h, _ := fakeDispatcherHub(t)
+	d := h.Dispatcher
+	go d.Send("Find my towel")
+	ask := waitFor(t, d, "permission", func(s Snapshot) bool { return s.State == NeedsYou }).Pending[0]
+	h.UpdateSettings(func(s *Settings) { s.DispatcherProvider = "codex" })
+	if !d.running() || providerOf(d.meta()) != "claude" {
+		t.Fatal("switched during permission request")
+	}
+	d.Answer(ask.ReqID, true, false, nil)
+	waitFor(t, d, "switch", func(s Snapshot) bool { return s.State == Done && s.Meta.Provider == "codex" })
+}

@@ -8,14 +8,12 @@ needs permission.
 
 On every system:
 
-- The `claude` CLI on your `PATH`, signed in. Switchboard will not start
-  without it, and the dispatcher runs on it.
+- Install and sign in to at least one of `claude`, `codex` or `gemini` on the
+  machine where the dispatcher runs. Put the CLI on your `PATH`.
 - `git` on your `PATH`, for worktrees and checkpoints.
-- Optional: the `codex` and `gemini` CLIs, for sessions that use those
-  agents. Sign in to each once in a terminal first: `codex login`, or run
-  `gemini` once (or set `GEMINI_API_KEY`).
 
-Each agent uses its own login, settings and instruction files.
+Each agent uses its own login, settings and instruction files. For Codex,
+run `codex login`. For Gemini, run `gemini` once or set `GEMINI_API_KEY`.
 
 Linux:
 
@@ -26,7 +24,7 @@ Linux:
 
 Windows:
 
-- `claude` from the native installer, so that `claude.exe` is on your
+- For Claude, use the native installer so that `claude.exe` is on your
   `PATH`. The npm package installs `claude.cmd`, which cannot pass the
   dispatcher its instructions.
 - Direct3D 11 at feature level 11_0 or higher, and `d3dcompiler_47.dll`.
@@ -208,8 +206,17 @@ press Ctrl where this table says Cmd.
 
 ### The dispatcher
 
-The bar at the bottom of the window talks to the dispatcher, a Claude session
-whose tools act on the wall. It can:
+The bar at the bottom of the window talks to the dispatcher, a session
+whose tools act on the wall. Choose Claude, Codex or Gemini under
+**Settings > Agents > Dispatcher**. Automatic uses the first installed CLI
+in that order. An explicit choice stays selected even if the CLI is missing.
+This setting is independent of the agent for new sessions.
+
+Changing agents starts a fresh conversation after the current turn finishes
+and resets the model to Default. Changing just the model takes effect on the
+next turn. Both settings survive restarts.
+
+The dispatcher can:
 
 - report system load and list or read sessions,
 - start a session in a folder with claude, codex or gemini,
@@ -314,9 +321,6 @@ it left off. Not now leaves them Interrupted.
 Settings has five themes: Gruvbox (the default), Graphite, Paper, Phosphor and
 Amber. Ask the dispatcher for another and it saves a named theme that then
 appears in Settings.
-
-Dispatcher model in Settings picks Default or one of the Claude models. It is
-kept across restarts and takes effect on the dispatcher's next turn.
 
 ### Interfaces
 

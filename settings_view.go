@@ -743,29 +743,39 @@ func (s *settingsView) animate() {
 
 func agentsShape(v *View, set Settings) string {
 	models, cur := v.hub.dispatcherModelChoices()
-	return fmt.Sprint(set.Provider, v.hub.models(set.Provider), v.hub.efforts(set.Provider, set.Model), models, cur)
+	return fmt.Sprint(set.DispatcherProvider, providerOf(v.hub.Dispatcher.meta()), set.Provider, v.hub.models(set.Provider), v.hub.efforts(set.Provider, set.Model), models, cur)
 }
 
 func (p *settingsPane) agents() {
 	v := p.s.v
 	update := func(fn func(*Settings)) { v.hub.UpdateSettings(fn) }
 
-	models, cur := v.hub.dispatcherModelChoices()
-	dmodel := caution.Select(models, cur).OnSelect(func(i int) {
-		model := ""
-		if i > 0 {
-			model = models[i]
-		}
-		v.hub.SetDispatcherModel(model)
-	})
-	p.section("Dispatcher", "")
-	p.row("Model", "The "+providerName(providerOf(v.hub.Dispatcher.meta()))+" model the dispatcher runs on.", dmodel)
-
-	p.section("New sessions", "New session starts with these. Starting a session saves the choices you made there.")
 	labels := make([]string, len(providers))
 	for i, pr := range providers {
 		labels[i] = providerName(pr)
 	}
+	p.section("Dispatcher", "")
+	choices := append([]string{""}, providers...)
+	agent := caution.Select(append([]string{"Automatic"}, labels...), indexOf(choices, p.set.DispatcherProvider)).OnSelect(func(i int) {
+		update(func(s *Settings) { s.DispatcherProvider = choices[i] })
+	})
+	p.row("Agent", "Automatic tries Claude, Codex, then Gemini. Switching agents starts a new conversation after the current turn.", agent)
+	active := providerOf(v.hub.Dispatcher.meta())
+	if pref := p.set.DispatcherProvider; pref != "" && pref != active {
+		p.row("Model", "Choose a model after the current turn finishes.", caution.Label(providerName(pref)))
+	} else {
+		models, cur := v.hub.dispatcherModelChoices()
+		dmodel := caution.Select(models, cur).OnSelect(func(i int) {
+			model := ""
+			if i > 0 {
+				model = models[i]
+			}
+			v.hub.SetDispatcherModel(model)
+		})
+		p.row("Model", "The "+providerName(active)+" model the dispatcher runs on.", dmodel)
+	}
+
+	p.section("New sessions", "New session starts with these. Starting a session saves the choices you made there.")
 	prov := caution.Select(labels, indexOf(providers, p.set.Provider)).OnSelect(func(i int) {
 		update(func(s *Settings) {
 			if providers[i] != s.Provider {

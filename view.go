@@ -956,6 +956,9 @@ func (v *View) showChanged() {
 func (v *View) showAgent(a *Agent, snap Status) {
 	if a == v.hub.Dispatcher {
 		v.updateDispatcher(snap)
+		if v.settings != nil && settingsTabs[v.settings.tab].name == "Agents" {
+			v.settings.refresh(v.hub.Settings())
+		}
 	}
 	v.updateTile(a, snap)
 	v.finishChanged(a, snap)

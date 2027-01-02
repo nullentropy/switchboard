@@ -73,6 +73,8 @@ type Settings struct {
 	ScriptsMuted      []string                     `json:"scriptsMuted,omitempty"`
 	LastVersion       string                       `json:"lastVersion,omitempty"`
 	Keys              map[string][]string          `json:"keys,omitempty"`
+
+	DispatcherProvider string `json:"dispatcherProvider,omitempty"`
 }
 
 func (s Settings) cleanArchives() bool { return s.CleanUp != "remove" }
@@ -271,7 +273,9 @@ func newHub(bins map[string]string, path string) *Hub {
 		h.Dispatcher = newAgent(h, Meta{ID: driver.NewID(), Title: "Dispatcher", Cwd: home, Mode: "default", Created: time.Now()})
 	}
 	fixDispatcherPlace(&h.settings)
-	if d := h.Dispatcher; d.Meta.Host != h.settings.DispatcherHost {
+	d := h.Dispatcher
+	d.appliedDispatcherPreference = h.settings.DispatcherProvider
+	if d.useDispatcherProvider(d.appliedDispatcherPreference) || d.Meta.Host != h.settings.DispatcherHost || d.Meta.Account != h.settings.DispatcherAccount {
 		d.Meta.ID, d.Meta.Thread, d.Meta.Launched, d.Meta.HostProc = driver.NewID(), "", false, ""
 		d.Meta.Cwd = dispatcherHome(h.settings.DispatcherHost)
 	}
@@ -403,8 +407,9 @@ func (h *Hub) SetDispatcherModel(model string) {
 }
 
 func (h *Hub) dispatcherModelChoices() ([]string, int) {
-	model := h.Dispatcher.meta().Model
-	names := append([]string{"Default"}, h.models(providerOf(h.Dispatcher.meta()))...)
+	m := h.Dispatcher.meta()
+	model := m.Model
+	names := append([]string{"Default"}, h.modelsOn(m.Host, providerOf(m))...)
 	if model != "" && indexOf(names, model) == 0 && names[0] != model {
 		names = append(names, model)
 	}

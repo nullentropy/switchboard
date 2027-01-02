@@ -213,6 +213,8 @@ type Agent struct {
 	opening  bool
 	turnMsgs []Queued
 
+	appliedDispatcherPreference string
+
 	extraArgs func() []string
 
 	p          *driver.Proc
@@ -959,6 +961,9 @@ type delivery struct {
 }
 
 func (a *Agent) deliver(text, from string, imgs []attach.Image) {
+	if a.hub != nil && a == a.hub.Dispatcher {
+		a.hub.placeDispatcher()
+	}
 	text = a.outgoing(text, from)
 	a.wakeHost(a.meta().Host)
 	if a.meta().Cloud != nil {
